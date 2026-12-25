@@ -1,5 +1,5 @@
 // GenRank API v2 client for FactBadge: 5-minute cache, ETag revalidation, snapshot fallback.
-import { cleanQuery, norm, matchSnapshot } from "./data.js";
+import { cleanQuery, norm, tokens, matchSnapshot, looksLikeUrl, MATCH_USABLE_SCORE, queryHasUnguardedModifier } from "./data.js";
 import { snapshotPayload, emptyPayload, livePayload } from "./payload.js";
 
 export const GENRANK_BASE = "https://www.genrank.com/api/v2";
@@ -30,12 +30,13 @@ function cacheKeyFor(q) {
 
 function snapshotFallback(snap, q, flags) {
   const found = matchSnapshot(snap, q);
-  if (found) {
+  if (found && found.score >= MATCH_USABLE_SCORE) {
     return snapshotPayload(snap, found.item, { query: q, ...flags });
   }
+  const tail = `“${q}”에 해당하는 항목은 ${snap.meta.edition_label} 스냅샷에서 찾지 못했어요. 상품명을 조금 더 정확히 입력해 보세요.`;
   return emptyPayload(snap, q, {
     ...flags,
-    message: flags.message || `“${q}”에 해당하는 항목을 찾지 못했어요.`,
+    message: flags.message ? `${flags.message} ${tail}` : tail,
   });
 }
 
@@ -67,7 +68,7 @@ function trimSearch(sr) {
   return {
     meta: sr.meta,
     entities: (sr.entities || []).slice(0, 8).map((e) => ({
-      id: e.id, slug: e.slug, name: e.name, type: e.type, aliases: (e.aliases || []).slice(0, 12),
+      id: e.id, slug: e.slug, name: e.name, type: e.type, aliases: (e.aliases || []).slice(0, 20),
       website: e.website, categories: (e.categories || []).slice(0, 6), score_summary: e.score_summary, match: e.match,
     })),
   };
@@ -102,12 +103,51 @@ function entityWeight(e) {
   return q * (0.5 + inc) + mentions * 0.15;
 }
 
-function pickEntity(entities) {
+export function pickEntity(entities, query = "") {
   const list = (entities || []).filter((e) => e && e.id && (e.categories || []).length);
   if (!list.length) return null;
+  const nq = norm(query);
+  const qt = tokens(query).map(norm).filter(Boolean);
+  // Only strong matches (exact / name / alias / website / domain) are trusted — never sound/semantic guesses.
   const strong = list.filter((e) => STRONG_MATCH.has((e.match || {}).kind));
-  const pool = (strong.length ? strong : list).filter((e) => ((e.score_summary || {}).questions || 0) > 0);
-  const finalPool = pool.length ? pool : (strong.length ? strong : list);
+  if (!strong.length) return null;
+  // A query for a phone case / used item must never resolve to the phone itself.
+  const guarded = strong.filter((e) => !queryHasUnguardedModifier(query, [e.name, ...(e.aliases || [])].join(" ")));
+  if (!guarded.length) return null;
+  // For name matches, require real string relevance (not just an accessory listing that contains the words).
+  const relevant = guarded.filter((e) => {
+    const kind = (e.match || {}).kind;
+    if (kind === "exact" || kind === "website" || kind === "domain") return true;
+    if (kind === "alias") {
+      // An alias match is trusted only when one of the entity's aliases really resembles the query.
+      const names = [e.name, ...(e.aliases || [])];
+      return names.some((al) => {
+        const na = norm(al);
+        if (!na) return false;
+        if (na === nq) return true;
+        if (nq && na.includes(nq)) return na.length <= nq.length + 14;
+        if (nq && nq.includes(na)) return na.length >= 2 && na.length >= nq.length * 0.4;
+        if (qt.length >= 2) {
+          const nt = new Set(tokens(al).map(norm));
+          return qt.every((t) => nt.has(t));
+        }
+        return false;
+      });
+    }
+    const nn = norm(e.name);
+    if (!nn) return false;
+    if (nq && nn === nq) return true;
+    if (nq && nn.includes(nq)) return nn.length <= nq.length + 14;
+    if (nq && nq.includes(nn)) return nn.length >= 4 && nn.length >= nq.length * 0.5;
+    if (qt.length >= 2) {
+      const nt = new Set(tokens(e.name).map(norm));
+      return qt.every((t) => nt.has(t));
+    }
+    return false;
+  });
+  if (!relevant.length) return null;
+  const withQ = relevant.filter((e) => ((e.score_summary || {}).questions || 0) > 0);
+  const finalPool = withQ.length ? withQ : relevant;
   finalPool.sort((a, b) => {
     const w = entityWeight(b) - entityWeight(a);
     if (Math.abs(w) > 0.01) return w;
@@ -129,7 +169,7 @@ async function liveRevalidate(env, entry, snap, q) {
   // 1) entity search (ETag → 304 reuses the cached answer)
   const sr = await apiGet(env, `/entities/search?q=${encodeURIComponent(q)}&language=ko&limit=6`, etags.search);
   const searchData = sr.status === 304 && entry && entry.search ? entry.search : trimSearch(sr.data);
-  const entity = pickEntity(searchData.entities);
+  const entity = pickEntity(searchData.entities, q);
   if (!entity) {
     const fb = snapshotFallback(snap, q, {});
     if (fb.matched) return { payload: fb, store: { matched: false, payload: fb, etags: { search: sr.etag } } };
@@ -183,6 +223,12 @@ async function liveRevalidate(env, entry, snap, q) {
  * Returns { payload, cache: "fresh" | "live" | "revalidated" | "stale" | "snapshot" | "sim" }.
  */
 export async function lookupBadge(env, snap, rawQuery, opts = {}) {
+  if (looksLikeUrl(rawQuery)) {
+    return {
+      payload: emptyPayload(snap, "", { message: "링크에서 상품명을 읽지 못했어요 — 상품명을 직접 입력해 주세요.", urlUnreadable: true }),
+      cache: "url",
+    };
+  }
   const q = cleanQuery(rawQuery);
   const simError = !!opts.simError;
   if (!q) {

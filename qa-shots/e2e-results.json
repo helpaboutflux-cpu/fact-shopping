@@ -1,7 +1,7 @@
 {
  "base": "https://factbadge.helpaboutflux.workers.dev",
- "passed": 77,
- "total": 77,
+ "passed": 133,
+ "total": 133,
  "results": [
   {
    "name": "home 200",
@@ -9,84 +9,209 @@
    "detail": ""
   },
   {
-   "name": "home hero copy",
+   "name": "home brand/nav 4 tabs: 팩트쇼핑 · 제품 검증 · 둘러보기 · 순위",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "home meta description + canonical + og:image",
+   "name": "home hero: 오늘은 무엇을 찾아볼까요? + 통합 검색바",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "home SSR content: simulator + check cards + extension CTA",
+   "name": "home 3 widgets: 오늘의 대결 · 순위(1·2·3위) · 둘러보기",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "home JSON-LD",
+   "name": "home today duel = 실측 1·2위 (갤럭시 S26 울트라 vs 아이폰 18 프로 맥스)",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "no noindex on pages",
+   "name": "home meta/canonical/og:image + JSON-LD",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "extension 200 + title/meta",
+   "name": "home brand icon: line SVG (no emoji, no <img> logo)",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "extension page: zip link + install steps + permissions",
+   "name": "verify 200: 정말로 괜찮은 제품일까요? + 스토어 링크/제품명 입력",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "extension page: FAQ + simulator",
+   "name": "verify sections: 오늘의 비교 + 실시간 인기",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "about 200 + API routes table",
+   "name": "verify price slots (duel 2 + top5 5 = 7 compare)",
+   "ok": true,
+   "detail": "{'price_live': 0, 'price_compare': 7, 'slot_price': 7, 'slot_map': 0, 'slot_site': 0, 'slot_any': 7}"
+  },
+  {
+   "name": "explore 200: hero 1위 highlight + 광고 없는 제품 찾기",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "check page 200",
+   "name": "explore category filter tabs + 인기 제품 grid (15 products)",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "check page SSR verdict: rank + 6-model consensus + citation",
+   "name": "explore: every product card has a price slot (hero + 15 cards = 16 compare)",
+   "ok": true,
+   "detail": "{'price_live': 0, 'price_compare': 16, 'slot_price': 16, 'slot_map': 0, 'slot_site': 0, 'slot_any': 16}"
+  },
+  {
+   "name": "explore: no fake price numbers (amount=null, no data-price=live while unconfigured)",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "check page: source/week/methodology + GenRank raw links",
+   "name": "explore?cat=device filters to 전자기기 (7)",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "check page: alternatives + checklist + share + zip link",
+   "name": "explore?cat=beauty filters to 뷰티·패션 (7)",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "check page meta: unique title/desc/canonical/og",
+   "name": "ranking 200: 이주의 인기 제품 순위 + category tabs",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "check page JSON-LD",
+   "name": "ranking podium DOM order = 2위 · 1위 · 3위",
+   "ok": true,
+   "detail": "['2', '1', '3']"
+  },
+  {
+   "name": "ranking podium names: 2위 토리든 · 1위 농심 신라면 · 3위 갤럭시 S26 울트라",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "sitemap.xml 200 XML + >=15 check URLs",
+   "name": "ranking: podium(3) + rest(12) price slots = 15 compare",
    "ok": true,
-   "detail": "29 check urls / 32 total"
+   "detail": "{'price_live': 0, 'price_compare': 15, 'slot_price': 15, 'slot_map': 0, 'slot_site': 0, 'slot_any': 15}"
+  },
+  {
+   "name": "ranking?cat=device → 이주의 전자기기 순위, 1위 galaxy-s26-ultra",
+   "ok": true,
+   "detail": "galaxy-s26-ultra"
+  },
+  {
+   "name": "ranking?cat=beauty 200 + 3-item podium",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "ranking?cat=shop 200 + 3-item podium",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "ranking?cat=place 200 + 3-item podium",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "ranking place items use map slots (not fake prices)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "check/airpods-pro-3 200 + title/meta/canonical/og",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "result top: conclusion card 먼저 → verdict card",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "result: 바로 할 일 3버튼 (대체 1위와 비교 / 최저가 · 실구매 후기 확인 / 구매 전 체크 저장)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "result: price slot = 가격 비교 (compare links to Naver Shopping + Danawa, exact product name)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "result: AI 6곳 합의 순위 + category rank + citations + 출처",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "result: 대체 1위 비교 + 구매 전 체크리스트 + price slots on alt rows",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "result: price slots (conclusion + 4 alts + 4 related ≥ 9 compare)",
+   "ok": true,
+   "detail": "{'price_live': 0, 'price_compare': 9, 'slot_price': 9, 'slot_map': 0, 'slot_site': 0, 'slot_any': 9}"
+  },
+  {
+   "name": "result: share + GenRank 원문 + extension zip + related",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "conclusion tone=compare on /check/seoul-forest (대체 1위와 비교 추천)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "conclusion tone=caution on /check/laneige-neo-cushion (AI 언급 적음 — 광고·후기 주의)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "conclusion tone=neutral on /check/dyson-airwrap",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "place result uses 지도·후기 확인 + 지도에서 보기 (no fake price)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "check ?sim=error keeps fallback banner",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "home ?sim=error shows fallback banner",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "extension 200 + zip link + install steps + permissions",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "about 200: API routes + Naver price integration + URL handling",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "sitemap.xml 200 + 4 tabs + 29 check URLs",
+   "ok": true,
+   "detail": "29 check urls / 35 total"
   },
   {
    "name": "robots.txt allow + sitemap",
@@ -94,37 +219,42 @@
    "detail": ""
   },
   {
-   "name": "all 29 check pages 200 + source line + unique titles",
+   "name": "all 29 check pages 200 + conclusion + source line + unique titles",
    "ok": true,
    "detail": "[]"
   },
   {
-   "name": "api/health",
+   "name": "api/health: factshop v2 + api key configured + price unconfigured honest + extension bytes",
    "ok": true,
    "detail": "2026-52 주 · 2026-12-20 에디션"
   },
   {
-   "name": "extension zip 200 + valid MV3 manifest + files",
+   "name": "api/price?q=… → 200 configured:false, matched:false, amount:null (no invented numbers)",
    "ok": true,
-   "detail": "29272 bytes · 9 files"
+   "detail": "False"
   },
   {
-   "name": "extension zip has no secret (grk_ / GENRANK key)",
+   "name": "api/price compare links: Naver Shopping + Danawa exact product name + CORS + cache header",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "api/badge live/name: matched + rank + 6-model consensus + citation",
+   "name": "api/price with a raw store URL is not treated as a product name",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "api/badge live: matched + rank + 6-model consensus + citation + conclusion",
    "ok": true,
    "detail": "('Apple AirPods Pro 3', True)"
   },
   {
-   "name": "api/badge CORS + cache header + ETag",
+   "name": "api/badge CORS + ETag + cache header",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "api/badge second call served from 5-min cache",
+   "name": "api/badge 5-min cache hit",
    "ok": true,
    "detail": "hit"
   },
@@ -139,24 +269,44 @@
    "detail": ""
   },
   {
-   "name": "check page ?sim=error shows fallback banner",
+   "name": "resolve-url: tracking stripped (NaPm/nl-au/utm), seller slug not a query, fetch allowed",
+   "ok": true,
+   "detail": "{'fromUrl': True, 'host': 'smartstore.naver.com', 'cleanUrl': 'https://smartstore.naver.com/singlegadget/products/12990038046', 'query': None, 'needsFetch': True, 'allowed': True, 'reason': 'product-detail'}"
+  },
+  {
+   "name": "smartstore URL (fetch blocked) → 200 honest page, NO redirect",
+   "ok": true,
+   "detail": "status 200 reason login"
+  },
+  {
+   "name": "smartstore URL fallback: 링크에서 상품명을 읽지 못했어요 — 상품명을 직접 입력해 주세요",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "home ?sim=error shows fallback banner",
+   "name": "smartstore URL fallback: never lands on torriden serum (no data-result, no 토리든, no /check/torriden-serum)",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "api/badge unknown name → matched:false empty payload",
+   "name": "smartstore URL fallback shows an honest reason (timeout/blocked/login/rate-limited/http)",
+   "ok": true,
+   "detail": "login"
+  },
+  {
+   "name": "api/badge?url=smartstore → matched:false + honest urlUnreadable message (never torriden)",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "check page unknown name → empty state UI",
+   "name": "/check?q=https://search.shopping.naver.com/se → 302 /check/starbucks",
    "ok": true,
-   "detail": ""
+   "detail": "302 https://factbadge.helpaboutflux.workers.dev/check/starbucks"
+  },
+  {
+   "name": "/check?q=https://map.naver.com/p/search/성수동 카 → 302 /check/seongsu-cafe-street",
+   "ok": true,
+   "detail": "302 https://factbadge.helpaboutflux.workers.dev/check/seongsu-cafe-street"
   },
   {
    "name": "/check?q=에어팟 프로 3 → 302 /check/airpods-pro-3",
@@ -164,14 +314,44 @@
    "detail": "302 https://factbadge.helpaboutflux.workers.dev/check/airpods-pro-3"
   },
   {
-   "name": "/check?q=https://search.shopping.nave → 302 /check/coupang",
+   "name": "/check?q=쿠팡 로켓배송 → 302 /check/coupang",
    "ok": true,
    "detail": "302 https://factbadge.helpaboutflux.workers.dev/check/coupang"
   },
   {
-   "name": "/check?q=쿠팡 → 302 /check/coupang",
+   "name": "/check?q=갤럭시워치 9 never auto-redirects to galaxy-s26-ultra",
    "ok": true,
-   "detail": "302 https://factbadge.helpaboutflux.workers.dev/check/coupang"
+   "detail": "200 "
+  },
+  {
+   "name": "/check?q=애플워치 11 never auto-redirects to galaxy-s26-ultra",
+   "ok": true,
+   "detail": "200 "
+  },
+  {
+   "name": "/check?q=에어팟 프로 3 케이스 never auto-redirects to airpods-pro-3",
+   "ok": true,
+   "detail": "200 "
+  },
+  {
+   "name": "/check?q=갤럭시 S26 울트라 케이스 never auto-redirects to galaxy-s26-ultra",
+   "ok": true,
+   "detail": "200 "
+  },
+  {
+   "name": "/check?q=singlegadget never auto-redirects to torriden-serum",
+   "ok": true,
+   "detail": "200 "
+  },
+  {
+   "name": "/check?q=12990038046 never auto-redirects to torriden-serum",
+   "ok": true,
+   "detail": "200 "
+  },
+  {
+   "name": "unknown product → empty state UI (찾지 못했어요 + 다시 검색)",
+   "ok": true,
+   "detail": ""
   },
   {
    "name": "unknown check slug → 404",
@@ -179,12 +359,17 @@
    "detail": ""
   },
   {
-   "name": "live /check?q= not-in-snapshot → SSR result",
+   "name": "unknown page → 404",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "OG PNG assets served (6 sampled of 33)",
+   "name": "existing extension zip 200 + valid MV3 + no secrets",
+   "ok": true,
+   "detail": "29272 bytes · 9 files"
+  },
+  {
+   "name": "OG PNG assets served",
    "ok": true,
    "detail": "[]"
   },
@@ -194,7 +379,7 @@
    "detail": ""
   },
   {
-   "name": "design tokens: white/warm gray/ink/deep green/amber + no gradient",
+   "name": "design tokens: white / warm gray / ink / deep green / amber / blue + no gradient + Pretendard",
    "ok": true,
    "detail": ""
   },
@@ -204,17 +389,57 @@
    "detail": ""
   },
   {
-   "name": "desktop home: no console errors",
+   "name": "desktop home: no horizontal overflow",
    "ok": true,
-   "detail": "[]"
+   "detail": "0"
   },
   {
-   "name": "desktop home: no horizontal overflow",
+   "name": "desktop home: 3 widgets in one row (duel / rank / explore)",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "desktop: keyword search → /check/airpods-pro-3 result card",
+   "name": "desktop home: widgets are side by side (same row)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop home: duel shows Galaxy vs iPhone + VS",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop home: rank widget 1·2·3 + price slots",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop: keyword search → /check/airpods-pro-3",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop result: conclusion card visible with 3 todo buttons",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop result: conclusion badge = 추천 신뢰 높음 / 믿고 볼 후보",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop result: price slot compare → Naver Shopping search (new tab)",
+   "ok": true,
+   "detail": "https://search.shopping.naver.com/search/all?query=%EC%95%A0%ED%94%8C%"
+  },
+  {
+   "name": "desktop result: Danawa compare link present",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop todo①: scrolls to #alts (대체 1위 비교)",
    "ok": true,
    "detail": ""
   },
@@ -222,6 +447,11 @@
    "name": "desktop: checklist has 5 items",
    "ok": true,
    "detail": "5"
+  },
+  {
+   "name": "desktop todo③: scrolls to #checklist (구매 전 체크 저장)",
+   "ok": true,
+   "detail": ""
   },
   {
    "name": "desktop: checklist saved to localStorage + persists after reload",
@@ -234,92 +464,102 @@
    "detail": "공유 링크를 복사했어요"
   },
   {
-   "name": "desktop sim: tab switch shows naver pane",
-   "ok": true,
-   "detail": ""
-  },
-  {
-   "name": "desktop sim: badge popover shows citation line + alternative + GenRank source",
-   "ok": true,
-   "detail": ""
-  },
-  {
-   "name": "desktop sim: map place pane + popover",
-   "ok": true,
-   "detail": ""
-  },
-  {
-   "name": "simulator badge text format 'AI 합의 N위 · 출처 보기'",
-   "ok": true,
-   "detail": "AI 합의 1위 · 출처 보기"
-  },
-  {
-   "name": "desktop extension: no horizontal overflow",
-   "ok": true,
-   "detail": ""
-  },
-  {
-   "name": "extension section #install",
-   "ok": true,
-   "detail": ""
-  },
-  {
-   "name": "extension section #where",
-   "ok": true,
-   "detail": ""
-  },
-  {
-   "name": "extension section #popup",
-   "ok": true,
-   "detail": ""
-  },
-  {
-   "name": "extension section #privacy",
-   "ok": true,
-   "detail": ""
-  },
-  {
-   "name": "extension section #faq",
-   "ok": true,
-   "detail": ""
-  },
-  {
-   "name": "extension section #files",
-   "ok": true,
-   "detail": ""
-  },
-  {
-   "name": "extension page download button → zip",
-   "ok": true,
-   "detail": "/downloads/factbadge-extension-v1.0.0.zip"
-  },
-  {
-   "name": "extension zip downloadable from page context (200, zip)",
-   "ok": true,
-   "detail": "200 29272"
-  },
-  {
-   "name": "desktop: pasted Naver shopping URL → /check/starbucks",
-   "ok": true,
-   "detail": ""
-  },
-  {
    "name": "desktop: ?sim=error fallback banner visible",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "desktop: unknown check slug shows friendly 404",
+   "name": "desktop verify: no horizontal overflow",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "desktop verify: 오늘의 비교 duel + 실시간 인기 top5",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "desktop: live /check?q= result card renders (SSR)",
+   "name": "desktop UI: smartstore URL → honest '링크에서 상품명을 읽지 못했어요 — 상품명을 직접 입력해 주세요'",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "desktop: no console errors after all flows",
+   "name": "desktop UI: URL fail page keeps a direct product-name input form",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop UI: direct product name from fail page → /check/galaxy-s26-ultra",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop explore: no horizontal overflow",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "desktop explore: hero + promo card side by side",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop explore: 3-column product grid (first row same y)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop explore: filter tab click → 뷰티·패션 (7 cards)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop ranking: no horizontal overflow",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "desktop ranking: podium DOM order 2·1·3",
+   "ok": true,
+   "detail": "['2', '1', '3']"
+  },
+  {
+   "name": "desktop ranking: 1위 card is center, larger and taller than 2·3위",
+   "ok": true,
+   "detail": "(539, 208, 909)"
+  },
+  {
+   "name": "desktop ranking: podium has price slots + AI consensus",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop ranking: tab click → 전자기기, 1위 galaxy-s26-ultra",
+   "ok": true,
+   "detail": "galaxy-s26-ultra"
+  },
+  {
+   "name": "desktop extension: no horizontal overflow",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "desktop extension: simulator badge popover opens",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop extension: zip download button",
+   "ok": true,
+   "detail": "/downloads/factbadge-extension-v1.0.0.zip"
+  },
+  {
+   "name": "desktop about: no horizontal overflow",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "desktop: no console errors across all flows",
    "ok": true,
    "detail": "[]"
   },
@@ -329,27 +569,37 @@
    "detail": "0"
   },
   {
-   "name": "mobile home: h1 + search + simulator present",
+   "name": "mobile home: brand + 4 nav tabs visible",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "mobile sim: badge popover visible and inside viewport",
+   "name": "mobile home: 4 tabs fit in one row within 390px",
    "ok": true,
-   "detail": "{'x': 42, 'y': 419.078125, 'width': 306, 'height': 209.25}"
+   "detail": "[[18, 104], [107, 194], [197, 283], [286, 372]]"
   },
   {
-   "name": "mobile sim: no overflow while popover open",
+   "name": "mobile home: hero title + search + 3 widgets + price slots",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "mobile result: no horizontal overflow",
+   "name": "mobile check result: no horizontal overflow",
    "ok": true,
    "detail": "0"
   },
   {
-   "name": "mobile result: verdict + citation + actions visible in DOM",
+   "name": "mobile result: conclusion + price slot + 3 todo buttons visible in first viewport",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "mobile result: todos are stacked and inside viewport",
+   "ok": true,
+   "detail": "{'x': 35, 'y': 767.5625, 'width': 320, 'height': 52}"
+  },
+  {
+   "name": "mobile todo①: jumps to #alts",
    "ok": true,
    "detail": ""
   },
@@ -359,32 +609,62 @@
    "detail": "1 / 5 → 1 / 5"
   },
   {
-   "name": "mobile /extension: no horizontal overflow",
+   "name": "mobile verify: no horizontal overflow",
    "ok": true,
    "detail": "0"
   },
   {
-   "name": "mobile /about: no horizontal overflow",
-   "ok": true,
-   "detail": "0"
-  },
-  {
-   "name": "mobile /check/seongsu-cafe-street: no horizontal overflow",
-   "ok": true,
-   "detail": "0"
-  },
-  {
-   "name": "mobile /check?q=zzqqxx%EC%97%86%EB%8A%94%: no horizontal overflow",
-   "ok": true,
-   "detail": "0"
-  },
-  {
-   "name": "mobile extension: download button visible",
+   "name": "mobile verify: 오늘의 비교 + 실시간 인기",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "mobile: no console errors after all flows",
+   "name": "mobile explore: no horizontal overflow",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "mobile explore: filter tabs wrap + cards 1 column",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "mobile ranking: no horizontal overflow",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "mobile ranking: 3 podium cards visible, inside 390px, 1위 center taller-start",
+   "ok": true,
+   "detail": "[[18, 128, 425, 672], [134, 256, 420, 672], [262, 372, 425, 672]]"
+  },
+  {
+   "name": "mobile ranking: podium cards have price slots",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "mobile about: no horizontal overflow",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "mobile extension: no horizontal overflow",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "mobile url fail: no horizontal overflow",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "mobile url fail: honest message + direct input visible",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "mobile: no console errors across all flows",
    "ok": true,
    "detail": "[]"
   }

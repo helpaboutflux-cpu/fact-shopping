@@ -1,19 +1,24 @@
-// Snapshot lookups, query parsing and formatting helpers for FactBadge.
-import { SITE } from "./config.js";
+// Snapshot lookups, strict query matching, safe URL parsing, ranking helpers for 팩트쇼핑.
+import { SITE, RANK_TABS, EXPLORE_TABS } from "./config.js";
 
 export function norm(s) {
   return String(s || "").normalize("NFKC").toLowerCase().replace(/[^0-9a-z\uac00-\ud7a3]+/g, "");
 }
 
 export function tokens(s) {
-  return String(s || "").normalize("NFKC").toLowerCase().split(/[\s,/+|·()[\]{}<>"'~!?:;-]+/).filter((t) => t.length >= 2);
+  return String(s || "").normalize("NFKC").toLowerCase()
+    .split(/[\s,/+|·()[\]{}<>"'~!?:;.,\-_=&#%]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2 || /^\d+$/.test(t));
 }
 
 const SITE_TAILS = [
   /\s*[-|:]\s*쿠팡!?.*$/i, /\s*[-|:]\s*네이버\s*쇼핑.*$/i, /\s*[-|:]\s*네이버\s*지도.*$/i,
   /\s*[-|:]\s*카카오맵.*$/i, /\s*[-|:]\s*네이버.*$/i, /\s*[-|:]\s*쿠팡(\.com)?.*$/i,
   /\s*:\s*네이버\s*쇼핑.*$/i, /\s*:\s*네이버\s*지도.*$/i, /\s*[-|]\s*다나와.*$/i,
-  /\s*[-|]\s*G마켓.*$/i, /\s*[-|]\s*11번가.*$/i,
+  /\s*[-|]\s*G마켓.*$/i, /\s*[-|]\s*11번가.*$/i, /\s*[-|:]\s*스마트스토어.*$/i,
+  /\s*[-|:]\s*SSG\.?COM.*$/i, /\s*[-|:]\s*올리브영.*$/i, /\s*[-|:]\s*무신사.*$/i,
+  /\s*[-|:]\s*마켓컬리.*$/i, /\s*[-|:]\s*롯데온.*$/i, /\s*[-|:]\s*위메프.*$/i, /\s*[-|:]\s*티몬.*$/i,
 ];
 const NOISE = [
   /\[[^\]]{0,30}\]/g, /무료배송/g, /로켓배송/g, /로켓직구/g, /특가/g, /세일/g, /할인/g, /최저가/g,
@@ -24,47 +29,116 @@ export function cleanQuery(raw) {
   let s = String(raw || "").replace(/[\u0000-\u001f\u007f]/g, " ").normalize("NFKC");
   try { s = decodeURIComponent(s); } catch { /* keep */ }
   s = s.replace(/\s+/g, " ").trim();
+  for (const re of NOISE) s = s.replace(re, " ");
+  s = s.replace(/\s+/g, " ").trim();
   for (const re of SITE_TAILS) s = s.replace(re, "");
-  s = s.replace(/^["'“”‘’]+|["'“”‘’]+$/g, "").trim();
+  s = s.replace(/[\"'“”‘’]+/g, "").trim();
   if (s.length > 90) s = s.slice(0, 90).trim();
   return s;
 }
 
 export function looksLikeUrl(s) {
-  return /^https?:\/\//i.test(String(s || "").trim()) || /^(www\.)?[a-z0-9-]+\.(com|co\.kr|net|kr|shop)(\/|\?|$)/i.test(String(s || "").trim());
+  const t = String(s || "").trim();
+  return /^https?:\/\//i.test(t) || /^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|co\.kr|net|kr|shop|store|me)(\/|\?|$)/i.test(t);
 }
 
-// Pull a product / place name out of a shopping or map URL.
+// ---------- URL parsing (never turn a seller slug or numeric id into a product name) ----------
+
+// Tracking / affiliate parameters removed before we keep or fetch a URL.
+const TRACKING_PATTERNS = [
+  /^utm_/i, /^napm$/i, /^ct$/i, /^nl-[a-z0-9_-]+$/i, /^n_[a-z0-9_]+$/i, /^fbclid$/i, /^gclid$/i, /^gbraid$/i,
+  /^wbraid$/i, /^yclid$/i, /^msclkid$/i, /^twclid$/i, /^igshid$/i, /^spm$/i, /^srsltid$/i, /^mc_[a-z0-9_]+$/i,
+  /^ref$/i, /^referer$/i, /^referrer$/i, /^tr$/i, /^src$/i, /^from$/i, /^frm$/i, /^channel$/i, /^aff(?:iliate)?\w*$/i,
+  /^_ga.*$/i, /^gad_source$/i, /^share\w*$/i, /^sns\w*$/i, /^partner$/i, /^clickid$/i, /^cid$/i, /^icid$/i,
+];
+
+// Only these shopping / map hosts are fetched for og:title (anything else is refused — no SSRF, no guessing).
+const SHOP_HOST_PATTERNS = [
+  /^(?:m\.)?smartstore\.naver\.com$/, /^(?:m\.)?brand\.naver\.com$/, /^(?:search\.)?shopping\.naver\.com$/,
+  /^(?:www\.|m\.|rp\.m\.)?coupang\.com$/, /^(?:www\.|m\.)?11st\.co\.kr$/, /^(?:www\.|item\.|browse\.)?gmarket\.co\.kr$/,
+  /^(?:www\.)?auction\.kr$/, /^(?:www\.|emart\.)?ssg\.com$/, /^(?:www\.)?kurly\.com$/, /^(?:www\.|m\.)?musinsa\.com$/,
+  /^(?:www\.)?oliveyoung\.co\.kr$/, /^(?:www\.|prod\.)?danawa\.com$/, /^(?:www\.)?lotteon\.com$/,
+  /^(?:www\.)?wemakeprice\.com$/, /^(?:www\.)?tmon\.co\.kr$/, /^(?:www\.)?akmall\.com$/, /^(?:www\.)?cjonstyle\.com$/,
+  /^(?:www\.)?able-on\.com$/,
+];
+const MAP_HOST_PATTERNS = [/^(?:m\.)?map\.naver\.com$/, /^(?:www\.)?map\.kakao\.com$/, /^place\.map\.kakao\.com$/];
+
+const QUERY_PARAMS = ["query", "q", "search", "keyword", "kw", "search_query", "queryText", "searchKeyword"];
+
+export function hostKind(hostname) {
+  const h = String(hostname || "").toLowerCase();
+  if (!h) return null;
+  if (SHOP_HOST_PATTERNS.some((re) => re.test(h))) return "shop";
+  if (MAP_HOST_PATTERNS.some((re) => re.test(h))) return "map";
+  return null;
+}
+
+export function cleanUrl(u) {
+  const x = new URL(u.toString());
+  const keep = new URLSearchParams();
+  for (const [k, v] of x.searchParams) {
+    if (TRACKING_PATTERNS.some((re) => re.test(k))) continue;
+    keep.append(k, v);
+  }
+  x.search = keep.toString();
+  x.hash = "";
+  return x.toString();
+}
+
+function decodeSeg(s) {
+  try { return decodeURIComponent(s); } catch { return s; }
+}
+
+// Pull a search query or a fetchable product URL out of a pasted link.
 export function extractFromUrl(input) {
   let raw = String(input || "").trim();
   if (!/^https?:\/\//i.test(raw)) raw = "https://" + raw;
   let u;
-  try { u = new URL(raw); } catch { return { query: "", host: "", url: "" }; }
+  try { u = new URL(raw); } catch { return { query: "", host: "", url: raw, cleanUrl: "", needsFetch: false, allowed: false, reason: "invalid" }; }
   const host = u.hostname.toLowerCase().replace(/^www\./, "");
-  const p = u.searchParams;
-  for (const k of ["query", "q", "search", "keyword", "kw", "search_query"]) {
-    const v = p.get(k);
-    if (v && v.trim().length >= 2) return { query: cleanQuery(v), host, url: raw };
+  const clean = cleanUrl(u);
+  // 1) Search-result URLs carry the search query in a parameter.
+  for (const k of QUERY_PARAMS) {
+    const v = u.searchParams.get(k);
+    if (v && v.trim().length >= 2) {
+      return { query: cleanQuery(v), host, url: raw, cleanUrl: clean, needsFetch: false, allowed: true, reason: "query-param" };
+    }
   }
-  // path segments (e.g. map.naver.com/p/search/성수동%20카페거리, map.kakao.com/search/...)
-  const segs = u.pathname.split("/").map((x) => { try { return decodeURIComponent(x); } catch { return x; } }).filter(Boolean);
-  const skip = new Set(["vp", "products", "product", "np", "search", "p", "place", "browse", "category", "categories", "shop", "shopping", "store", "stores", "map", "maps", "link", "links", "entry", "main", "ko-kr", "ko"]);
-  const cand = segs.filter((x) => !skip.has(x.toLowerCase()) && !/^\d{4,}$/.test(x) && !/^[a-z0-9-]{18,}$/i.test(x) && /[\uac00-\ud7a3a-zA-Z]/.test(x) && x.length >= 2)
-    .sort((a, b) => b.length - a.length)[0];
-  if (cand) return { query: cleanQuery(cand.replace(/[-_+]/g, " ")), host, url: raw };
-  return { query: "", host, url: raw };
+  const kind = hostKind(u.hostname.toLowerCase());
+  // 2) Map links: a /search/<place> path is a readable place name.
+  if (kind === "map") {
+    const segs = u.pathname.split("/").map(decodeSeg).filter(Boolean);
+    for (let i = 0; i < segs.length; i++) {
+      if (/^(search|검색)$/i.test(segs[i]) && segs[i + 1] && !/^\d+$/.test(segs[i + 1])) {
+        const cand = segs.slice(i + 1).join(" ").replace(/\s+/g, " ").trim();
+        if (cand.length >= 2) {
+          return { query: cleanQuery(cand), host, url: raw, cleanUrl: clean, needsFetch: false, allowed: true, reason: "map-search" };
+        }
+      }
+    }
+    return { query: "", host, url: raw, cleanUrl: clean, needsFetch: true, allowed: true, reason: "map" };
+  }
+  // 3) Shopping-mall links (smartstore/{seller}/products/{id}, coupang/vp/products/{id}, …):
+  //    NEVER use the seller slug or numeric id as a product name. The Worker fetches og:title instead.
+  if (kind === "shop") {
+    return { query: "", host, url: raw, cleanUrl: clean, needsFetch: true, allowed: true, reason: "product-detail" };
+  }
+  // 4) Any other host: do not fetch and do not guess a name from the path.
+  return { query: "", host, url: raw, cleanUrl: clean, needsFetch: false, allowed: false, reason: "host" };
 }
 
-// Resolve user input (name or URL) to { query, url, host }.
+// Resolve user input (name or URL) to { query, url, host, … }.
 export function resolveInput(input) {
   const s = String(input || "").trim();
-  if (!s) return { query: "", host: "", url: "", fromUrl: false };
+  if (!s) return { query: "", host: "", url: "", cleanUrl: "", fromUrl: false, needsFetch: false, allowed: false, reason: "empty" };
   if (looksLikeUrl(s)) {
     const r = extractFromUrl(s);
     return { ...r, fromUrl: true };
   }
-  return { query: cleanQuery(s), host: "", url: "", fromUrl: false };
+  return { query: cleanQuery(s), host: "", url: "", cleanUrl: "", fromUrl: false, needsFetch: false, allowed: false, reason: "text" };
 }
+
+// ---------- snapshot lookups ----------
 
 export function itemsList(snap) {
   return Object.values(snap.items || {});
@@ -78,46 +152,82 @@ export function groupsOf(snap) {
   return ((snap.meta && snap.meta.groups) || []).filter((g) => (g.items || []).length);
 }
 
+// Accessory / used modifiers: a query for a phone case must never map to the phone itself.
+export const GUARD_WORDS = /(케이스|필름|강화유리|거치대|커버|파우치|호환|악세서리|액세서리|부품|리퍼비시|리퍼|중고|중고품|전시품|반품|리필|스트랩|충전기|케이블|어댑터|보호필름)/;
+
+export function queryHasUnguardedModifier(query, name) {
+  return GUARD_WORDS.test(String(query || "")) && !GUARD_WORDS.test(String(name || ""));
+}
+
+// Spec / color / generic tokens that do not change which product a query names.
+const SPEC_TOKEN = /^(?:\d+(?:gb|tb|g|kg|mg|ml|l|mm|cm|m|w|kw|mah|v|hz|인치|개|매|입|팩|개입|세트|p|장|롤|매입)|5g|lte|4g|wifi|wi-fi|블루투스|자급제|정품|국내|국내정품|병행|병행수입|색상|컬러|옵션|선택|단품|기획|세트|리미티드|에디션|신형|최신|2024|2025|2026|2027|블랙|화이트|실버|그레이|핑크|블루|네이비|베이지|카키|브라운|레드|옐로우|골드|퍼플|그린|민트|아이보리|로즈|코랄)$/i;
+
+// A snapshot match is only trusted for redirect / fallback when it clears this bar.
+export const MATCH_USABLE_SCORE = 0.8;
+
 // Find the snapshot item that best fits a free-text product/place name.
+// Strict by design: exact names/aliases, guarded containment, or all-token coverage.
 export function matchSnapshot(snap, rawQuery) {
+  if (looksLikeUrl(rawQuery)) return null;
   const q = cleanQuery(rawQuery);
   const nq = norm(q);
   if (!q || !nq) return null;
   const items = itemsList(snap);
-  // 1) exact slug
-  const bySlug = items.find((i) => i.slug === q.toLowerCase());
-  if (bySlug) return { item: bySlug, how: "slug", score: 1 };
-  // 2) exact normalized name / alias / entity
+  const qt = tokens(q).map((raw) => ({ raw, n: norm(raw) })).filter((t) => t.n);
+  const lower = q.toLowerCase();
   let best = null;
   for (const it of items) {
-    const names = [it.name, it.entityName, it.query, ...(it.aliases || [])];
-    for (const nm of names) {
-      const nn = norm(nm);
-      if (!nn) continue;
-      let score = 0;
-      if (nn === nq) score = 1;
-      else if (nn.length >= 3 && nq.includes(nn)) score = 0.86 + Math.min(0.1, nn.length / 200);
-      else if (nq.length >= 3 && nn.includes(nq)) score = 0.8 - Math.min(0.15, (nn.length - nq.length) / 120);
-      if (score && (!best || score > best.score)) best = { item: it, how: "name", score };
+    let score = 0;
+    let how = "";
+    if (it.slug === lower) { score = 1; how = "slug"; }
+    const primaryNames = [it.name, it.entityName, it.query].filter(Boolean);
+    const aliasNames = Array.isArray(it.aliases) ? it.aliases : [];
+    const allNames = [...primaryNames, ...aliasNames];
+    if (queryHasUnguardedModifier(q, allNames.join(" "))) continue;
+    if (!score) {
+      if (primaryNames.some((nm) => norm(nm) === nq)) { score = 1; how = "name"; }
+      else if (aliasNames.some((nm) => norm(nm) === nq)) { score = 0.98; how = "alias"; }
     }
-  }
-  if (best) return best;
-  // 3) token overlap
-  const qt = tokens(q);
-  if (!qt.length) return null;
-  let top = null;
-  for (const it of items) {
-    const names = [it.name, it.entityName, it.query, ...(it.aliases || [])];
-    let hit = 0;
-    for (const nm of names) {
-      const nt = new Set(tokens(nm));
-      let c = 0;
-      for (const t of qt) if (nt.has(t) || [...nt].some((x) => x.length >= 2 && (x.includes(t) || t.includes(x)))) c++;
-      hit = Math.max(hit, c / qt.length);
+    // guarded containment of the full normalized string
+    if (!score) {
+      let cBest = 0;
+      for (const nm of allNames) {
+        const nn = norm(nm);
+        if (!nn) continue;
+        const short = Math.min(nn.length, nq.length);
+        const long = Math.max(nn.length, nq.length);
+        if (short < 4) continue;
+        if (!(nn.includes(nq) || nq.includes(nn))) continue;
+        const ratio = short / long;
+        if (ratio >= 0.6) cBest = Math.max(cBest, 0.8 + Math.min(0.08, (ratio - 0.6) * 0.25));
+      }
+      if (cBest) { score = cBest; how = "contain"; }
     }
-    if (hit >= 0.5 && (!top || hit > top.score)) top = { item: it, how: "token", score: hit };
+    // token coverage: every distinctive query token must exist in one candidate name
+    if (qt.length) {
+      let tBest = 0;
+      for (const nm of allNames) {
+        const ntSet = new Set(tokens(nm).map(norm).filter(Boolean));
+        if (!ntSet.size) continue;
+        let matched = 0;
+        let distinctive = 0;
+        let bad = false;
+        for (const t of qt) {
+          const isSpec = SPEC_TOKEN.test(t.raw) || SPEC_TOKEN.test(t.n);
+          if (!isSpec) distinctive++;
+          if (ntSet.has(t.n)) matched++;
+          else if (!isSpec) { bad = true; break; }
+        }
+        if (bad || matched === 0 || distinctive === 0) continue;
+        const ratio = matched / Math.max(1, ntSet.size);
+        const base = distinctive >= 2 ? 0.8 : 0.7;
+        tBest = Math.max(tBest, base + Math.min(0.08, ratio * 0.09));
+      }
+      if (tBest > score) { score = tBest; how = "token"; }
+    }
+    if (score && (!best || score > best.score)) best = { item: it, how, score: Math.min(1, Math.round(score * 1000) / 1000) };
   }
-  return top;
+  return best;
 }
 
 export function suggestItems(snap, rawQuery, limit = 4) {
@@ -127,11 +237,81 @@ export function suggestItems(snap, rawQuery, limit = 4) {
   const scored = items.map((it) => {
     const hay = norm([it.name, it.query, ...(it.aliases || []), it.category && it.category.name].join(" "));
     let s = 0;
-    for (const t of qt) { if (hay.includes(t)) s += 1; else if (t.length >= 2 && [...hay].some((ch, i) => hay.slice(i, i + 2) === t.slice(0, 2))) s += 0.3; }
+    for (const t of qt) { if (hay.includes(t)) s += 1; else if (t.length >= 2 && hay.includes(t.slice(0, 2))) s += 0.3; }
     if (it.kind === "place" && qt.some((t) => /동|역|카페|맛집|명소|공원|해변|타워|궁/.test(t))) s += 0.4;
     return { it, s };
   }).filter((x) => x.s > 0).sort((a, b) => b.s - a.s);
   return scored.slice(0, limit).map((x) => x.it);
+}
+
+// ---------- ranking helpers (all from snapshot consensus, never invented) ----------
+
+export function consensusKey(it) {
+  const cs = it.consensus || {};
+  return {
+    mentioned: cs.mentioned ?? -1,
+    mean: cs.meanRank ?? 99,
+    catRank: (it.category && it.category.rank) ?? 999,
+    score: (it.category && it.category.score) ?? 0,
+  };
+}
+
+export function compareByConsensus(a, b) {
+  const ka = consensusKey(a);
+  const kb = consensusKey(b);
+  return (kb.mentioned - ka.mentioned) || (ka.mean - kb.mean) || (ka.catRank - kb.catRank) || (kb.score - ka.score) || String(a.slug).localeCompare(String(b.slug));
+}
+
+export function tabById(tabs, id) {
+  return tabs.find((t) => t.id === id) || tabs[0];
+}
+
+export function filterItems(snap, tab) {
+  const items = itemsList(snap);
+  if (!tab) return items.slice().sort(compareByConsensus);
+  if (typeof tab.filter === "function") return items.filter(tab.filter).sort(compareByConsensus);
+  if (tab.group) return items.filter((it) => it.group === tab.group).sort(compareByConsensus);
+  return items.slice().sort(compareByConsensus);
+}
+
+export function rankItems(snap, tabId = "all", tabs = RANK_TABS) {
+  const tab = tabById(tabs, tabId);
+  return { tab, items: filterItems(snap, tab) };
+}
+
+export function exploreItems(snap, tabId = "products") {
+  const tab = tabById(EXPLORE_TABS, tabId);
+  return { tab, items: filterItems(snap, tab) };
+}
+
+// Same-category, snapshot-measured matchups for “오늘의 대결 / 오늘의 비교”.
+// 2026-12-25 (KST epoch day 20812, % 9 = 4) lands on the smartphone showdown.
+export const DUELS = [
+  ["coupang", "musinsa"],
+  ["kurly", "baemin"],
+  ["airpods-pro-3", "sony-wh-1000xm6"],
+  ["seoul-forest", "n-seoul-tower"],
+  ["galaxy-s26-ultra", "iphone-18-pro-max"],
+  ["dyson-v15", "lg-cordzero-a9"],
+  ["laneige-neo-cushion", "espoir-cushion"],
+  ["seongsu-cafe-street", "seoul-forest"],
+  ["musinsa-standard", "nike-pegasus-41"],
+];
+
+export function dailyDuel(snap, now = Date.now()) {
+  const kstDay = Math.floor((now + 9 * 3600 * 1000) / 86400000);
+  for (let i = 0; i < DUELS.length; i++) {
+    const idx = (kstDay + i) % DUELS.length;
+    const [aSlug, bSlug] = DUELS[idx];
+    const a = getItem(snap, aSlug);
+    const b = getItem(snap, bSlug);
+    if (a && b) {
+      const sameCat = a.category && b.category && a.category.key === b.category.key;
+      return { a, b, index: idx, sameCategory: sameCat, categoryName: sameCat ? a.category.name : null };
+    }
+  }
+  const top = filterItems(snap, RANK_TABS[0]).slice(0, 2);
+  return { a: top[0], b: top[1], index: 0, sameCategory: false, categoryName: null };
 }
 
 export function deltaText(delta) {
@@ -160,4 +340,21 @@ export function grCategoryUrl(key) {
 export function rankLabel(rank) {
   if (rank === null || rank === undefined) return "언급 없음";
   return `${rank}위`;
+}
+
+export function mapSearchUrl(name) {
+  return `https://map.naver.com/p/search/${encodeURIComponent(String(name || "").trim())}`;
+}
+
+// Related snapshot items for the bottom of a verification result.
+export function relatedChecks(snap, p, limit = 4) {
+  const cur = p.slug ? getItem(snap, p.slug) : null;
+  let pool = itemsList(snap).filter((it) => it.slug !== p.slug);
+  if (cur) {
+    const same = pool.filter((it) => it.group === cur.group);
+    pool = same.concat(pool.filter((it) => it.group !== cur.group));
+  } else if (p.category?.key) {
+    pool.sort((a, b) => (a.category.key === p.category.key ? -1 : 0) - (b.category.key === p.category.key ? -1 : 0));
+  }
+  return pool.slice(0, limit);
 }

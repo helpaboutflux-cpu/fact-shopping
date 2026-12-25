@@ -1,4 +1,4 @@
-/* FactBadge client script: simulator tabs + badge popovers, checklist (localStorage), share copy. */
+/* 팩트쇼핑 client script: simulator tabs + badge popovers, checklist (localStorage), share copy, todo anchors. */
 (function () {
   "use strict";
 
@@ -112,6 +112,17 @@
     updateProgress(list);
   });
 
+  // ---------- todo anchors (#alts, #checklist) — highlight the target panel ----------
+  document.querySelectorAll(".todo-btn[href^='#']").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var target = document.querySelector(btn.getAttribute("href"));
+      if (!target) return;
+      target.classList.remove("flash-target");
+      void target.offsetWidth;
+      target.classList.add("flash-target");
+    });
+  });
+
   // ---------- share link copy ----------
   function shareUrl() {
     try {
@@ -147,29 +158,6 @@
         if (ok) toast("공유 링크를 복사했어요");
         else toast("복사하지 못했어요. 주소창의 주소를 복사해 주세요.");
       });
-    });
-  });
-
-  // ---------- search form: pasted shopping/map URL → pull a readable name out before sending ----------
-  function pullNameFromUrl(value) {
-    var s = String(value || "").trim();
-    if (!/^https?:\/\//i.test(s) && !/^(www\.)?[a-z0-9-]+\.(com|co\.kr|net|kr)(\/|\?|$)/i.test(s)) return null;
-    try {
-      var u = new URL(/^https?:\/\//i.test(s) ? s : "https://" + s);
-      var keys = ["query", "q", "search", "keyword", "kw"];
-      for (var i = 0; i < keys.length; i++) {
-        var v = u.searchParams.get(keys[i]);
-        if (v && v.trim().length >= 2) return v.trim();
-      }
-      return "";
-    } catch (e) { return ""; }
-  }
-  document.querySelectorAll("[data-search-form]").forEach(function (form) {
-    var input = form.querySelector("input[name=q]");
-    if (!input) return;
-    form.addEventListener("submit", function () {
-      var pulled = pullNameFromUrl(input.value);
-      if (pulled) input.value = pulled;
     });
   });
 })();

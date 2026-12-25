@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate 1200x630 OG cards for FactBadge (home, extension, about, generic check, per-check pages)."""
+"""Generate 1200x630 OG cards for 팩트쇼핑 (FACT shopping) (home, extension, about, generic check, per-check pages)."""
 import json
 import os
 from PIL import Image, ImageDraw, ImageFont
@@ -82,32 +82,32 @@ def card(name, kicker, title, sub, chip=None, big=None, big_sub=None):
         d.text((100, 509), chip, font=f_chip, fill=GREEN)
     # wordmark bottom right
     f_mark = font(36)
-    mark = "팩트배지"
+    mark = "팩트쇼핑"
     mw = d.textlength(mark, font=f_mark)
     bold(d, (1112 - mw, 492), mark, f_mark, INK, 1)
-    d.text((1112 - mw - 6 - d.textlength("FactBadge", font=font(22)), 504), "FactBadge", font=font(22), fill=MUTED)
+    d.text((1112 - mw - 6 - d.textlength("FACT shopping", font=font(22)), 504), "FACT shopping", font=font(22), fill=MUTED)
     d.line([(84, 556), (1116, 556)], fill=LINE, width=2)
     d.text((84, 562), f"출처: GenRank.com · AI 6곳 실측 · {SNAP['meta']['edition_label']} · 방법론 v{SNAP['meta']['methodology_version']}", font=font(19), fill=MUTED)
     img.save(os.path.join(OUT, name), "PNG", optimize=True)
 
 
 def main():
-    card("home.png", "팩트배지 · FactBadge · 웹 + 크롬 확장(MV3)",
-         "광고 옆에 진실 한 줄.",
-         "쇼핑몰·지도에서 광고 대신 AI 6곳 합의 순위와 인용 출처 1줄을 바로 확인하세요.",
-         f"판독 카드 {SNAP['meta']['counts']['items']}개 · AI 6곳 · {SNAP['meta']['week_label']}")
+    card("home.png", "팩트쇼핑 · FACT shopping · AI 6곳 합의 + 최저가 비교",
+         "오늘은 무엇을 찾아볼까요?",
+         "제품명 또는 스토어 링크를 붙여넣으면 AI 6곳 합의 순위·인용 출처 1줄·최저가 비교까지 한 화면에 확인하세요.",
+         f"측정 제품 {SNAP['meta']['counts']['items']}개 · AI 6곳 · {SNAP['meta']['week_label']}")
     card("extension.png", "크롬 확장 프로그램 · Manifest V3 · v1.0.0",
-         "광고 옆에 붙는 팩트배지.",
+         "광고 옆에 붙는 팩트쇼핑 배지.",
          "쿠팡·네이버 쇼핑·네이버 지도·카카오맵에서 상품명·장소명 옆에 AI 6곳 합의 순위가 조용히 붙습니다.",
          "상품명 옆 배지 · 클릭하면 인용 출처 1줄 + 대체 1위")
     card("about.png", "소개 · 데이터 · 방법론",
          "출처: GenRank.com.",
-         "GenRank.com API v2의 AI 6곳 답변에서 합의 순위·인용 출처·대체 1위를 읽는 방법과 캐시·폴백 설계.",
+         "GenRank.com API v2의 AI 6곳 답변에서 합의 순위·인용 출처·대체 1위를 읽는 방법과 가격·링크 처리 원칙.",
          "5분 캐시 · ETag · 폴백 스냅샷 · 시크릿은 Worker에만")
-    card("check.png", "팩트배지 판독 카드",
-         "AI 6곳 합의 순위와 인용 출처 1줄.",
-         "상품·브랜드·장소 이름을 넣으면 GenRank.com 실측 데이터로 바로 판독합니다.",
-         f"판독 카드 {SNAP['meta']['counts']['items']}개 · {SNAP['meta']['edition_label']}")
+    card("check.png", "팩트쇼핑 검증 결과",
+         "정말로 괜찮은 제품일까요?",
+         "3초 결론과 바로 할 일 3가지, AI 6곳 합의 순위와 인용 출처 1줄, 최저가 비교를 한 화면에.",
+         f"측정 제품 {SNAP['meta']['counts']['items']}개 · {SNAP['meta']['edition_label']}")
     groups = {g["id"]: g["name"] for g in SNAP["meta"]["groups"]}
     for slug, it in SNAP["items"].items():
         c = it["category"]
@@ -115,7 +115,7 @@ def main():
         sub = it.get("blurb") or ""
         if len(sub) > 64:
             sub = sub[:63].rstrip() + "…"
-        card(f"check-{slug}.png", f"팩트배지 판독 · {groups.get(it['group'], '')} · {c['name']}",
+        card(f"check-{slug}.png", f"팩트쇼핑 검증 · {groups.get(it['group'], '')} · {c['name']}",
              it["name"], sub,
              f"AI {cs.get('of', 6)}곳 중 {cs.get('mentioned', 0)}곳 언급 · 평균 {cs.get('meanRank', '-')}위",
              big=f"{c['rank']}위", big_sub=f"/ {c['total']}개 중 · AI {cs.get('of', 6)}곳 합의")

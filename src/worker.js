@@ -1,12 +1,19 @@
-// FactBadge — Cloudflare Worker: SSR pages + badge API (GenRank API v2 only on the server).
+// 팩트쇼핑 (FACT shopping) — Cloudflare Worker: SSR pages + badge API + price API.
+// Worker name / URL stay `factbadge` (https://factbadge.helpaboutflux.workers.dev).
 import snapshot from "./snapshot.json";
 import libMeta from "./lib/meta.json";
-import { SITE } from "./lib/config.js";
+import { SITE, RANK_TABS } from "./lib/config.js";
 import { lookupBadge, checkFreshness } from "./lib/genrank.js";
 import { snapshotPayload, emptyPayload } from "./lib/payload.js";
-import { getItem, resolveInput, matchSnapshot } from "./lib/data.js";
 import {
-  renderHome, renderCheck, renderExtension, renderAbout, renderNotFound, renderRobots, renderSitemap,
+  getItem, resolveInput, matchSnapshot, cleanQuery, rankItems, exploreItems, dailyDuel,
+  filterItems, relatedChecks, looksLikeUrl, MATCH_USABLE_SCORE,
+} from "./lib/data.js";
+import { resolvePrices, lookupPrice, priceConfigured, fallbackPrice } from "./lib/price.js";
+import { fetchPageMeta } from "./lib/urlmeta.js";
+import {
+  renderHome, renderVerify, renderExplore, renderRanking, renderCheck, renderUrlUnreadable,
+  renderExtension, renderAbout, renderNotFound, renderRobots, renderSitemap,
 } from "./lib/render.js";
 
 const HTML_HEADERS = {
@@ -17,8 +24,15 @@ const HTML_HEADERS = {
   "X-Frame-Options": "SAMEORIGIN",
 };
 
-function html(body, status = 200) {
-  return new Response(body, { status, headers: HTML_HEADERS });
+function html(body, status = 200, extra = {}) {
+  return new Response(body, { status, headers: { ...HTML_HEADERS, ...extra } });
+}
+
+function json(obj, status = 200, extra = {}) {
+  return new Response(JSON.stringify(obj), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "X-Content-Type-Options": "nosniff", ...extra },
+  });
 }
 
 async function sha1Hex(s) {
@@ -28,7 +42,6 @@ async function sha1Hex(s) {
 
 async function badgeResponse(request, payload) {
   const body = JSON.stringify(payload);
-  // ETag covers only the stable part (not per-request timestamps / cache flags) so conditional requests get 304.
   const stable = { ...payload };
   delete stable.generatedAt; delete stable.cache; delete stable.cached;
   const etag = `"fb-${(await sha1Hex(JSON.stringify(stable))).slice(0, 24)}"`;
@@ -46,6 +59,64 @@ async function badgeResponse(request, payload) {
     return new Response(null, { status: 304, headers });
   }
   return new Response(body, { status: 200, headers });
+}
+
+// ---------- price name collectors (only product-kind items get a price slot) ----------
+
+async function buildPrices(env, names) {
+  try { return await resolvePrices(env, names, 14); } catch { return {}; }
+}
+
+function productNames(items) {
+  return (items || []).filter((it) => it && it.kind === "product").map((it) => it.name);
+}
+
+function priceNamesHome(snap, now) {
+  const duel = dailyDuel(snap, now);
+  const top3 = filterItems(snap, RANK_TABS[0]).slice(0, 3);
+  return productNames([duel.a, duel.b, ...top3]);
+}
+
+function priceNamesVerify(snap, now) {
+  const duel = dailyDuel(snap, now);
+  const top5 = filterItems(snap, RANK_TABS[0]).slice(0, 5);
+  return productNames([duel.a, duel.b, ...top5]);
+}
+
+function priceNamesExplore(snap, cat) {
+  const { items } = exploreItems(snap, cat);
+  return productNames(items);
+}
+
+function priceNamesRanking(snap, cat) {
+  const { items } = rankItems(snap, cat);
+  return productNames(items);
+}
+
+function priceNamesCheck(snap, p) {
+  const names = [];
+  if (p.matched && p.kind === "product" && p.name) names.push(p.name);
+  if (p.matched && p.kind === "product") for (const a of p.alternatives || []) if (a && a.name) names.push(a.name);
+  for (const it of relatedChecks(snap, p, 4)) if (it.kind === "product") names.push(it.name);
+  return names;
+}
+
+/** Resolve a pasted URL into a query (read-only title lookup for allow-listed shopping hosts). */
+async function resolveUrl(raw, simError) {
+  const resolved = resolveInput(raw);
+  if (!resolved.fromUrl || resolved.query || simError) return { resolved, meta: null };
+  if (!resolved.needsFetch || !resolved.allowed) return { resolved, meta: null };
+  const meta = await fetchPageMeta(resolved.cleanUrl || resolved.url);
+  if (meta.ok && meta.title) {
+    return { resolved: { ...resolved, query: cleanQuery(meta.title), resolvedTitle: meta.title, resolvedSource: meta.source }, meta };
+  }
+  return { resolved, meta };
+}
+
+function urlFailReason(resolved, meta) {
+  if (meta && meta.reason) return meta.reason;
+  if (resolved.reason === "host") return "host";
+  return "blocked";
 }
 
 export default {
@@ -70,31 +141,106 @@ export default {
         return new Response(renderSitemap(snapshot), { headers: { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
       }
       if (rawPath === "/api/health") {
-        return new Response(JSON.stringify({
-          ok: true, service: "factbadge", version: SITE.apiVersion,
+        return json({
+          ok: true, service: "factshop", brand: "팩트쇼핑", brand_en: "FACT shopping", worker: SITE.workerName, version: SITE.version,
           edition: snapshot.meta.edition_label, week_start: snapshot.meta.week_start, week_label: snapshot.meta.week_label,
           methodology_version: snapshot.meta.methodology_version, api_version: snapshot.meta.api_version,
           counts: { ...snapshot.meta.counts, groups: snapshot.meta.groups.length },
           extension: { version: SITE.extVersion, zip: SITE.zip, bytes: libMeta.zipBytes || null },
-          cache: { badge_seconds: 300, runs_seconds: 3600, etag: true, fallback_snapshot: true },
+          cache: { badge_seconds: 300, price_seconds: 300, runs_seconds: 3600, etag: true, fallback_snapshot: true },
           api_key_configured: !!env.GENRANK_API_KEY,
+          price: { configured: priceConfigured(env), provider: "naver-shopping-search", endpoint: "/api/price", cache_seconds: 300, fallback: "compare_link" },
+          url_resolution: { timeout_ms: 4000, og_title: true, seller_slug_never_used: true },
           time: new Date().toISOString(),
-        }), { status: 200, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=0, s-maxage=60", "Access-Control-Allow-Origin": "*" } });
+        }, 200, { "Cache-Control": "public, max-age=0, s-maxage=60" });
       }
 
-      // ---- badge API (used by the extension popup/content script and by developers) ----
+      // ---- price API (Naver Shopping Search Open API; honest fallback when unconfigured) ----
+      if (rawPath === "/api/price") {
+        const rawQ = url.searchParams.get("q") || url.searchParams.get("name") || "";
+        let q = "";
+        let urlMeta = null;
+        if (looksLikeUrl(rawQ)) {
+          const r = await resolveUrl(rawQ, simError);
+          q = r.resolved.query || "";
+          urlMeta = r.meta ? { ok: r.meta.ok, reason: r.meta.reason || null } : null;
+          if (!q) {
+            const fb = { ...fallbackPrice("", env, { note: "링크에서 상품명을 읽지 못해 가격을 조회하지 않았어요." }), urlMeta };
+            return json(fb, 200, { "Cache-Control": "public, max-age=60, s-maxage=120" });
+          }
+        } else {
+          q = cleanQuery(rawQ);
+        }
+        const price = q ? await lookupPrice(env, q) : fallbackPrice("", env, { note: "가격을 조회할 상품명(q)이 비어 있어요." });
+        return json(price, 200, { "Cache-Control": price.configured ? "public, max-age=300, s-maxage=300" : "public, max-age=60, s-maxage=300" });
+      }
+
+      // ---- URL resolution diagnostics (og:title fetch, tracking removal) ----
+      if (rawPath === "/api/resolve-url") {
+        const rawUrl = url.searchParams.get("url") || url.searchParams.get("q") || "";
+        const resolved = resolveInput(rawUrl);
+        let meta = null;
+        if (resolved.fromUrl && resolved.needsFetch && resolved.allowed && !simError) {
+          meta = await fetchPageMeta(resolved.cleanUrl || resolved.url);
+        }
+        return json({
+          ok: true, input: rawUrl,
+          resolved: {
+            fromUrl: resolved.fromUrl, host: resolved.host || null, cleanUrl: resolved.cleanUrl || null,
+            query: resolved.query || null, needsFetch: !!resolved.needsFetch, allowed: !!resolved.allowed, reason: resolved.reason || null,
+          },
+          meta: meta ? { ok: meta.ok, title: meta.title || null, rawTitle: meta.rawTitle || null, source: meta.source || null, status: meta.status || 0, reason: meta.reason || null, cached: !!meta.cached } : null,
+          finalQuery: resolved.query || (meta && meta.ok && meta.title ? cleanQuery(meta.title) : null),
+        }, 200, { "Cache-Control": "public, max-age=0, s-maxage=300" });
+      }
+
+      // ---- badge API (extension popup/content script and developers) ----
       if (rawPath === "/api/badge") {
         const raw = url.searchParams.get("q") || url.searchParams.get("url") || "";
-        const resolved = resolveInput(raw);
+        let resolved = resolveInput(raw);
+        let urlMeta = null;
+        if (resolved.fromUrl && !resolved.query) {
+          if (resolved.needsFetch && resolved.allowed && !simError) {
+            const r = await resolveUrl(raw, simError);
+            resolved = r.resolved;
+            urlMeta = r.meta;
+          }
+          if (!resolved.query) {
+            const payload = emptyPayload(snapshot, "", {
+              message: "링크에서 상품명을 읽지 못했어요 — 상품명을 직접 입력해 주세요.",
+              urlUnreadable: true,
+              urlMeta: urlMeta ? { ok: false, reason: urlMeta.reason || "failed", status: urlMeta.status || 0 } : { ok: false, reason: resolved.reason || "host" },
+              simulated: simError, stale: simError,
+              fallbackReason: simError ? "sim" : null,
+            });
+            return badgeResponse(request, { ...payload, cache: "url", query: "" });
+          }
+        }
         const { payload, cache } = await lookupBadge(env, snapshot, resolved.query, { simError });
         return badgeResponse(request, { ...payload, cache, query: resolved.query || payload.query });
       }
 
+      const now = Date.now();
       const freshness = await checkFreshness(env, snapshot, simError);
 
       // ---- pages ----
-      if (rawPath === "/") {
-        return html(renderHome({ snap: snapshot, freshness, simQuery }));
+      if (rawPath === "/" || rawPath === "/home") {
+        const prices = await buildPrices(env, priceNamesHome(snapshot, now));
+        return html(renderHome({ snap: snapshot, freshness, simQuery, prices, now }));
+      }
+      if (rawPath === "/verify") {
+        const prices = await buildPrices(env, priceNamesVerify(snapshot, now));
+        return html(renderVerify({ snap: snapshot, freshness, simQuery, prices, now }));
+      }
+      if (rawPath === "/explore") {
+        const cat = url.searchParams.get("cat") || "products";
+        const prices = await buildPrices(env, priceNamesExplore(snapshot, cat));
+        return html(renderExplore({ snap: snapshot, freshness, simQuery, prices, cat }));
+      }
+      if (rawPath === "/ranking") {
+        const cat = url.searchParams.get("cat") || "all";
+        const prices = await buildPrices(env, priceNamesRanking(snapshot, cat));
+        return html(renderRanking({ snap: snapshot, freshness, simQuery, prices, cat }));
       }
       if (rawPath === "/extension") {
         return html(renderExtension({ snap: snapshot, freshness, simQuery }));
@@ -102,28 +248,33 @@ export default {
       if (rawPath === "/about") {
         return html(renderAbout({ snap: snapshot, freshness, simQuery }));
       }
+
       if (rawPath === "/check") {
-        const raw = url.searchParams.get("q") || "";
-        const resolved = resolveInput(raw);
-        if (!resolved.query) {
-          const payload = emptyPayload(snapshot, "", {
-            message: resolved.fromUrl
-              ? "붙여넣은 URL에서 상품·장소 이름을 찾지 못했어요. 검색창에 이름을 직접 입력해 주세요."
-              : "검색어를 입력해 주세요.",
-            simulated: simError, stale: simError,
-            fallbackReason: simError ? "sim" : null,
-          });
-          return html(renderCheck({ snap: snapshot, payload, freshness, simQuery, canonical: `${SITE.base}/check`, isLive: true }));
+        const raw = (url.searchParams.get("q") || "").trim();
+        if (!raw) return Response.redirect(new URL("/verify", url).toString(), 302);
+        const { resolved, meta } = await resolveUrl(raw, simError);
+        if (resolved.fromUrl && !resolved.query) {
+          const reason = urlFailReason(resolved, meta);
+          return html(renderUrlUnreadable({
+            snap: snapshot, freshness, simQuery,
+            inputUrl: resolved.cleanUrl || resolved.url, host: resolved.host, reason,
+          }), 200, { "Cache-Control": "no-store" });
         }
+        const query = resolved.query;
         if (!simError) {
-          const found = matchSnapshot(snapshot, resolved.query);
-          if (found && found.score >= 0.8) {
+          const found = matchSnapshot(snapshot, query);
+          if (found && found.score >= MATCH_USABLE_SCORE) {
             return Response.redirect(new URL(`/check/${found.item.slug}`, url).toString(), 302);
           }
         }
-        const { payload } = await lookupBadge(env, snapshot, resolved.query, { simError });
-        return html(renderCheck({ snap: snapshot, payload, freshness, simQuery, canonical: `${SITE.base}/check?q=${encodeURIComponent(resolved.query)}`, isLive: true }));
+        const { payload } = await lookupBadge(env, snapshot, query, { simError });
+        const prices = await buildPrices(env, priceNamesCheck(snapshot, payload));
+        return html(renderCheck({
+          snap: snapshot, payload, freshness, simQuery, prices,
+          canonical: `${SITE.base}/check?q=${encodeURIComponent(query)}`,
+        }));
       }
+
       const mCheck = rawPath.match(/^\/check\/([^/]+)$/);
       if (mCheck) {
         let slug;
@@ -137,11 +288,13 @@ export default {
             message: `GenRank API가 지금 429(요청 한도 초과)이나 503 오류를 반환하고 있어, 직전 정상 응답인 ${snapshot.meta.edition_label} 스냅샷으로 화면을 구성했어요.`,
           };
         }
-        return html(renderCheck({ snap: snapshot, payload, freshness, simQuery, canonical: `${SITE.base}/check/${item.slug}` }));
+        const prices = await buildPrices(env, priceNamesCheck(snapshot, payload));
+        return html(renderCheck({ snap: snapshot, payload, freshness, simQuery, canonical: `${SITE.base}/check/${item.slug}`, prices }));
       }
+
       return html(renderNotFound(snapshot), 404);
     } catch (err) {
-      return html(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>잠시 오류가 났어요 | 팩트배지</title><link rel="stylesheet" href="/styles.css"></head><body><main class="wrap page-wrap"><header class="page-head"><p class="eyebrow">500</p><h1>잠시 문제가 생겼어요.</h1><p class="lede">페이지를 다시 불러와 주세요.</p><p><a class="btn btn-ok" href="/">팩트배지 홈</a></p></header></main></body></html>`, 500);
+      return html(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>잠시 오류가 났어요 | 팩트쇼핑</title><link rel="stylesheet" href="/styles.css"></head><body><main class="wrap page-wrap"><header class="page-head"><p class="eyebrow">500</p><h1>잠시 문제가 생겼어요.</h1><p class="lede">페이지를 다시 불러와 주세요.</p><p><a class="btn btn-ok" href="/">팩트쇼핑 홈</a></p></header></main></body></html>`, 500);
     }
   },
 };

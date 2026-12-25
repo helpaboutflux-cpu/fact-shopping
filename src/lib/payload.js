@@ -25,10 +25,54 @@ function guessKind(primary, categories) {
   return "product";
 }
 
+// 3-second conclusion shown at the top of a verification result (and in the API payload).
+export function conclusionFor(p) {
+  const cs = (p && p.consensus) || {};
+  const cat = (p && p.category) || {};
+  const of = cs.of || 6;
+  const mentioned = cs.mentioned;
+  const meanRank = cs.meanRank;
+  if (mentioned === null || mentioned === undefined || !cs.of) {
+    return {
+      tone: "none", label: "AI 합의 데이터 없음", sub: "직접 확인 필요",
+      reason: "이번 조회에서 AI 6곳 답변 데이터를 불러오지 못했어요. 인용 출처와 판매처 정보를 직접 확인하세요.",
+      hint: "가격 비교와 판매처 정보를 직접 확인하세요.",
+    };
+  }
+  const meanTxt = meanRank !== null && meanRank !== undefined ? `평균 ${meanRank}위` : "평균 순위 없음";
+  const catTxt = cat.rank ? `${cat.name || "카테고리"} ${cat.rank}위/${cat.total}` : "";
+  if (mentioned >= 4 && meanRank !== null && meanRank !== undefined && meanRank <= 3.5) {
+    return {
+      tone: "good", label: "추천 신뢰 높음", sub: "믿고 볼 후보",
+      reason: `AI ${of}곳 중 ${mentioned}곳이 답에 넣었어요 · ${meanTxt}${catTxt ? ` · ${catTxt}` : ""}`,
+      hint: "최저가와 실구매 후기를 확인한 뒤 바로 구매해도 좋아요.",
+    };
+  }
+  if (mentioned <= 1) {
+    return {
+      tone: "caution", label: "AI 언급 적음", sub: "광고·후기 주의",
+      reason: `AI ${of}곳 중 ${mentioned}곳만 언급했어요${meanRank !== null && meanRank !== undefined ? ` · ${meanTxt}` : ""}${catTxt ? ` · ${catTxt}` : ""}`,
+      hint: "광고·후기만 보지 말고 판매처와 대체 1위를 직접 비교하세요.",
+    };
+  }
+  if (mentioned >= 3) {
+    return {
+      tone: "compare", label: "대체 1위와 비교 추천", sub: "상위 후보와 나란히 비교",
+      reason: `AI ${of}곳 중 ${mentioned}곳이 언급했어요 · ${meanTxt}${catTxt ? ` · ${catTxt}` : ""}`,
+      hint: "같은 카테고리 대체 1위와 가격·스펙을 나란히 비교해 보세요.",
+    };
+  }
+  return {
+    tone: "neutral", label: "언급 보통 — 직접 비교 추천", sub: `AI ${mentioned}곳 언급`,
+    reason: `AI ${of}곳 중 ${mentioned}곳이 답에 넣었어요 · ${meanTxt}${catTxt ? ` · ${catTxt}` : ""}`,
+    hint: "취향과 가격을 직접 비교한 뒤 결정하세요.",
+  };
+}
+
 export function snapshotPayload(snap, item, extra = {}) {
   const meta = snap.meta || {};
   const citation = (item.citations && item.citations[0]) || null;
-  return {
+  const out = {
     ok: true, matched: true,
     query: extra.query || item.query || item.name,
     slug: item.slug,
@@ -38,6 +82,7 @@ export function snapshotPayload(snap, item, extra = {}) {
     name: item.name,
     entityName: item.entityName || item.name,
     type: item.type || "",
+    website: item.website || "",
     blurb: item.blurb || "",
     entitySlug: item.entitySlug,
     entityId: item.entityId,
@@ -67,6 +112,8 @@ export function snapshotPayload(snap, item, extra = {}) {
     generatedAt: new Date().toISOString(),
     ...extra,
   };
+  out.conclusion = conclusionFor(out);
+  return out;
 }
 
 export function emptyPayload(snap, rawQuery, extra = {}) {
@@ -211,6 +258,7 @@ export function livePayload({ query, overview, qres, extra = {} }) {
     name: entity.name,
     entityName: entity.name,
     type: entity.type || "",
+    website: entity.website || "",
     blurb: "",
     entitySlug: entity.slug,
     entityId: entity.id,
@@ -250,6 +298,7 @@ export function livePayload({ query, overview, qres, extra = {} }) {
     generatedAt: new Date().toISOString(),
     ...extra.flags,
   };
+  payload.conclusion = conclusionFor(payload);
   return payload;
 }
 

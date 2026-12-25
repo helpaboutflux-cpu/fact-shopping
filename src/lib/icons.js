@@ -1,5 +1,7 @@
 // Line-only SVG icon set (24px grid, stroke = currentColor, no emoji).
 const P = {
+  // brand: shopping bag + check mark
+  bagCheck: '<path d="M5.5 8.5h13l-1.1 11.5H6.6L5.5 8.5Z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/><path d="m9.4 13.8 1.8 1.8 3.4-3.6"/>',
   shieldCheck: '<path d="M12 3 5 6v5c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9V6l-7-3Z"/><path d="m9 12 2.2 2.2L15.2 10"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
   external: '<path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/>',
@@ -24,9 +26,23 @@ const P = {
   chevronDown: '<path d="m6 9 6 6 6-6"/>',
   refresh: '<path d="M20 11a8 8 0 0 0-14.3-4.3L5 8"/><path d="M4 5v3h3"/><path d="M4 13a8 8 0 0 0 14.3 4.3L19 16"/><path d="M20 19v-3h-3"/>',
   alert: '<path d="M12 4 3.5 19h17L12 4Z"/><path d="M12 10v4"/><path d="M12 16.6v.2"/>',
+  tag: '<path d="M4.5 4.5h6.8l8.2 8.2-6.8 6.8-8.2-8.2V4.5Z"/><circle cx="8.6" cy="8.6" r="1.2"/>',
+  compare: '<path d="M7 7h11l-3.2-3.2"/><path d="M17 17H6l3.2 3.2"/>',
+  trophy: '<path d="M8 4h8v4.5a4 4 0 0 1-8 0V4Z"/><path d="M8 5.5H5.5a2.5 2.5 0 0 0 2.5 3"/><path d="M16 5.5h2.5a2.5 2.5 0 0 1-2.5 3"/><path d="M12 12.5V16"/><path d="M8.5 20h7"/><path d="M10 16h4l.7 4H9.3l.7-4Z"/>',
+  compass: '<circle cx="12" cy="12" r="8.5"/><path d="m15.2 8.8-2.2 4.8-4.2 2.2 2.2-4.8 4.2-2.2Z"/>',
+  store: '<path d="M4 9.5 5.6 4h12.8L20 9.5"/><path d="M4 9.5v10h16v-10"/><path d="M4.5 9.5a2 2 0 0 0 4 0 2 2 0 0 0 4 0 2 2 0 0 0 4 0 2 2 0 0 0 4 0"/><path d="M9.5 19.5V14h5v5.5"/>',
+  bookmarkCheck: '<path d="M7 4h10v16.5l-5-3-5 3V4Z"/><path d="m9.4 10.2 1.9 1.9 3.4-3.6"/>',
+  bolt: '<path d="M13 2.5 4.5 14H11l-1 7.5L18.5 10H12l1-7.5Z"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  storefront: '<path d="M4 20V9.5L12 4l8 5.5V20"/><path d="M9.5 20v-6h5v6"/>',
+  shield: '<path d="M12 3 5 6v5c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9V6l-7-3Z"/>',
 };
 
 export function icon(name, cls = "", size = 18) {
   const d = P[name] || P.info;
   return `<svg class="ic ${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+}
+
+export function brandIcon(size = 20, cls = "") {
+  return `<svg class="ic brand-ic${cls ? " " + cls : ""}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P.bagCheck}</svg>`;
 }
