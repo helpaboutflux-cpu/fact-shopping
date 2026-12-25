@@ -106,7 +106,7 @@
   {
    "name": "extension zip 200 + valid MV3 manifest + files",
    "ok": true,
-   "detail": "28269 bytes · 8 files"
+   "detail": "29272 bytes · 9 files"
   },
   {
    "name": "extension zip has no secret (grk_ / GENRANK key)",
@@ -296,7 +296,7 @@
   {
    "name": "extension zip downloadable from page context (200, zip)",
    "ok": true,
-   "detail": "200 28269"
+   "detail": "200 29272"
   },
   {
    "name": "desktop: pasted Naver shopping URL → /check/starbucks",
