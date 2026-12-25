@@ -240,7 +240,7 @@ function actionSections(snap, p) {
       <div class="action-row">
         <button class="btn btn-ink" type="button" data-share data-share-title="${esc(p.name)}">${icon("link", "", 17)} 공유 링크 복사</button>
         <a class="btn btn-ghost" href="${esc(p.links?.genrankEntity || SITE.grBase)}" target="_blank" rel="noopener">${icon("external", "", 16)} GenRank 원문 확인</a>
-        <a class="btn btn-ghost" href="/extension">${icon("puzzle", "", 16)} 크롬 확장 내려받기</a>
+        <a class="btn btn-ghost" href="${SITE.zip}" download>${icon("puzzle", "", 16)} 크롬 확장 내려받기</a>
       </div>
     </div>
   </section>`;

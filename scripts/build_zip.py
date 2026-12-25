@@ -14,7 +14,7 @@ MANIFEST = json.load(open(os.path.join(EXT, "manifest.json"), encoding="utf-8"))
 VERSION = MANIFEST["version"]
 ZIP_PATH = os.path.join(OUT, f"factbadge-extension-v{VERSION}.zip")
 
-FILES = ["manifest.json", "content.js", "popup.html", "popup.js", "icons/icon16.png", "icons/icon32.png", "icons/icon48.png", "icons/icon128.png"]
+FILES = ["manifest.json", "content.js", "popup.html", "popup.js", "icons/icon16.png", "icons/icon32.png", "icons/icon48.png", "icons/icon128.png", "README.md"]
 
 with zipfile.ZipFile(ZIP_PATH, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for rel in FILES:

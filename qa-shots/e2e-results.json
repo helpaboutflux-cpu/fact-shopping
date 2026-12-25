@@ -1,0 +1,392 @@
+{
+ "base": "https://factbadge.helpaboutflux.workers.dev",
+ "passed": 77,
+ "total": 77,
+ "results": [
+  {
+   "name": "home 200",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "home hero copy",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "home meta description + canonical + og:image",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "home SSR content: simulator + check cards + extension CTA",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "home JSON-LD",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "no noindex on pages",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "extension 200 + title/meta",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "extension page: zip link + install steps + permissions",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "extension page: FAQ + simulator",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "about 200 + API routes table",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "check page 200",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "check page SSR verdict: rank + 6-model consensus + citation",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "check page: source/week/methodology + GenRank raw links",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "check page: alternatives + checklist + share + zip link",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "check page meta: unique title/desc/canonical/og",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "check page JSON-LD",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "sitemap.xml 200 XML + >=15 check URLs",
+   "ok": true,
+   "detail": "29 check urls / 32 total"
+  },
+  {
+   "name": "robots.txt allow + sitemap",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "all 29 check pages 200 + source line + unique titles",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "api/health",
+   "ok": true,
+   "detail": "2026-52 주 · 2026-12-20 에디션"
+  },
+  {
+   "name": "extension zip 200 + valid MV3 manifest + files",
+   "ok": true,
+   "detail": "28269 bytes · 8 files"
+  },
+  {
+   "name": "extension zip has no secret (grk_ / GENRANK key)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "api/badge live/name: matched + rank + 6-model consensus + citation",
+   "ok": true,
+   "detail": "('Apple AirPods Pro 3', True)"
+  },
+  {
+   "name": "api/badge CORS + cache header + ETag",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "api/badge second call served from 5-min cache",
+   "ok": true,
+   "detail": "hit"
+  },
+  {
+   "name": "api/badge ETag conditional → 304",
+   "ok": true,
+   "detail": "304"
+  },
+  {
+   "name": "api/badge ?sim=error → snapshot fallback flags",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "check page ?sim=error shows fallback banner",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "home ?sim=error shows fallback banner",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "api/badge unknown name → matched:false empty payload",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "check page unknown name → empty state UI",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "/check?q=에어팟 프로 3 → 302 /check/airpods-pro-3",
+   "ok": true,
+   "detail": "302 https://factbadge.helpaboutflux.workers.dev/check/airpods-pro-3"
+  },
+  {
+   "name": "/check?q=https://search.shopping.nave → 302 /check/coupang",
+   "ok": true,
+   "detail": "302 https://factbadge.helpaboutflux.workers.dev/check/coupang"
+  },
+  {
+   "name": "/check?q=쿠팡 → 302 /check/coupang",
+   "ok": true,
+   "detail": "302 https://factbadge.helpaboutflux.workers.dev/check/coupang"
+  },
+  {
+   "name": "unknown check slug → 404",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "live /check?q= not-in-snapshot → SSR result",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "OG PNG assets served (6 sampled of 33)",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "no emoji in SSR pages",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "design tokens: white/warm gray/ink/deep green/amber + no gradient",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "no API key / grk_ in served HTML or API JSON",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop home: no console errors",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "desktop home: no horizontal overflow",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop: keyword search → /check/airpods-pro-3 result card",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop: checklist has 5 items",
+   "ok": true,
+   "detail": "5"
+  },
+  {
+   "name": "desktop: checklist saved to localStorage + persists after reload",
+   "ok": true,
+   "detail": "2 / 5 → 2 / 5"
+  },
+  {
+   "name": "desktop: share link copy → toast",
+   "ok": true,
+   "detail": "공유 링크를 복사했어요"
+  },
+  {
+   "name": "desktop sim: tab switch shows naver pane",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop sim: badge popover shows citation line + alternative + GenRank source",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop sim: map place pane + popover",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "simulator badge text format 'AI 합의 N위 · 출처 보기'",
+   "ok": true,
+   "detail": "AI 합의 1위 · 출처 보기"
+  },
+  {
+   "name": "desktop extension: no horizontal overflow",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "extension section #install",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "extension section #where",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "extension section #popup",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "extension section #privacy",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "extension section #faq",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "extension section #files",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "extension page download button → zip",
+   "ok": true,
+   "detail": "/downloads/factbadge-extension-v1.0.0.zip"
+  },
+  {
+   "name": "extension zip downloadable from page context (200, zip)",
+   "ok": true,
+   "detail": "200 28269"
+  },
+  {
+   "name": "desktop: pasted Naver shopping URL → /check/starbucks",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop: ?sim=error fallback banner visible",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop: unknown check slug shows friendly 404",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop: live /check?q= result card renders (SSR)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop: no console errors after all flows",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "mobile home: no horizontal overflow",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "mobile home: h1 + search + simulator present",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "mobile sim: badge popover visible and inside viewport",
+   "ok": true,
+   "detail": "{'x': 42, 'y': 419.078125, 'width': 306, 'height': 209.25}"
+  },
+  {
+   "name": "mobile sim: no overflow while popover open",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "mobile result: no horizontal overflow",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "mobile result: verdict + citation + actions visible in DOM",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "mobile: checklist tap saved + persists after reload",
+   "ok": true,
+   "detail": "1 / 5 → 1 / 5"
+  },
+  {
+   "name": "mobile /extension: no horizontal overflow",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "mobile /about: no horizontal overflow",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "mobile /check/seongsu-cafe-street: no horizontal overflow",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "mobile /check?q=zzqqxx%EC%97%86%EB%8A%94%: no horizontal overflow",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "mobile extension: download button visible",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "mobile: no console errors after all flows",
+   "ok": true,
+   "detail": "[]"
+  }
+ ]
+}
