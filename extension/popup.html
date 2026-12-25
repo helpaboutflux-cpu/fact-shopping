@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>팩트배지</title>
+<style>
+  :root { --ink:#111827; --soft:#374151; --muted:#6B7280; --faint:#9CA3AF; --line:#E7E5E4; --line2:#D6D3D1; --band:#F5F5F4; --ok:#047857; --ok-ink:#065F46; --ok-soft:#ECFDF5; --ok-line:#A7F3D0; --warn:#B45309; --warn-soft:#FFFBEB; --warn-line:#FDE68A; --warn-ink:#92400E; }
+  * { box-sizing: border-box; }
+  body { width: 360px; margin: 0; background: #fff; color: var(--ink); font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Malgun Gothic", "Noto Sans KR", sans-serif; font-size: 13.5px; line-height: 1.5; letter-spacing: -0.01em; }
+  header { display: flex; align-items: center; gap: 8px; padding: 13px 14px; border-bottom: 1px solid var(--line); }
+  .mark { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: var(--ok); color: #fff; flex: none; }
+  header strong { display: block; font-size: 15px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.2; }
+  header small { display: block; font-size: 11px; color: var(--muted); font-weight: 600; margin-top: 1px; }
+  main { padding: 12px 14px 14px; }
+  form { display: flex; gap: 4px; padding: 3px 3px 3px 10px; border: 1.5px solid var(--line2); border-radius: 11px; align-items: center; }
+  form:focus-within { border-color: var(--ink); }
+  form svg { color: var(--muted); flex: none; }
+  input { flex: 1; min-width: 0; border: 0; outline: none; height: 34px; font-family: inherit; font-size: 13.5px; font-weight: 500; background: transparent; color: var(--ink); padding: 0 4px; }
+  input::placeholder { color: var(--faint); font-size: 12.5px; }
+  button.go { height: 34px; padding: 0 11px; border: 0; border-radius: 8px; background: var(--ok); color: #fff; font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; flex: none; }
+  button.go:hover { background: var(--ok-ink); }
+  .ctx { margin: 8px 2px 0; font-size: 11.5px; color: var(--muted); display: flex; gap: 5px; align-items: center; }
+  .ctx b { color: var(--soft); font-weight: 700; }
+  .out { margin-top: 10px; }
+  .empty { padding: 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--band); color: var(--muted); font-size: 12.5px; line-height: 1.55; }
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 13px; }
+  .kicker { margin: 0 0 2px; font-size: 11px; font-weight: 700; color: var(--muted); }
+  .rank { display: flex; align-items: baseline; gap: 5px; }
+  .rank strong { font-size: 40px; font-weight: 800; letter-spacing: -0.05em; line-height: 1; }
+  .rank span { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .name { font-size: 14.5px; font-weight: 800; letter-spacing: -0.02em; margin: 6px 0 0; }
+  .cons { margin: 6px 0 0; font-size: 13px; color: var(--soft); }
+  .cons b { font-weight: 800; color: var(--ink); }
+  .models { list-style: none; margin: 8px 0 0; padding: 0; border-top: 1px solid var(--line); }
+  .models li { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+  .models .mn { font-weight: 600; color: var(--ink); }
+  .models .mn em { font-style: normal; color: var(--faint); font-size: 10.5px; margin-left: 4px; font-weight: 500; }
+  .models .mr { font-weight: 700; color: var(--ok-ink); white-space: nowrap; }
+  .models li.none .mn { color: var(--muted); font-weight: 500; }
+  .models li.none .mr { color: var(--faint); font-weight: 600; }
+  .q { margin: 9px 0 0; padding: 7px 9px; background: var(--band); border-radius: 8px; font-size: 12.5px; font-weight: 600; }
+  .cite { display: flex; align-items: center; gap: 6px; margin: 9px 0 0; padding: 8px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); text-decoration: none; color: var(--ink); min-width: 0; }
+  .lbl { flex: none; font-size: 10px; font-weight: 800; color: var(--ok-ink); background: var(--ok-soft); border: 1px solid var(--ok-line); border-radius: 4px; padding: 1px 5px; }
+  .dom { font-weight: 700; font-size: 12px; white-space: nowrap; }
+  .tit { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+  .alt { margin: 8px 0 0; font-size: 12.5px; color: var(--soft); }
+  .alt em { font-style: normal; color: var(--muted); font-size: 11px; }
+  .stale { margin: 0 0 8px; padding: 7px 9px; border: 1px solid var(--warn-line); background: var(--warn-soft); color: var(--warn-ink); border-radius: 8px; font-size: 11.5px; }
+  .links { display: flex; gap: 6px; margin-top: 10px; }
+  .links a, .sugs a, .retry { display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 0 11px; border-radius: 8px; font-size: 12px; font-weight: 700; text-decoration: none; cursor: pointer; font-family: inherit; }
+  .links a.primary { background: var(--ink); color: #fff; }
+  .links a { background: #fff; color: var(--ink); border: 1px solid var(--line2); }
+  .src { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); }
+  .sugs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+  .sugs a, .retry { border: 1px solid var(--ok-line); background: var(--ok-soft); color: var(--ok-ink); }
+  .msg { margin: 0; font-size: 12.5px; color: var(--soft); }
+  footer { display: flex; justify-content: space-between; align-items: center; padding: 9px 14px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); }
+  footer a { color: var(--soft); font-weight: 600; text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<header>
+  <span class="mark"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v5c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9V6l-7-3Z"/><path d="m9 12 2.2 2.2L15.2 10"/></svg></span>
+  <div><strong>팩트배지</strong><small>광고 옆 AI 6곳 합의 순위 · 인용 출처 1줄</small></div>
+</header>
+<main>
+  <form id="f" autocomplete="off">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+    <input id="q" type="search" name="q" placeholder="상품·브랜드·장소 이름" maxlength="120" aria-label="상품·브랜드·장소 이름">
+    <button class="go" type="submit">판독</button>
+  </form>
+  <p class="ctx" id="ctx"></p>
+  <div class="out" id="out">
+    <div class="empty">상품·브랜드·장소 이름을 넣으면 GenRank.com 실측 데이터로 AI 6곳 합의 순위와 인용 출처 1줄을 보여 드립니다. 쿠팡·네이버 쇼핑·지도 페이지에서는 지금 탭 이름으로 바로 판독합니다.</div>
+  </div>
+</main>
+<footer><span>출처: GenRank.com</span><a href="https://factbadge.helpaboutflux.workers.dev/" target="_blank" rel="noopener">factbadge.helpaboutflux.workers.dev</a></footer>
+<script src="popup.js"></script>
+</body>
+</html>

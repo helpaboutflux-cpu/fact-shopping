@@ -1,0 +1,270 @@
+// GenRank API v2 client for FactBadge: 5-minute cache, ETag revalidation, snapshot fallback.
+import { cleanQuery, norm, matchSnapshot } from "./data.js";
+import { snapshotPayload, emptyPayload, livePayload } from "./payload.js";
+
+export const GENRANK_BASE = "https://www.genrank.com/api/v2";
+const CACHE_ORIGIN = "https://cache.factbadge.internal";
+const UA = "FactBadge/1.0 (https://factbadge.helpaboutflux.workers.dev)";
+const FRESH_MS = 5 * 60 * 1000; // brief: 5-minute cache
+const STORE_SECONDS = 86400; // keep the last good answer for ETag revalidation + stale fallback
+
+async function cacheGet(key) {
+  try {
+    const hit = await caches.default.match(key);
+    if (hit) return await hit.json();
+  } catch { /* cache unavailable */ }
+  return null;
+}
+
+async function cachePut(key, obj, maxAge) {
+  try {
+    await caches.default.put(key, new Response(JSON.stringify(obj), {
+      headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${maxAge}` },
+    }));
+  } catch { /* ignore */ }
+}
+
+function cacheKeyFor(q) {
+  return new Request(`${CACHE_ORIGIN}/badge/v2/ko/${encodeURIComponent(norm(q) || "empty")}`);
+}
+
+function snapshotFallback(snap, q, flags) {
+  const found = matchSnapshot(snap, q);
+  if (found) {
+    return snapshotPayload(snap, found.item, { query: q, ...flags });
+  }
+  return emptyPayload(snap, q, {
+    ...flags,
+    message: flags.message || `“${q}”에 해당하는 항목을 찾지 못했어요.`,
+  });
+}
+
+function trimOverview(ov) {
+  return {
+    meta: ov.meta, partial: ov.partial,
+    entity: ov.entity,
+    categories: ov.categories || [],
+    questions: (ov.questions || []).slice(0, 3),
+    co_mentions: (ov.co_mentions || []).slice(0, 5),
+    sources: (ov.sources || []).slice(0, 8),
+    trend: ov.trend || [],
+    runs: (ov.runs || []).slice(0, 2),
+  };
+}
+
+function trimQres(qr) {
+  if (!qr) return null;
+  return {
+    question: qr.question, week_start: qr.week_start, methodology_version: qr.methodology_version,
+    models: qr.models || [],
+    responses: (qr.responses || []).map((r) => ({
+      model_id: r.model_id, status: r.status, entities: r.entities || [], citations: r.citations || [],
+    })),
+  };
+}
+
+function trimSearch(sr) {
+  return {
+    meta: sr.meta,
+    entities: (sr.entities || []).slice(0, 8).map((e) => ({
+      id: e.id, slug: e.slug, name: e.name, type: e.type, aliases: (e.aliases || []).slice(0, 12),
+      website: e.website, categories: (e.categories || []).slice(0, 6), score_summary: e.score_summary, match: e.match,
+    })),
+  };
+}
+
+async function apiGet(env, path, etag) {
+  const headers = { Authorization: `Bearer ${env.GENRANK_API_KEY}`, Accept: "application/json", "User-Agent": UA };
+  if (etag) headers["If-None-Match"] = etag;
+  let res;
+  try {
+    res = await fetch(GENRANK_BASE + path, { headers, cf: { cacheTtl: 300, cacheEverything: true } });
+  } catch (err) {
+    const e = new Error("network"); e.status = 0; e.cause = err; throw e;
+  }
+  if (res.status === 304) return { status: 304, data: null, etag };
+  if (!res.ok) {
+    const e = new Error(`HTTP ${res.status}`); e.status = res.status;
+    try { e.body = await res.json(); } catch { /* ignore */ }
+    throw e;
+  }
+  return { status: 200, data: await res.json(), etag: res.headers.get("ETag") || null };
+}
+
+const MATCH_RANK = { exact: 0, name: 1, alias: 2, website: 3, domain: 4, sound: 5, semantic: 6 };
+const STRONG_MATCH = new Set(["exact", "name", "alias", "website", "domain"]);
+
+function entityWeight(e) {
+  const s = e.score_summary || {};
+  const q = Number(s.questions) || 0;
+  const inc = Number(s.inclusion_rate_4w) || 0;
+  const mentions = Number(s.mentions_4w) || 0;
+  return q * (0.5 + inc) + mentions * 0.15;
+}
+
+function pickEntity(entities) {
+  const list = (entities || []).filter((e) => e && e.id && (e.categories || []).length);
+  if (!list.length) return null;
+  const strong = list.filter((e) => STRONG_MATCH.has((e.match || {}).kind));
+  const pool = (strong.length ? strong : list).filter((e) => ((e.score_summary || {}).questions || 0) > 0);
+  const finalPool = pool.length ? pool : (strong.length ? strong : list);
+  finalPool.sort((a, b) => {
+    const w = entityWeight(b) - entityWeight(a);
+    if (Math.abs(w) > 0.01) return w;
+    const ka = MATCH_RANK[(a.match || {}).kind] ?? 9;
+    const kb = MATCH_RANK[(b.match || {}).kind] ?? 9;
+    return ka - kb || ((b.match || {}).score || 0) - ((a.match || {}).score || 0);
+  });
+  return finalPool[0];
+}
+
+function topQuestion(overview) {
+  const qs = (overview.questions || []).filter((q) => q && q.slug && (q.status || "active") === "active");
+  qs.sort((a, b) => ((b.inclusion_rate_4w || 0) - (a.inclusion_rate_4w || 0)) || ((a.mean_rank || 99) - (b.mean_rank || 99)));
+  return qs[0] || null;
+}
+
+async function liveRevalidate(env, entry, snap, q) {
+  const etags = (entry && entry.etags) || {};
+  // 1) entity search (ETag → 304 reuses the cached answer)
+  const sr = await apiGet(env, `/entities/search?q=${encodeURIComponent(q)}&language=ko&limit=6`, etags.search);
+  const searchData = sr.status === 304 && entry && entry.search ? entry.search : trimSearch(sr.data);
+  const entity = pickEntity(searchData.entities);
+  if (!entity) {
+    const fb = snapshotFallback(snap, q, {});
+    if (fb.matched) return { payload: fb, store: { matched: false, payload: fb, etags: { search: sr.etag } } };
+    return { payload: fb, store: { matched: false, payload: fb, etags: {} } };
+  }
+  // 2) entity overview
+  const sameEntity = entry && entry.entityId === entity.id;
+  const ovRes = await apiGet(env, `/entities/${encodeURIComponent(entity.id)}/overview?language=ko`, sameEntity ? etags.overview : null);
+  const overview = ovRes.status === 304 && sameEntity ? entry.overview : trimOverview(ovRes.data);
+  // 3) top question results (per-model ranks + citation URLs); failure here degrades to overview-only consensus
+  const tq = topQuestion(overview);
+  let qres = null;
+  let qresEtag = null;
+  let questionSlug = null;
+  if (tq) {
+    questionSlug = tq.slug;
+    try {
+      const sameQ = entry && entry.questionSlug === tq.slug && entry.qres;
+      const qr = await apiGet(env, `/questions/${encodeURIComponent(tq.slug)}/results?language=ko`, sameQ ? etags.qres : null);
+      if (qr.status === 304 && sameQ) { qres = entry.qres; qresEtag = etags.qres || qr.etag; }
+      else { qres = trimQres(qr.data); qresEtag = qr.etag; }
+    } catch (err) {
+      if (err && (err.status === 429 || err.status === 503 || err.status === 0) && entry && entry.questionSlug === tq.slug && entry.qres) {
+        qres = entry.qres; qresEtag = etags.qres || null;
+      } else {
+        qres = null;
+      }
+    }
+  }
+  const payload = livePayload({ query: q, overview, qres, extra: { meta: snap.meta, flags: { simulated: false } } });
+  if (!payload) {
+    const fb = snapshotFallback(snap, q, {});
+    return { payload: fb, store: { matched: false, payload: fb, etags: {} } };
+  }
+  return {
+    payload,
+    store: {
+      matched: true, entityId: entity.id, questionSlug,
+      etags: {
+        search: sr.status === 200 ? sr.etag : etags.search,
+        overview: ovRes.status === 200 ? ovRes.etag : etags.overview,
+        qres: qresEtag || etags.qres,
+      },
+      search: searchData, overview, qres, payload,
+    },
+  };
+}
+
+/**
+ * Main entry: resolve a product/brand/place name into a badge payload.
+ * Returns { payload, cache: "fresh" | "live" | "revalidated" | "stale" | "snapshot" | "sim" }.
+ */
+export async function lookupBadge(env, snap, rawQuery, opts = {}) {
+  const q = cleanQuery(rawQuery);
+  const simError = !!opts.simError;
+  if (!q) {
+    return { payload: { ...emptyPayload(snap, "", { message: "검색어가 비어 있어요. 상품·브랜드·장소 이름을 입력해 주세요." }) }, cache: "empty" };
+  }
+  const key = cacheKeyFor(q);
+  const entry = await cacheGet(key);
+  const now = Date.now();
+
+  if (entry && entry.payload && !simError && now - entry.fetchedAt < FRESH_MS) {
+    return { payload: { ...entry.payload, cached: true, generatedAt: new Date(now).toISOString() }, cache: "fresh" };
+  }
+  if (simError) {
+    const payload = snapshotFallback(snap, q, {
+      simulated: true, stale: true, fallbackReason: "sim",
+      message: `GenRank API가 지금 429(요청 한도 초과)이나 503 오류를 반환하고 있어, 직전 정상 응답인 ${snap.meta.edition_label} 스냅샷으로 화면을 구성했어요.`,
+    });
+    return { payload, cache: "sim" };
+  }
+  if (!env.GENRANK_API_KEY) {
+    const payload = snapshotFallback(snap, q, {
+      simulated: false, stale: true, fallbackReason: "no_key",
+      message: `GenRank API 키가 Worker에 설정되지 않아 ${snap.meta.edition_label} 스냅샷 데이터로 표시 중이에요.`,
+    });
+    return { payload, cache: "snapshot" };
+  }
+
+  try {
+    const out = await liveRevalidate(env, entry, snap, q);
+    const payload = { ...out.payload, cached: false, generatedAt: new Date().toISOString() };
+    await cachePut(key, { fetchedAt: Date.now(), query: q, ...out.store }, out.store.matched ? STORE_SECONDS : 300);
+    return { payload, cache: entry ? "revalidated" : "live" };
+  } catch (err) {
+    const status = err && err.status;
+    const reason = status === 429 ? "rate_limited" : status === 503 ? "unavailable" : status === 401 || status === 403 ? "auth" : "network";
+    const tail = status === 429 ? "429(요청 한도 초과)" : status === 503 ? "503 오류" : status ? `HTTP ${status} 오류` : "연결 실패";
+    const source = entry && entry.payload && entry.payload.matched ? "직전 정상 응답" : `${snap.meta.edition_label} 스냅샷`;
+    const message = status === 429
+      ? `GenRank API가 지금 ${tail}를 반환해 ${source}으로 표시 중이에요.`
+      : `GenRank API가 지금 ${tail}를 반환해 ${source}으로 표시 중이에요.`;
+    if (entry && entry.payload && entry.payload.matched) {
+      return { payload: { ...entry.payload, cached: true, stale: true, simulated: false, fallbackReason: reason, message, generatedAt: new Date().toISOString() }, cache: "stale" };
+    }
+    const payload = snapshotFallback(snap, q, { simulated: false, stale: true, fallbackReason: reason, message });
+    return { payload, cache: "snapshot" };
+  }
+}
+
+/** Weekly edition check (1h Cache API) for the top-of-page notice. */
+export async function checkFreshness(env, snap, simError) {
+  const week = snap.meta.week_start;
+  const base = { stale: false, simulated: false, live: false, newer: false, week, message: null };
+  if (simError) {
+    return { ...base, stale: true, simulated: true, message: `?sim=error 로 확인 중이에요. GenRank API가 429·503을 반환할 때처럼 ${snap.meta.edition_label} 스냅샷으로 화면을 구성했습니다.` };
+  }
+  if (!env.GENRANK_API_KEY) return base;
+  const key = new Request(`${CACHE_ORIGIN}/runs/ko/v2`);
+  const hit = await cacheGet(key);
+  if (hit) return hit;
+  let out = { ...base };
+  try {
+    const res = await fetch(`${GENRANK_BASE}/runs?language=ko&weeks=2`, {
+      headers: { Authorization: `Bearer ${env.GENRANK_API_KEY}`, Accept: "application/json", "User-Agent": UA },
+    });
+    if (!res.ok) {
+      out = { ...base, stale: true, message: `GenRank API가 지금 HTTP ${res.status} 오류를 반환해 ${snap.meta.edition_label} 스냅샷 데이터로 표시 중이에요.` };
+      await cachePut(key, out, 300);
+      return out;
+    }
+    const data = await res.json();
+    const done = (data.runs || []).filter((r) => r.language === "ko" && r.status === "completed" && r.week_start)
+      .sort((a, b) => String(b.week_start).localeCompare(String(a.week_start)))[0];
+    if (done && done.week_start && done.week_start > week) {
+      out = { ...base, live: true, newer: true, week: done.week_start, message: `GenRank에 더 새로운 완료 주차(${done.week_start})가 측정됐어요. 이 화면은 ${snap.meta.edition_label} 스냅샷 기준으로 표시 중이에요.` };
+    } else {
+      out = { ...base, live: true };
+    }
+    await cachePut(key, out, 3600);
+    return out;
+  } catch {
+    out = { ...base, stale: true, message: `GenRank API에 연결하지 못해 ${snap.meta.edition_label} 스냅샷 데이터로 표시 중이에요.` };
+    await cachePut(key, out, 120);
+    return out;
+  }
+}

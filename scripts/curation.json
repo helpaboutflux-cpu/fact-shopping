@@ -1,0 +1,329 @@
+{
+  "groups": [
+    {
+      "id": "shop",
+      "name": "쇼핑·플랫폼",
+      "blurb": "쿠팡·네이버 쇼핑·무신사 같은 쇼핑 앱과 배달·결제 서비스."
+    },
+    {
+      "id": "device",
+      "name": "전자기기",
+      "blurb": "이어폰·스마트폰·청소기·커피머신처럼 사기 전에 모델명을 비교하는 제품."
+    },
+    {
+      "id": "beauty",
+      "name": "뷰티·패션",
+      "blurb": "쿠션·세럼·클렌징폼·운동화처럼 브랜드와 가격대가 겹치는 제품."
+    },
+    {
+      "id": "food",
+      "name": "식품·음료",
+      "blurb": "커피 브랜드와 라면처럼 매장·온라인에서 바로 집어 드는 품목."
+    },
+    {
+      "id": "place",
+      "name": "장소·지도",
+      "blurb": "지도 앱에서 찾는 카페 거리·공원·해변이 AI 답변에 어떻게 나오는지."
+    }
+  ],
+  "checklists": {
+    "shop": [
+      "최종 결제 금액(배송비·쿠폰) 확인",
+      "배송 기간과 반품 조건 확인",
+      "멤버십·구독 혜택은 실제 사용량으로 계산",
+      "판매자·정품 여부 확인",
+      "리뷰는 최근 3개월 위주로 확인"
+    ],
+    "device": [
+      "정확한 모델명·세대 확인",
+      "호환 액세서리와 부품 비용 확인",
+      "가격 변동 이력 확인",
+      "장기 사용 후기·내구성 확인",
+      "보증·AS 기간 확인"
+    ],
+    "beauty": [
+      "피부 타입·성분(향료·알코올) 확인",
+      "용량당 가격 비교",
+      "정품 판매처·유통기한 확인",
+      "사용 후기에서 트러블 사례 확인",
+      "반품·교환 조건 확인"
+    ],
+    "food": [
+      "용량당 가격·원산지 확인",
+      "배송·보관 조건 확인",
+      "당류·카페인 함량 확인",
+      "최근 가격 변동 확인",
+      "매장 재고·영업시간 확인"
+    ],
+    "place": [
+      "영업시간·휴무일 확인",
+      "대중교통·주차 확인",
+      "날씨와 혼잡도 확인",
+      "예약 필요 여부 확인",
+      "가격대·메뉴 확인"
+    ]
+  },
+  "items": [
+    {
+      "slug": "coupang",
+      "entity": "쿠팡",
+      "label": "쿠팡",
+      "group": "shop",
+      "kind": "platform",
+      "query": "쿠팡",
+      "blurb": "국내 이커머스 플랫폼 순위에서 AI 6곳이 가장 많이 꼽은 쇼핑 앱. 로켓배송·가격·반품 조건을 인용 출처와 함께 확인."
+    },
+    {
+      "slug": "naver-shopping",
+      "entity": "네이버-쇼핑",
+      "label": "네이버 쇼핑",
+      "group": "shop",
+      "kind": "platform",
+      "query": "네이버 쇼핑",
+      "blurb": "최저가 비교와 오픈마켓 질문에서 자주 언급되는 네이버 쇼핑. 쿠팡과 비교했을 때의 순위와 근거."
+    },
+    {
+      "slug": "musinsa",
+      "entity": "무신사",
+      "label": "무신사",
+      "group": "shop",
+      "kind": "platform",
+      "query": "무신사",
+      "blurb": "패션 쇼핑 앱 질문에서 AI 답변이 함께 꼽는 무신사. 무신사 스탠다드와의 차이까지 한 화면에."
+    },
+    {
+      "slug": "kurly",
+      "entity": "컬리-kurly",
+      "label": "컬리 (마켓컬리)",
+      "group": "shop",
+      "kind": "platform",
+      "query": "컬리 마켓컬리",
+      "blurb": "새벽배송 장보기 질문에서 1순위로 자주 나오는 컬리. 쿠팡·SSG와의 비교와 배송 인용 출처."
+    },
+    {
+      "slug": "baemin",
+      "entity": "배달의민족",
+      "label": "배달의민족",
+      "group": "shop",
+      "kind": "platform",
+      "query": "배달의민족",
+      "blurb": "배달 앱 질문에서 AI 6곳이 언급하는 배달의민족. 경쟁 앱과 함께 불릴 때의 순위와 인용 출처."
+    },
+    {
+      "slug": "toss",
+      "entity": "토스",
+      "label": "토스",
+      "group": "shop",
+      "kind": "platform",
+      "query": "토스",
+      "blurb": "송금·대출·가계부 질문에서 반복해서 등장하는 토스. 금융 앱으로서의 합의 순위와 근거."
+    },
+    {
+      "slug": "airpods-pro-3",
+      "entity": "apple-airpods-pro-3-2",
+      "label": "애플 에어팟 프로 3",
+      "group": "device",
+      "kind": "product",
+      "query": "에어팟 프로 3",
+      "blurb": "노이즈캔슬링 무선 이어폰 질문에서 AI 6곳 중 대부분이 답에 넣는 에어팟 프로 3. 모델별 순위와 인용 출처 비교."
+    },
+    {
+      "slug": "sony-wh-1000xm6",
+      "entity": "소니-wh-1000xm6",
+      "label": "소니 WH-1000XM6",
+      "group": "device",
+      "kind": "product",
+      "query": "소니 WH-1000XM6",
+      "blurb": "헤드폰 추천 질문에서 에어팟 맥스·보스와 함께 자주 1위로 꼽히는 소니 WH-1000XM6."
+    },
+    {
+      "slug": "galaxy-s26-ultra",
+      "entity": "삼성-갤럭시-s26-울트라",
+      "label": "삼성 갤럭시 S26 울트라",
+      "group": "device",
+      "kind": "product",
+      "query": "갤럭시 S26 울트라",
+      "blurb": "스마트폰 추천 질문에서 아이폰 18 프로 맥스와 맞붙는 갤럭시 S26 울트라. AI 6곳의 순위 차이."
+    },
+    {
+      "slug": "iphone-18-pro-max",
+      "entity": "애플-아이폰-18-프로-맥스",
+      "label": "애플 아이폰 18 프로 맥스",
+      "group": "device",
+      "kind": "product",
+      "query": "아이폰 18 프로 맥스",
+      "blurb": "프리미엄 스마트폰 질문에서 자주 1위로 올라오는 아이폰 18 프로 맥스. 갤럭시와의 순위·인용 비교."
+    },
+    {
+      "slug": "dyson-airwrap",
+      "entity": "다이슨-에어랩",
+      "label": "다이슨 에어랩",
+      "group": "device",
+      "kind": "product",
+      "query": "다이슨 에어랩",
+      "blurb": "헤어 스타일러 질문에서 가격대가 높아도 반복 추천되는 다이슨 에어랩. 비싼 값의 근거를 확인."
+    },
+    {
+      "slug": "lg-cordzero-a9",
+      "entity": "lg전자-코드제로-오브제컬렉션-a9-무선청소기",
+      "label": "LG 코드제로 오브제컬렉션 A9",
+      "group": "device",
+      "kind": "product",
+      "query": "LG 코드제로 A9",
+      "blurb": "무선청소기 추천 질문에서 다이슨과 맞붙는 LG 코드제로 A9. AS와 무게 기준의 인용 출처."
+    },
+    {
+      "slug": "dyson-v15",
+      "entity": "dyson-v15-detect",
+      "label": "다이슨 V15 디텍트",
+      "group": "device",
+      "kind": "product",
+      "query": "다이슨 V15",
+      "blurb": "무선청소기 질문에서 흡입력과 디스플레이 기준으로 비교되는 다이슨 V15 디텍트. LG 코드제로 A9와 맞붙는 순위."
+    },
+    {
+      "slug": "laneige-neo-cushion",
+      "entity": "라네즈-네오-쿠션-더-글로우",
+      "label": "라네즈 네오 쿠션 더 글로우",
+      "group": "beauty",
+      "kind": "product",
+      "query": "라네즈 네오 쿠션",
+      "blurb": "쿠션 팩트 질문에서 AI 답변이 자주 꼽는 라네즈 네오 쿠션. 촉촉한 광채 타입인지 근거와 함께."
+    },
+    {
+      "slug": "torriden-serum",
+      "entity": "토리든-다이브인-저분자-히알루론산-세럼",
+      "label": "토리든 다이브인 세럼",
+      "group": "beauty",
+      "kind": "product",
+      "query": "토리든 다이브인 세럼",
+      "blurb": "가성비 수분 세럼 질문에서 반복 추천되는 토리든 다이브인 세럼. 성분과 용량당 가격을 함께 확인."
+    },
+    {
+      "slug": "espoir-cushion",
+      "entity": "에스쁘아-프로-테일러-비-벨벳-커버-쿠션",
+      "label": "에스쁘아 비벨벳 커버 쿠션",
+      "group": "beauty",
+      "kind": "product",
+      "query": "에스쁘아 비벨벳 쿠션",
+      "blurb": "커버력·매트 쿠션 질문에서 비교되는 에스쁘아 비벨벳 커버 쿠션. 라네즈와의 취향 차이."
+    },
+    {
+      "slug": "beplain-cleansing",
+      "entity": "비플레인-녹두-약산성-클렌징폼",
+      "label": "비플레인 녹두 클렌징폼",
+      "group": "beauty",
+      "kind": "product",
+      "query": "비플레인 녹두 클렌징폼",
+      "blurb": "약산성 클렌징폼 질문에서 자주 1순위로 나오는 비플레인 녹두. 민감성 피부 기준의 인용 출처."
+    },
+    {
+      "slug": "new-balance-530",
+      "entity": "뉴발란스-530",
+      "label": "뉴발란스 530",
+      "group": "beauty",
+      "kind": "product",
+      "query": "뉴발란스 530",
+      "blurb": "편한 운동화·데일리 스니커즈 질문에서 AI 6곳이 많이 꼽는 뉴발란스 530. 가격대와 사이즈 팁."
+    },
+    {
+      "slug": "musinsa-standard",
+      "entity": "무신사-스탠다드",
+      "label": "무신사 스탠다드",
+      "group": "beauty",
+      "kind": "product",
+      "query": "무신사 스탠다드",
+      "blurb": "가성비 SPA·경량패딩·데님 질문에서 자주 나오는 무신사 스탠다드. 유니클로와의 비교."
+    },
+    {
+      "slug": "nike-pegasus-41",
+      "entity": "나이키-페가수스-41",
+      "label": "나이키 페가수스 41",
+      "group": "beauty",
+      "kind": "product",
+      "query": "나이키 페가수스 41",
+      "blurb": "입문 러닝화 질문에서 꾸준히 추천되는 나이키 페가수스 41. 무게·쿠션 기준의 인용 출처."
+    },
+    {
+      "slug": "starbucks",
+      "entity": "스타벅스",
+      "label": "스타벅스",
+      "group": "food",
+      "kind": "brand",
+      "query": "스타벅스",
+      "blurb": "커피 브랜드 질문에서 AI 6곳이 가장 많이 꼽는 스타벅스. 작업하기 좋은 카페 질문에서의 순위도 함께."
+    },
+    {
+      "slug": "shin-ramyun",
+      "entity": "농심-신라면",
+      "label": "농심 신라면",
+      "group": "food",
+      "kind": "product",
+      "query": "농심 신라면",
+      "blurb": "매운 라면·인기 라면 질문에서 단골로 1순위에 오르는 농심 신라면. 컵·봉지·매운맛 라인의 비교."
+    },
+    {
+      "slug": "seongsu-cafe-street",
+      "entity": "성수동-카페거리",
+      "label": "성수동 카페거리",
+      "group": "place",
+      "kind": "place",
+      "query": "성수동 카페거리",
+      "blurb": "데이트·주말 나들이 명소 질문에 자주 등장하는 성수동 카페거리. 서울숲·남산타워와의 비교."
+    },
+    {
+      "slug": "seoul-forest",
+      "entity": "서울숲",
+      "label": "서울숲",
+      "group": "place",
+      "kind": "place",
+      "query": "서울숲",
+      "blurb": "서울에서 주말에 가볼 만한 곳 질문에 꼽히는 서울숲. 성수동 카페거리와 이어서 코스로 묶기 좋은 장소."
+    },
+    {
+      "slug": "gwangalli",
+      "entity": "광안리-해수욕장",
+      "label": "광안리 해수욕장",
+      "group": "place",
+      "kind": "place",
+      "query": "광안리 해수욕장",
+      "blurb": "부산 여행 질문에서 야경 명소로 자주 꼽히는 광안리 해수욕장. 해운대와의 비교."
+    },
+    {
+      "slug": "haeundae",
+      "entity": "부산-해운대해수욕장",
+      "label": "부산 해운대해수욕장",
+      "group": "place",
+      "kind": "place",
+      "query": "해운대 해수욕장",
+      "blurb": "부산 대표 여행지 질문에서 빠지지 않는 해운대 해수욕장. 광안리와의 순위·인용 비교."
+    },
+    {
+      "slug": "namsan",
+      "entity": "남산",
+      "label": "남산",
+      "group": "place",
+      "kind": "place",
+      "query": "남산",
+      "blurb": "서울 산책·전망 명소 질문에서 서울숲·성수동과 함께 꼽히는 남산. 케이블카·산책로 근거까지."
+    },
+    {
+      "slug": "gyeongbokgung",
+      "entity": "경복궁",
+      "label": "경복궁",
+      "group": "place",
+      "kind": "place",
+      "query": "경복궁",
+      "blurb": "서울 여행·전통 명소 질문에서 빠지지 않는 경복궁. N서울타워·롯데월드와의 비교와 관람 근거."
+    },
+    {
+      "slug": "n-seoul-tower",
+      "entity": "n서울타워",
+      "label": "N서울타워",
+      "group": "place",
+      "kind": "place",
+      "query": "N서울타워",
+      "blurb": "데이트·야경 명소 질문에서 AI 6곳이 자주 꼽는 N서울타워. 서울숲·성수동과의 순위 비교."
+    }
+  ]
+}
