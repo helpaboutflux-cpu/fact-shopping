@@ -2,12 +2,12 @@
 // Worker name / URL stay `factbadge` (https://factbadge.helpaboutflux.workers.dev).
 import snapshot from "./snapshot.json";
 import libMeta from "./lib/meta.json";
-import { SITE, RANK_TABS } from "./lib/config.js";
+import { SITE } from "./lib/config.js";
 import { lookupBadge, checkFreshness } from "./lib/genrank.js";
 import { snapshotPayload, emptyPayload } from "./lib/payload.js";
 import {
   getItem, resolveInput, matchSnapshot, cleanQuery, rankItems, exploreItems, dailyDuel,
-  filterItems, relatedChecks, looksLikeUrl, MATCH_USABLE_SCORE,
+  productItems, categoriesOf, checkPath, relatedChecks, looksLikeUrl, MATCH_USABLE_SCORE,
 } from "./lib/data.js";
 import { resolvePrices, lookupPrice, priceConfigured, fallbackPrice } from "./lib/price.js";
 import { fetchPageMeta } from "./lib/urlmeta.js";
@@ -63,8 +63,8 @@ async function badgeResponse(request, payload) {
 
 // ---------- price name collectors (only product-kind items get a price slot) ----------
 
-async function buildPrices(env, names) {
-  try { return await resolvePrices(env, names, 14); } catch { return {}; }
+async function buildPrices(env, names, limit = 40) {
+  try { return await resolvePrices(env, names, limit); } catch { return {}; }
 }
 
 function productNames(items) {
@@ -73,18 +73,18 @@ function productNames(items) {
 
 function priceNamesHome(snap, now) {
   const duel = dailyDuel(snap, now);
-  const top3 = filterItems(snap, RANK_TABS[0]).slice(0, 3);
+  const top3 = rankItems(snap, "all").items.slice(0, 3);
   return productNames([duel.a, duel.b, ...top3]);
 }
 
 function priceNamesVerify(snap, now) {
   const duel = dailyDuel(snap, now);
-  const top5 = filterItems(snap, RANK_TABS[0]).slice(0, 5);
+  const top5 = rankItems(snap, "all").items.slice(0, 5);
   return productNames([duel.a, duel.b, ...top5]);
 }
 
-function priceNamesExplore(snap, cat) {
-  const { items } = exploreItems(snap, cat);
+function priceNamesExplore(snap, cat, sort, page) {
+  const { items } = exploreItems(snap, cat, sort, page);
   return productNames(items);
 }
 
@@ -145,7 +145,7 @@ export default {
           ok: true, service: "factshop", brand: "팩트쇼핑", brand_en: "FACT shopping", worker: SITE.workerName, version: SITE.version,
           edition: snapshot.meta.edition_label, week_start: snapshot.meta.week_start, week_label: snapshot.meta.week_label,
           methodology_version: snapshot.meta.methodology_version, api_version: snapshot.meta.api_version,
-          counts: { ...snapshot.meta.counts, groups: snapshot.meta.groups.length },
+          counts: { ...snapshot.meta.counts, groups: snapshot.meta.groups.length, product_categories: categoriesOf(snapshot).length },
           extension: { version: SITE.extVersion, zip: SITE.zip, bytes: libMeta.zipBytes || null },
           cache: { badge_seconds: 300, price_seconds: 300, runs_seconds: 3600, etag: true, fallback_snapshot: true },
           api_key_configured: !!env.GENRANK_API_KEY,
@@ -233,9 +233,11 @@ export default {
         return html(renderVerify({ snap: snapshot, freshness, simQuery, prices, now }));
       }
       if (rawPath === "/explore") {
-        const cat = url.searchParams.get("cat") || "products";
-        const prices = await buildPrices(env, priceNamesExplore(snapshot, cat));
-        return html(renderExplore({ snap: snapshot, freshness, simQuery, prices, cat }));
+        const cat = url.searchParams.get("cat") || "all";
+        const sort = url.searchParams.get("sort") || "popular";
+        const page = url.searchParams.get("page") || "1";
+        const prices = await buildPrices(env, priceNamesExplore(snapshot, cat, sort, page));
+        return html(renderExplore({ snap: snapshot, freshness, simQuery, prices, cat, sort, page }));
       }
       if (rawPath === "/ranking") {
         const cat = url.searchParams.get("cat") || "all";
@@ -264,7 +266,7 @@ export default {
         if (!simError) {
           const found = matchSnapshot(snapshot, query);
           if (found && found.score >= MATCH_USABLE_SCORE) {
-            return Response.redirect(new URL(`/check/${found.item.slug}`, url).toString(), 302);
+            return Response.redirect(new URL(checkPath(found.item.slug), url).toString(), 302);
           }
         }
         const { payload } = await lookupBadge(env, snapshot, query, { simError });
@@ -289,7 +291,7 @@ export default {
           };
         }
         const prices = await buildPrices(env, priceNamesCheck(snapshot, payload));
-        return html(renderCheck({ snap: snapshot, payload, freshness, simQuery, canonical: `${SITE.base}/check/${item.slug}`, prices }));
+        return html(renderCheck({ snap: snapshot, payload, freshness, simQuery, canonical: `${SITE.base}${checkPath(item.slug)}`, prices }));
       }
 
       return html(renderNotFound(snapshot), 404);

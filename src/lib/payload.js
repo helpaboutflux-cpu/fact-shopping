@@ -13,7 +13,7 @@ export const CHECKLISTS = {
 function checklistFor(kind, categoryKey) {
   if (kind === "place") return CHECKLISTS.place;
   if (kind === "platform") return CHECKLISTS.shop;
-  if (/^products-(beauty|fashion)/.test(categoryKey || "")) return CHECKLISTS.beauty;
+  if (/^products-(beauty|fashion|health|baby|pets)/.test(categoryKey || "")) return CHECKLISTS.beauty;
   if (/^products-food/.test(categoryKey || "")) return CHECKLISTS.food;
   return CHECKLISTS.device;
 }
@@ -87,6 +87,7 @@ export function snapshotPayload(snap, item, extra = {}) {
     entitySlug: item.entitySlug,
     entityId: item.entityId,
     category: item.category,
+    categoryLabel: item.categoryLabel || (item.category && item.category.name) || "",
     categories: item.categories || [],
     prevRank: item.prevRank ?? null,
     delta: item.delta ?? null,

@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import {
   norm, cleanQuery, looksLikeUrl, extractFromUrl, resolveInput, matchSnapshot, MATCH_USABLE_SCORE,
-  dailyDuel, rankItems, exploreItems, filterItems,
+  dailyDuel, rankItems, exploreItems, filterItems, productItems, categoriesOf, categoryTabs,
+  sortProducts, checkPath, consensusScore,
 } from "../src/lib/data.js";
 import { extractTitleFromHtml, cleanPageTitle, judgeTitle, sellerFromUrl, fetchPageMeta } from "../src/lib/urlmeta.js";
 import { lookupPrice, priceLinks, formatWon, pickBestOffers, priceConfigured } from "../src/lib/price.js";
@@ -119,6 +120,9 @@ const cases = [
   ["성수동 카페거리", "seongsu-cafe-street", true],
   ["N서울타워", "n-seoul-tower", true],
   ["토리든 다이브인 저분자 히알루론산 세럼 50ml", "torriden-serum", true],
+  ["라운드랩 자작나무 수분 선크림", "라운드랩-자작나무-수분-선크림", true],
+  ["구달 맑은 어성초 진정 수분 선크림", "구달-맑은-어성초-진정-수분-선크림", true],
+  ["정샘물 에센셜 스킨 누더 쿠션", "정샘물-에센셜-스킨-누더-쿠션", true],
 ];
 for (const [q, slug, usable] of cases) {
   t(`matchSnapshot "${q}" → ${slug}`, () => {
@@ -142,29 +146,99 @@ for (const q of negatives) {
 }
 
 t("single-token partial queries stay below the auto-redirect bar", () => {
-  for (const q of ["갤럭시", "토리든", "에어팟", "아이폰"]) {
+  for (const q of ["갤럭시", "에어팟", "아이폰", "다이슨", "삼성"]) {
     const m = matchSnapshot(snap, q);
     assert.ok(!m || m.score < MATCH_USABLE_SCORE, `${q} → ${m && m.item.slug} @ ${m && m.score}`);
   }
 });
 
-t("daily duel on 2026-12-25 KST is the smartphone showdown", () => {
+t("exact brand entity names resolve to their own brand card (토리든 · 나이키)", () => {
+  const a = matchSnapshot(snap, "토리든");
+  assert.ok(a && a.item.slug === "토리든" && a.score >= MATCH_USABLE_SCORE, JSON.stringify(a && [a.item.slug, a.score]));
+  const b = matchSnapshot(snap, "나이키");
+  assert.ok(b && b.item.slug === "나이키" && b.score >= MATCH_USABLE_SCORE);
+});
+
+t("daily duel on 2026-12-25 KST is the smartphone showdown (real products only)", () => {
   const d = dailyDuel(snap, Date.parse("2026-12-25T12:00:00+09:00"));
   assert.equal(d.a.slug, "galaxy-s26-ultra");
   assert.equal(d.b.slug, "iphone-18-pro-max");
   assert.equal(d.sameCategory, true);
+  assert.equal(d.a.kind, "product");
+  assert.equal(d.b.kind, "product");
 });
 
-t("ranking tabs: all = products, device/beauty/shop/place ≥ 3 items each for podium", () => {
-  assert.equal(filterItems(snap, { filter: (it) => it.kind === "product" }).length, 15);
-  for (const id of ["all", "device", "beauty", "shop", "place"]) {
-    const r = rankItems(snap, id);
-    assert.ok(r.items.length >= 3, `${id}: ${r.items.length}`);
+t("daily duel never returns place/platform items on any day of the week", () => {
+  for (let i = 0; i < 21; i++) {
+    const d = dailyDuel(snap, Date.parse("2026-12-25T12:00:00+09:00") + i * 86400000);
+    assert.equal(d.a.kind, "product", `day +${i}: ${d.a.slug}`);
+    assert.equal(d.b.kind, "product", `day +${i}: ${d.b.slug}`);
   }
-  const top = rankItems(snap, "all").items[0];
-  assert.equal(top.slug, "shin-ramyun");
-  const dev = rankItems(snap, "device").items.slice(0, 3).map((x) => x.slug);
-  assert.deepEqual(dev, ["galaxy-s26-ultra", "airpods-pro-3", "sony-wh-1000xm6"]);
+});
+
+t("v3 catalog: 102 real shopping categories, 980+ product items, all product items in products-* categories", () => {
+  const cats = categoriesOf(snap);
+  assert.ok(cats.length >= 90, `categories ${cats.length}`);
+  const products = productItems(snap);
+  assert.ok(products.length >= 900, `products ${products.length}`);
+  assert.ok(products.every((it) => it.kind === "product" && String(it.category?.key || "").startsWith("products-")));
+  const names = cats.map((c) => c.name).join(" ");
+  for (const bad of ["쇼핑 플랫폼", "장소·지도", "장소"]) assert.ok(!names.includes(bad), `unexpected non-product category ${bad}`);
+  for (const c of cats) assert.ok(productItems(snap).filter((it) => it.category?.key === c.key).length >= 3, `${c.key} has <3 items for podium`);
+});
+
+t("ranking tabs: 전체 + collected product categories only (place/platform tabs 0)", () => {
+  const tabs = categoryTabs(snap);
+  assert.equal(tabs[0].id, "all");
+  assert.equal(tabs.length, 1 + categoriesOf(snap).length);
+  for (const bad of ["shop", "place", "device"]) assert.ok(!tabs.some((t) => t.id === bad), `unexpected tab ${bad}`);
+  assert.ok(!tabs.some((t) => /쇼핑 플랫폼|장소/.test(t.label)));
+  assert.ok(tabs.some((t) => t.id === "products-electronics-phones" && t.label === "스마트폰·태블릿"));
+  const rk = rankItems(snap, "all");
+  assert.ok(rk.items.length > 0 && rk.items.length <= 30);
+  assert.ok(rk.items.every((it) => it.kind === "product"));
+  assert.ok(rk.total >= 900);
+  const phones = rankItems(snap, "products-electronics-phones");
+  assert.ok(phones.items.length >= 3 && phones.items.every((it) => it.category.key === "products-electronics-phones"));
+  assert.equal(phones.tab.title, "이주의 스마트폰 및 태블릿 순위");
+  assert.equal(phones.items[0].slug, "galaxy-s26-ultra");
+  assert.ok(phones.items.every((it) => it.kind === "product"));
+});
+
+t("explore: 24-item first page, category filter, category + sort + pagination", () => {
+  const p1 = exploreItems(snap, "all", "popular", 1);
+  assert.equal(p1.items.length, 24);
+  assert.ok(p1.total >= 900 && p1.pages >= 30);
+  assert.ok(p1.items.every((it) => it.kind === "product"));
+  const p2 = exploreItems(snap, "all", "popular", 2);
+  assert.notEqual(p1.items[0].slug, p2.items[0].slug);
+  const cat = exploreItems(snap, "products-beauty-suncare", "popular", 1);
+  assert.ok(cat.items.length >= 3 && cat.items.every((it) => it.category.key === "products-beauty-suncare"));
+  assert.equal(cat.tab.name, "선케어 및 자외선 차단제");
+});
+
+t("explore sort: popular by mentions, consensus by best mean rank, trending by delta", () => {
+  const pop = exploreItems(snap, "all", "popular", 1).items;
+  for (let i = 1; i < pop.length; i++) {
+    const a = pop[i - 1].consensus || {}, b = pop[i].consensus || {};
+    assert.ok((a.mentioned ?? -1) >= (b.mentioned ?? -1), "mentions should be non-increasing");
+  }
+  const con = exploreItems(snap, "all", "consensus", 1).items;
+  assert.ok(con.every((it) => (it.consensus?.meanRank ?? 99) < 99), "consensus sort puts mentioned items first");
+  for (let i = 1; i < Math.min(con.length, 12); i++) {
+    assert.ok(consensusScore(con[i - 1]) >= consensusScore(con[i]));
+  }
+  const sun = exploreItems(snap, "products-beauty-suncare", "consensus", 1).items;
+  assert.equal(sun[0].slug, "라운드랩-자작나무-수분-선크림");
+  const tr = exploreItems(snap, "all", "trending", 1).items;
+  assert.ok((tr[0].delta ?? -1) > 0 && (tr[0].delta ?? -1) >= (tr[1].delta ?? -1));
+  assert.equal(exploreItems(snap, "all", "bogus-sort", 1).sortId, "popular");
+});
+
+t("checkPath percent-encodes Korean slugs but keeps legacy ASCII slugs intact", () => {
+  assert.equal(checkPath("galaxy-s26-ultra"), "/check/galaxy-s26-ultra");
+  assert.ok(checkPath("라운드랩-자작나무-수분-선크림").startsWith("/check/%EB%9D%BC"));
+  assert.equal(decodeURIComponent(checkPath("hermès")), "/check/hermès");
 });
 
 // ---------- urlmeta ----------
@@ -285,9 +359,9 @@ await ta("lookupPrice configured → lowest price + mall + 5-min cache hit", asy
     assert.equal(init.headers["X-Naver-Client-Id"], "cid");
     assert.equal(init.headers["X-Naver-Client-Secret"], "csec");
     return new Response(JSON.stringify({ items: [
-      { title: "<b>삼성</b> 갤럭시 S26 울트라 512GB", lprice: "1450000", mallName: "네이버쇼핑", link: "https://naver.example/1" },
+      { title: "<b>삼성</b> 갤럭시 S26 울트라 512GB", lprice: "1450000", mallName: "네이버쇼핑", link: "https://naver.example/1", image: "https://shopping-phinf.pstatic.net/main_1.jpg" },
       { title: "삼성 갤럭시 S26 울트라 케이스", lprice: "9900", mallName: "케이스몰", link: "https://case.example" },
-      { title: "삼성전자 갤럭시 S26 울트라 256GB", lprice: "1200000", mallName: "쿠팡", link: "https://coupang.example/1" },
+      { title: "삼성전자 갤럭시 S26 울트라 256GB", lprice: "1200000", mallName: "쿠팡", link: "https://coupang.example/1", image: "https://shopping-phinf.pstatic.net/main_2.jpg" },
     ] }), { status: 200, headers: { "Content-Type": "application/json" } });
   };
   const env = { NAVER_CLIENT_ID: "cid", NAVER_CLIENT_SECRET: "csec" };
@@ -299,6 +373,8 @@ await ta("lookupPrice configured → lowest price + mall + 5-min cache hit", asy
   assert.equal(p1.amountText, "1,200,000원");
   assert.equal(p1.mall, "쿠팡");
   assert.equal(p1.offers.length, 2);
+  assert.equal(p1.image, "https://shopping-phinf.pstatic.net/main_2.jpg");
+  assert.equal(p1.offers[0].image, "https://shopping-phinf.pstatic.net/main_2.jpg");
   assert.equal(p1.cached, false);
   const p2 = await lookupPrice(env, "삼성 갤럭시 S26 울트라");
   assert.equal(p2.cached, true);

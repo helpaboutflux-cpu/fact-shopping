@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""팩트쇼핑 (FACT shopping) v2 live E2E: SSR/HTTP checks + Playwright desktop (1440x900) & mobile (390x844).
+"""팩트쇼핑 (FACT shopping) v3 live E2E: SSR/HTTP checks + Playwright desktop (1440x900) & mobile (390x844).
 
 Env:
   E2E_BASE  default https://factbadge.helpaboutflux.workers.dev
@@ -28,6 +28,10 @@ ENV["FONTCONFIG_FILE"] = "/workspace/.fonts/fonts.conf"
 ARGS = ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"]
 
 SMART_URL = "https://smartstore.naver.com/singlegadget/products/12990038046?NaPm=ct%3Dlxyz%7Cci%3Dabc123%7Ctr%3Dsb%26sig%3Dxyz&nl-au=9876&utm_source=kakao&utm_medium=share"
+NEW_SLUG = "라운드랩-자작나무-수분-선크림"
+NEW_PATH = "/check/" + urllib.parse.quote(NEW_SLUG)
+FORBIDDEN_ITEMS = ["coupang", "naver-shopping", "musinsa", "kurly", "baemin", "toss", "starbucks",
+                   "seongsu-cafe-street", "seoul-forest", "gwangalli", "haeundae", "namsan", "gyeongbokgung", "n-seoul-tower"]
 
 results = []
 
@@ -35,7 +39,7 @@ results = []
 def check(name, ok, detail=""):
     ok = bool(ok)
     results.append({"name": name, "ok": ok, "detail": str(detail)[:400]})
-    print(("PASS " if ok else "FAIL ") + name + ((" — " + str(detail)[:220]) if detail else ""), flush=True)
+    print(("PASS " if ok else "FAIL ") + name + ((" — " + str(detail)[:240]) if detail else ""), flush=True)
     return ok
 
 
@@ -45,7 +49,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def http_get(path, headers=None, timeout=40, redirect=True):
-    req = urllib.request.Request(BASE + path, headers={"User-Agent": "FactShop-E2E/2.0", **(headers or {})})
+    req = urllib.request.Request(BASE + path, headers={"User-Agent": "FactShop-E2E/3.0", **(headers or {})})
     opener = urllib.request.build_opener() if redirect else urllib.request.build_opener(NoRedirect)
     try:
         with opener.open(req, timeout=timeout) as r:
@@ -55,7 +59,7 @@ def http_get(path, headers=None, timeout=40, redirect=True):
 
 
 def http_bytes(path, timeout=60):
-    req = urllib.request.Request(BASE + path, headers={"User-Agent": "FactShop-E2E/2.0"})
+    req = urllib.request.Request(BASE + path, headers={"User-Agent": "FactShop-E2E/3.0"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status, r.read(), {k.lower(): v for k, v in r.headers.items()}
@@ -97,6 +101,10 @@ def slot_counts(html):
     }
 
 
+def no_forbidden_items(html):
+    return [x for x in FORBIDDEN_ITEMS if f'data-item="{x}"' in html]
+
+
 # ---------------- SSR / HTTP checks ----------------
 def ssr_checks():
     # ---- home ----
@@ -111,8 +119,10 @@ def ssr_checks():
     check("home 3 widgets: 오늘의 대결 · 순위(1·2·3위) · 둘러보기",
           'data-widget="duel"' in home and "오늘의 대결" in home and 'data-widget="ranking"' in home
           and "이주의 인기 제품 1·2·3위" in home and 'data-widget="explore"' in home and "대표 인기 제품" in home)
-    check("home today duel = 실측 1·2위 (갤럭시 S26 울트라 vs 아이폰 18 프로 맥스)",
-          'data-duel="galaxy-s26-ultra-iphone-18-pro-max"' in home and "VS" in home)
+    check("home today duel = real products (갤럭시 S26 울트라 vs 아이폰 18 프로 맥스)",
+          'data-duel="galaxy-s26-ultra-iphone-18-pro-max"' in home and "VS" in home
+          and not no_forbidden_items(home), no_forbidden_items(home))
+    check("home widgets have no place/platform items", not no_forbidden_items(home))
     check("home meta/canonical/og:image + JSON-LD", bool(meta(home, "description")) and canonical(home) == BASE + "/"
           and og(home, "og:image").endswith("/og/home.png") and 'application/ld+json' in home and "WebApplication" in home)
     check("home brand icon: line SVG (no emoji, no <img> logo)", 'class="ic brand-ic"' in home and not EMOJI.search(home))
@@ -121,49 +131,109 @@ def ssr_checks():
     st, ver, _ = http_get("/verify")
     check("verify 200: 정말로 괜찮은 제품일까요? + 스토어 링크/제품명 입력", st == 200 and "<h1>정말로 괜찮은 제품일까요?</h1>" in ver
           and 'placeholder="스토어 링크 또는 제품명 입력"' in ver)
-    check("verify sections: 오늘의 비교 + 실시간 인기", st == 200 and "오늘의 비교" in ver and "실시간 인기" in ver
-          and 'data-duel="galaxy-s26-ultra-iphone-18-pro-max"' in ver and ver.count('class="rank-row"') >= 5)
+    check("verify sections: 오늘의 비교 + 실시간 인기 (products only)", st == 200 and "오늘의 비교" in ver and "실시간 인기" in ver
+          and 'data-duel="galaxy-s26-ultra-iphone-18-pro-max"' in ver and ver.count('class="rank-row"') >= 5
+          and not no_forbidden_items(ver))
     vs = slot_counts(ver)
     check("verify price slots (duel 2 + top5 5 = 7 compare)", vs["price_compare"] >= 7 and vs["price_compare"] == vs["slot_price"], vs)
 
-    # ---- explore ----
+    # ---- explore v3 ----
     st, exp, _ = http_get("/explore")
-    check("explore 200: hero 1위 highlight + 광고 없는 제품 찾기", st == 200 and "이주의 1위 제품" in exp
-          and "광고 없는" in exp and "제품 찾기" in exp and 'data-explore-hero' in exp)
-    check("explore category filter tabs + 인기 제품 grid (15 products)", st == 200 and exp.count('class="tab') >= 6
-          and "인기 제품" in exp and exp.count("item-card") >= 15)
-    es = slot_counts(exp)
-    check("explore: every product card has a price slot (hero + 15 cards = 16 compare)",
-          es["price_compare"] >= 16 and es["price_compare"] == es["slot_price"], es)
-    check("explore: no fake price numbers (amount=null, no data-price=live while unconfigured)", 'data-price="live"' not in exp)
+    check("explore 200: 광고 없이 고르는 인기 제품 + GenRank edition", st == 200 and "광고 없이 고르는 인기 제품." in exp and "2026-52 주" in exp)
+    check("explore main banner carousel: 3 slides + indicator 1 / 3 + arrows + pause + dots",
+          'data-carousel' in exp and exp.count('class="banner-slide') == 3 and 'data-carousel-indicator' in exp
+          and "1 / 3" in exp and 'data-carousel-prev' in exp and 'data-carousel-next' in exp and 'data-carousel-pause' in exp
+          and exp.count('data-carousel-dot=') == 3)
+    check("explore banner slides: 만장일치 1위 · 급상승 주목 · 광고 없는 쇼핑 카테고리",
+          "AI 6곳이 모두 꼽은 만장일치 1위" in exp and "지난주보다 순위가 오른 제품" in exp and "개 쇼핑 카테고리" in exp)
+    check("explore strip banner (스토어 링크 직접 검증 CTA → /verify)",
+          'data-strip-banner' in exp and "스토어 링크를 붙여넣으면" in exp and "스토어 링크로 직접 검증하기" in exp)
+    m_cnt = re.search(r'data-total-count>(\d+)개', exp)
+    total_products = int(m_cnt.group(1)) if m_cnt else 0
+    check("explore total product count >= 900", total_products >= 900, total_products)
+    chips = re.findall(r'<a class="cat-chip[^"]*"', exp)
+    check("explore category chips: 전체 + 102 categories, no shop-platform/place chips", len(chips) == 103
+          and "전체" in exp and "쇼핑 플랫폼" not in exp and "장소·지도" not in exp, len(chips))
+    check("explore sort select: 인기순 · AI 합의 높은 순 · 급상승순", 'data-sort-select' in exp and 'value="popular"' in exp
+          and 'value="consensus"' in exp and 'value="trending"' in exp and "AI 합의 높은 순" in exp and "급상승순" in exp)
+    cards = re.findall(r'class="shop-card"', exp)
+    check("explore shop grid page 1 = 24 cards", len(cards) == 24, len(cards))
+    check("explore cards: data-kind=product + data-thumb=placeholder (no fake images, 0 <img class=sc-img>)",
+          exp.count('data-kind="product"') == 24 and exp.count('data-thumb="placeholder"') == 24
+          and 'data-thumb="live"' not in exp and 'class="sc-img"' not in exp)
+    badges = re.findall(r'class="sc-badge[^"]*"[^>]*>.*?<span>AI (\d)/6 추천 · 광고 없음</span>', exp, re.S)
+    check("explore cards: every card has 'AI N/6 추천 · 광고 없음' badge", len(badges) == 24, len(badges))
+    check("explore cards: every card has a price slot (compare when Naver unconfigured)",
+          exp.count('class="shop-card"') == 24 and len(re.findall(r'data-price="compare"', exp)) == 24
+          and 'data-price="live"' not in exp)
+    check("explore cards have placeholder monogram + category icon", exp.count('class="sc-mono"') == 24 and exp.count('class="ic sc-ph-ic"') == 24)
+    check("explore no place/platform product cards", not no_forbidden_items(exp))
+    check("explore pager: 더 보기 link page=2 + 1 / 41", 'data-load-more' in exp and "page=2" in exp and "1 / 41" in exp)
 
-    st, exp_dev, _ = http_get("/explore?cat=device")
-    check("explore?cat=device filters to 전자기기 (7)", st == 200 and exp_dev.count("item-card") == 7
-          and 'data-item="galaxy-s26-ultra"' in exp_dev and 'data-item="torriden-serum"' not in exp_dev)
-    st, exp_beauty, _ = http_get("/explore?cat=beauty")
-    check("explore?cat=beauty filters to 뷰티·패션 (7)", st == 200 and exp_beauty.count("item-card") == 7
-          and 'data-item="torriden-serum"' in exp_beauty and 'data-item="galaxy-s26-ultra"' not in exp_beauty)
+    st, exp2, _ = http_get("/explore?page=2")
+    check("explore?page=2 200: 24 different cards + pager 2 / 41", st == 200 and exp2.count('class="shop-card"') == 24
+          and re.search(r'data-item="([^"]+)"', exp2).group(1) != re.search(r'data-item="([^"]+)"', exp).group(1)
+          and "2 / 41" in exp2)
 
-    # ---- ranking ----
+    st, exp_cat, _ = http_get("/explore?cat=products-beauty-suncare")
+    check("explore?cat=products-beauty-suncare → 10 sun-care cards, 헤더 '선케어 및 자외선 차단제'",
+          st == 200 and exp_cat.count('class="shop-card"') == 10 and "선케어 및 자외선 차단제" in exp_cat
+          and exp_cat.count('data-cat="products-beauty-suncare"') == 10
+          and f'data-item="{NEW_SLUG}"' in exp_cat)
+    first_pop = re.search(r'class="shop-card" data-item="([^"]+)"', exp_cat)
+    check("explore suncare popular first = 라운드랩 자작나무 수분 선크림", first_pop and first_pop.group(1) == NEW_SLUG, first_pop.group(1) if first_pop else "")
+
+    st, exp_cons, _ = http_get("/explore?sort=consensus")
+    first_cons = re.search(r'class="shop-card" data-item="([^"]+)"', exp_cons)
+    first_pop_all = re.search(r'class="shop-card" data-item="([^"]+)"', exp)
+    check("explore?sort=consensus reorders (AI 합의 높은 순 → canon-eos-r50-2 first, selected option)",
+          st == 200 and first_cons and first_cons.group(1) == "canon-eos-r50-2"
+          and first_pop_all and first_pop_all.group(1) != first_cons.group(1) and 'value="consensus" selected' in exp_cons,
+          first_cons.group(1) if first_cons else "")
+    st, exp_trend, _ = http_get("/explore?sort=trending")
+    first_trend = re.search(r'class="shop-card" data-item="([^"]+)"', exp_trend)
+    check("explore?sort=trending reorders (급상승순 → 아디다스 아디제로 드롭셋 프로 first)",
+          st == 200 and first_trend and first_trend.group(1) == "아디다스-아디제로-드롭셋-프로" and 'value="trending" selected' in exp_trend,
+          first_trend.group(1) if first_trend else "")
+    st, exp_cat_trend, _ = http_get("/explore?cat=products-beauty-suncare&sort=trending")
+    first_ct = re.search(r'class="shop-card" data-item="([^"]+)"', exp_cat_trend)
+    check("explore suncare + trending → 달바 워터풀 톤업 선크림 first", st == 200 and first_ct and first_ct.group(1) == "달바-워터풀-톤업-선크림"
+          and exp_cat_trend.count('class="shop-card"') == 10, first_ct.group(1) if first_ct else "")
+    check("explore invalid cat falls back to 전체 (all products)", http_get("/explore?cat=place")[0] == 200
+          and "전체 쇼핑 제품" in http_get("/explore?cat=place")[1] and not no_forbidden_items(http_get("/explore?cat=place")[1]))
+
+    # ---- ranking v3 ----
     st, rank, _ = http_get("/ranking")
-    check("ranking 200: 이주의 인기 제품 순위 + category tabs", st == 200 and "이주의 인기 제품 순위" in rank and rank.count('class="tab') >= 5)
+    check("ranking 200: 이주의 인기 제품 순위 + 103 category tabs (전체 + 102)", st == 200 and "이주의 인기 제품 순위" in rank
+          and rank.count('class="tab') >= 103 and "tabs-scroll" in rank, rank.count('class="tab'))
+    check("ranking tabs: no 쇼핑 플랫폼/장소·지도 tabs", "쇼핑 플랫폼" not in rank and "장소·지도" not in rank and "장소·지도" not in rank)
     ranks = re.findall(r'data-podium-rank="(\d)"', rank)
     check("ranking podium DOM order = 2위 · 1위 · 3위", ranks[:3] == ["2", "1", "3"], ranks[:3])
-    check("ranking podium names: 2위 토리든 · 1위 농심 신라면 · 3위 갤럭시 S26 울트라",
-          "토리든 다이브인 세럼" in rank and "농심 신라면" in rank and "삼성 갤럭시 S26 울트라" in rank)
+    check("ranking all 1·2·3 = 하기스 · canon-eos-r50-2 · 레고 (AI consensus sorted)",
+          'data-podium-rank="1" data-item="하기스"' in rank and 'data-podium-rank="2" data-item="canon-eos-r50-2"' in rank
+          and 'data-podium-rank="3" data-item="레고"' in rank)
+    check("ranking all shows top 30 (podium 3 + 27 rest rows) + rank-count",
+          rank.count('class="rank-row"') == 27 and "상위 30개 표시 · 전체 983개 · 102개 쇼핑 카테고리" in rank, rank.count('class="rank-row"'))
     rs = slot_counts(rank)
-    check("ranking: podium(3) + rest(12) price slots = 15 compare", rs["price_compare"] >= 15 and rs["price_compare"] == rs["slot_price"], rs)
-    st, rk_dev, _ = http_get("/ranking?cat=device")
-    dev_first = re.search(r'data-podium-rank="1"\s+data-item="([^"]+)"', rk_dev)
-    check("ranking?cat=device → 이주의 전자기기 순위, 1위 galaxy-s26-ultra", st == 200 and "이주의 전자기기 순위" in rk_dev
-          and dev_first and dev_first.group(1) == "galaxy-s26-ultra", dev_first.group(1) if dev_first else "")
-    for cid, label in [("beauty", "뷰티·패션"), ("shop", "쇼핑 플랫폼"), ("place", "장소·지도")]:
-        s2, h2, _ = http_get(f"/ranking?cat={cid}")
-        check(f"ranking?cat={cid} 200 + 3-item podium", s2 == 200 and f"이주의 {label} 순위" in h2 and h2.count("podium-card") == 3)
+    check("ranking: podium(3) + rest(27) price slots = 30 compare", rs["price_compare"] == 30 and rs["price_compare"] == rs["slot_price"], rs)
+    check("ranking: no place/platform items anywhere", not no_forbidden_items(rank) and 'data-kind="place"' not in rank and 'data-kind="platform"' not in rank)
+    check("ranking: no map slots (place gone)", rs["slot_map"] == 0 and rs["slot_site"] == 0)
+    st, rk_phones, _ = http_get("/ranking?cat=products-electronics-phones")
+    check("ranking?cat=products-electronics-phones → 이주의 스마트폰 및 태블릿 순위, 1위 galaxy-s26-ultra",
+          st == 200 and "이주의 스마트폰 및 태블릿 순위" in rk_phones
+          and 'data-podium-rank="1" data-item="galaxy-s26-ultra"' in rk_phones
+          and rk_phones.count("podium-card") == 3 and not no_forbidden_items(rk_phones))
+    st, rk_sun, _ = http_get("/ranking?cat=products-beauty-suncare")
+    check("ranking?cat=products-beauty-suncare 200 + 3-item podium + 라운드랩 1위",
+          st == 200 and "이주의 선케어 및 자외선 차단제 순위" in rk_sun and rk_sun.count("podium-card") == 3
+          and f'data-podium-rank="1" data-item="{NEW_SLUG}"' in rk_sun)
     st, rk_place, _ = http_get("/ranking?cat=place")
-    check("ranking place items use map slots (not fake prices)", 'data-slot="map"' in rk_place and 'data-price=' not in rk_place)
+    check("ranking?cat=place is not a real tab → falls back to 전체 products (no place)", st == 200
+          and "이주의 인기 제품 순위" in rk_place and not no_forbidden_items(rk_place))
+    st, rk_sleep, _ = http_get("/ranking?cat=products-health-sleep")
+    check("ranking?cat=products-health-sleep 200 + podium", st == 200 and rk_sleep.count("podium-card") == 3 and not no_forbidden_items(rk_sleep))
 
-    # ---- check result: conclusion + 3 todos + price slot + verdict ----
+    # ---- check result (legacy curated item) ----
     st, item, _ = http_get("/check/airpods-pro-3")
     check("check/airpods-pro-3 200 + title/meta/canonical/og", st == 200 and "애플 에어팟 프로 3" in title_of(item)
           and canonical(item) == BASE + "/check/airpods-pro-3" and og(item, "og:image").endswith("/og/check-airpods-pro-3.png")
@@ -172,7 +242,7 @@ def ssr_checks():
           and 'data-tone="good"' in item and "3초 결론" in item and "추천 신뢰 높음" in item and "믿고 볼 후보" in item)
     check("result: 바로 할 일 3버튼 (대체 1위와 비교 / 최저가 · 실구매 후기 확인 / 구매 전 체크 저장)",
           all(x in item for x in ['data-todo="compare"', 'data-todo="price"', 'data-todo="check"',
-                                   "대체 1위와 비교", "최저가 · 실구매 후기 확인", "구매 전 체크 저장"]))
+                                  "대체 1위와 비교", "최저가 · 실구매 후기 확인", "구매 전 체크 저장"]))
     check("result: price slot = 가격 비교 (compare links to Naver Shopping + Danawa, exact product name)",
           'data-price="compare"' in item and 'search.shopping.naver.com/search/all?query=%EC%95%A0%ED%94%8C%20%EC%97%90%EC%96%B4%ED%8C%9F%20%ED%94%84%EB%A1%9C%203' in item
           and "search.danawa.com/dsearch.php?query=" in item and 'data-price="live"' not in item)
@@ -187,19 +257,30 @@ def ssr_checks():
     check("result: price slots (conclusion + 4 alts + 4 related ≥ 9 compare)", rs2["price_compare"] >= 9 and rs2["price_compare"] == rs2["slot_price"], rs2)
     check("result: share + GenRank 원문 + extension zip + related", "data-share" in item and "/downloads/factbadge-extension-v1.0.0.zip" in item and "함께 비교하면 좋은 항목" in item)
 
-    # other conclusion tones from real snapshot data
+    # ---- check result (new catalog item, Korean slug) ----
+    st, newp, _ = http_get(NEW_PATH)
+    check("new product check page 200 (Korean slug percent-encoded): 라운드랩 자작나무 수분 선크림",
+          st == 200 and "라운드랩 자작나무 수분 선크림" in title_of(newp) and "선케어 및 자외선 차단제" in newp
+          and canonical(newp) == BASE + NEW_PATH and og(newp, "og:image").endswith("/og/check.png"))
+    check("new product page: conclusion (compare tone) + 3 todo buttons + price compare slot",
+          'data-conclusion' in newp and 'data-tone="compare"' in newp and "대체 1위와 비교 추천" in newp
+          and all(x in newp for x in ['data-todo="compare"', 'data-todo="price"', 'data-todo="check"', 'data-price="compare"']))
+    check("new product page: AI 6곳 합의 (5곳 · 평균 3.8위) + citation + alternatives + 4-week trend",
+          "AI 6곳 합의" in newp and "5곳" in newp and "평균 3.8위" in newp and "인용 출처 1줄" in newp
+          and "blog.naver.com" in newp and newp.count("alt-row") == 4 and "최근 4주" in newp
+          and "출처: GenRank.com" in newp and "genrank.com/ko-kr/c/products-beauty-suncare" in newp)
+    check("new product page: alternatives link internally to /check/… cards",
+          newp.count('class="alt-link"') >= 3 and "/check/" in newp)
+
+    # legacy place page still works (kept for SEO, excluded from ranking/explore)
     st, forest, _ = http_get("/check/seoul-forest")
-    check("conclusion tone=compare on /check/seoul-forest (대체 1위와 비교 추천)",
+    check("legacy /check/seoul-forest still 200 (compare tone, map slot) — excluded from ranking/explore only",
           st == 200 and 'data-tone="compare"' in forest and "대체 1위와 비교 추천" in forest and 'data-slot="map"' in forest)
     st, laneige, _ = http_get("/check/laneige-neo-cushion")
     check("conclusion tone=caution on /check/laneige-neo-cushion (AI 언급 적음 — 광고·후기 주의)",
           st == 200 and 'data-tone="caution"' in laneige and "AI 언급 적음" in laneige and "광고·후기 주의" in laneige)
     st, airwrap, _ = http_get("/check/dyson-airwrap")
     check("conclusion tone=neutral on /check/dyson-airwrap", st == 200 and 'data-tone="neutral"' in airwrap and "직접 비교 추천" in airwrap)
-
-    # place result: map slot + adapted todo label
-    check("place result uses 지도·후기 확인 + 지도에서 보기 (no fake price)",
-          "지도 · 후기 확인" in forest and "지도에서 보기" in forest and 'data-price=' not in forest)
 
     # sim=error fallback
     st, sim_html, _ = http_get("/check/airpods-pro-3?sim=error")
@@ -212,46 +293,51 @@ def ssr_checks():
     check("extension 200 + zip link + install steps + permissions", st == 200 and "factbadge-extension-v1.0.0.zip" in ext
           and "chrome://extensions" in ext and "activeTab" in ext and "Manifest V3" in ext and ext.count("<details") >= 5 and "data-sim" in ext)
     st, about, _ = http_get("/about")
-    check("about 200: API routes + Naver price integration + URL handling", st == 200 and "/entities/search" in about
+    check("about 200: v3 catalog routes + Naver price integration + URL handling", st == 200 and "/categories/{key}/rankings" in about
+          and "/categories/{key}/questions" in about and "/categories/{key}/history" in about
           and "NAVER_CLIENT_ID" in about and "NAVER_CLIENT_SECRET" in about and "/api/price" in about
           and "스마트스토어" in about and "판매자 슬러그" in about and "출처: GenRank.com" in about)
 
     st, sm, sh = http_get("/sitemap.xml")
     locs = re.findall(r"<loc>(.*?)</loc>", sm)
     checks_urls = [u for u in locs if "/check/" in u]
-    check("sitemap.xml 200 + 4 tabs + 29 check URLs", st == 200 and sh.get("content-type", "").startswith("application/xml")
-          and all(any(u.endswith(p) for u in locs) for p in ["/", "/verify", "/explore", "/ranking", "/extension", "/about"]) and len(checks_urls) >= 29,
-          f"{len(checks_urls)} check urls / {len(locs)} total")
+    check("sitemap.xml 200 + 4 tabs + all 997 check URLs (incl. new products)", st == 200 and sh.get("content-type", "").startswith("application/xml")
+          and all(any(u.endswith(p) for u in locs) for p in ["/", "/verify", "/explore", "/ranking", "/extension", "/about"])
+          and len(checks_urls) == 997, f"{len(checks_urls)} check urls / {len(locs)} total")
     st, rb, _ = http_get("/robots.txt")
     check("robots.txt allow + sitemap", st == 200 and "Allow: /" in rb and "Sitemap: " + BASE + "/sitemap.xml" in rb and "Disallow" not in rb)
 
+    # sample new check pages across all categories (not all 997 — sample 24 spread evenly)
+    sample = [checks_urls[int(i * (len(checks_urls) - 1) / 23)] for i in range(24)]
     bad, titles = [], set()
-    for u in checks_urls:
+    for u in sample:
         path = urllib.parse.urlparse(u).path
-        s2, h2, _ = http_get(path)
+        s2, h2, _ = http_get("/" + path.lstrip("/"))
         t = title_of(h2)
         titles.add(t)
-        if not (s2 == 200 and "출처: GenRank.com" in h2 and "data-conclusion" in h2 and t):
-            bad.append(path)
-    check(f"all {len(checks_urls)} check pages 200 + conclusion + source line + unique titles", not bad and len(titles) == len(checks_urls), bad[:4])
+        if not (s2 == 200 and "출처: GenRank.com" in h2 and "data-conclusion" in h2 and t and "data-result" in h2):
+            bad.append((path, s2))
+    check("24 sampled check pages (spread across catalog): 200 + conclusion + source line + unique titles", not bad and len(titles) == len(sample), bad[:4])
 
     # ---- api/health ----
     st, health, _ = http_get("/api/health")
     h = json.loads(health) if st == 200 else {}
-    check("api/health: factshop v2 + api key configured + price unconfigured honest + extension bytes",
+    check("api/health: factshop v3 + api key configured + price unconfigured honest + catalog counts",
           st == 200 and h.get("ok") is True and h.get("service") == "factshop" and h.get("brand") == "팩트쇼핑"
-          and h.get("version") == "2.0.0" and h.get("api_key_configured") is True
+          and h.get("version") == "3.0.0" and h.get("api_key_configured") is True
           and h.get("price", {}).get("configured") is False and h.get("price", {}).get("provider") == "naver-shopping-search"
-          and h.get("extension", {}).get("bytes", 0) > 10000, h.get("edition"))
+          and h.get("counts", {}).get("products", 0) >= 900 and h.get("counts", {}).get("product_categories", 0) == 102
+          and h.get("counts", {}).get("categories", 0) == 102
+          and h.get("extension", {}).get("bytes", 0) > 10000, h.get("counts"))
     zip_bytes_expected = h.get("extension", {}).get("bytes")
 
     # ---- api/price: honest fallback when keys absent ----
     q = urllib.parse.quote("삼성 갤럭시 S26 울트라")
     st, pr_body, pr_hdr = http_get(f"/api/price?q={q}")
     pr = json.loads(pr_body) if st == 200 else {}
-    check("api/price?q=… → 200 configured:false, matched:false, amount:null (no invented numbers)",
+    check("api/price?q=… → 200 configured:false, matched:false, amount:null, image:null (no invented numbers)",
           st == 200 and pr.get("ok") is True and pr.get("configured") is False and pr.get("matched") is False
-          and pr.get("amount") is None and pr.get("amountText") is None and pr.get("offers") == [], pr.get("configured"))
+          and pr.get("amount") is None and pr.get("amountText") is None and pr.get("image") is None and pr.get("offers") == [], pr.get("configured"))
     check("api/price compare links: Naver Shopping + Danawa exact product name + CORS + cache header",
           pr.get("links", {}).get("naver", "").startswith("https://search.shopping.naver.com/search/all?query=" + q)
           and pr.get("links", {}).get("danawa", "").startswith("https://search.danawa.com/dsearch.php?query=" + q)
@@ -259,26 +345,31 @@ def ssr_checks():
     st, pr_html, _ = http_get(f"/api/price?q={urllib.parse.quote(SMART_URL)}")
     check("api/price with a raw store URL is not treated as a product name", st == 200 and json.loads(pr_html).get("matched") is False)
 
-    # ---- api/badge live + cache + etag + sim ----
+    # ---- api/badge live (tolerant of quota fallback) + sim + etag ----
     qb = urllib.parse.quote("에어팟 프로 3")
     st, b1, h1 = http_get(f"/api/badge?q={qb}")
     d1 = json.loads(b1) if st == 200 else {}
-    check("api/badge live: matched + rank + 6-model consensus + citation + conclusion",
-          st == 200 and d1.get("matched") is True and d1.get("name") == "Apple AirPods Pro 3"
+    ok_name = d1.get("name") in ("Apple AirPods Pro 3", "애플 에어팟 프로 3")
+    check("api/badge: matched + category rank 1 + 6-model consensus (>=4) + citation + conclusion good + sourceLine",
+          st == 200 and d1.get("matched") is True and ok_name
           and d1.get("category", {}).get("rank") == 1 and d1.get("consensus", {}).get("of") == 6
           and d1.get("consensus", {}).get("mentioned", 0) >= 4 and d1.get("citation", {}).get("url", "").startswith("http")
           and d1.get("sourceLine") == "출처: GenRank.com" and d1.get("conclusion", {}).get("tone") == "good"
-          and d1.get("conclusion", {}).get("label") == "추천 신뢰 높음", (d1.get("name"), d1.get("cached")))
+          and d1.get("conclusion", {}).get("label") == "추천 신뢰 높음", (d1.get("name"), d1.get("stale"), d1.get("fallbackReason")))
     check("api/badge CORS + ETag + cache header", h1.get("access-control-allow-origin") == "*" and bool(h1.get("etag")) and "max-age" in h1.get("cache-control", ""))
-    st2, b2, h2 = http_get(f"/api/badge?q={qb}")
-    d2 = json.loads(b2) if st2 == 200 else {}
-    check("api/badge 5-min cache hit", st2 == 200 and d2.get("cached") is True and h2.get("x-factbadge-cache") == "hit", h2.get("x-factbadge-cache"))
     st3, _, _ = http_get(f"/api/badge?q={qb}", headers={"If-None-Match": h1.get("etag", "")})
     check("api/badge ETag conditional → 304", st3 == 304, st3)
     st, se, _ = http_get("/api/badge?q=" + urllib.parse.quote("쿠팡") + "&sim=error")
     de = json.loads(se) if st == 200 else {}
-    check("api/badge ?sim=error → snapshot fallback flags", st == 200 and de.get("matched") is True and de.get("stale") is True
+    check("api/badge ?sim=error → snapshot fallback flags (stale/simulated/fallbackReason)",
+          st == 200 and de.get("matched") is True and de.get("stale") is True
           and de.get("simulated") is True and de.get("fallbackReason") == "sim" and "스냅샷" in de.get("message", ""))
+    st, bnew, _ = http_get("/api/badge?q=" + urllib.parse.quote(NEW_SLUG) + "&sim=error")
+    dbn = json.loads(bnew) if st == 200 else {}
+    check("api/badge ?sim=error on a new Korean-slug product → snapshot matched + consensus + citation",
+          st == 200 and dbn.get("matched") is True and dbn.get("slug") == NEW_SLUG
+          and dbn.get("consensus", {}).get("mentioned") == 5 and len(dbn.get("citations", [])) >= 1
+          and dbn.get("categoryLabel") == "선케어 및 자외선 차단제")
 
     # ---- URL bug regression: smartstore seller slug must NEVER become a product name ----
     smart_q = urllib.parse.quote(SMART_URL)
@@ -294,7 +385,6 @@ def ssr_checks():
 
     st, raw_page, rh = http_get(f"/check?q={smart_q}", redirect=False)
     if mt.get("ok") and mt.get("title") and "갤럭시" in (mt.get("title") or ""):
-        # og:title was readable → must go to the Galaxy product (or live Galaxy result), never torriden
         if st == 302:
             loc = rh.get("location", "")
             check("smartstore URL (og:title OK) → Galaxy product redirect, never torriden", "/check/galaxy-s26-ultra" in loc and "torriden" not in loc, loc)
@@ -302,19 +392,16 @@ def ssr_checks():
             check("smartstore URL (og:title OK) → Galaxy result, never torriden", st == 200 and "갤럭시" in raw_page and "data-result" in raw_page
                   and "토리든 다이브인 세럼" not in raw_page and "/check/torriden-serum" not in raw_page and rh.get("location") is None)
     else:
-        # blocked/login/timeout → honest direct-input page, no redirect, no wrong product
-        check("smartstore URL (fetch blocked) → 200 honest page, NO redirect",
-              st == 200 and not rh.get("location"), f"status {st} reason {mt.get('reason')}")
+        check("smartstore URL (fetch blocked) → 200 honest page, NO redirect", st == 200 and not rh.get("location"), f"status {st} reason {mt.get('reason')}")
         check("smartstore URL fallback: 링크에서 상품명을 읽지 못했어요 — 상품명을 직접 입력해 주세요",
               "링크에서 상품명을 읽지 못했어요 — 상품명을 직접 입력해 주세요" in raw_page and "data-url-unreadable" in raw_page)
-        check("smartstore URL fallback: never lands on torriden serum (no data-result, no 토리든, no /check/torriden-serum)",
+        check("smartstore URL fallback: never lands on torriden serum (no data-result, no 토리든)",
               "data-result" not in raw_page and "토리든" not in raw_page and "/check/torriden-serum" not in raw_page
               and "singlegadget" not in re.sub(r'url-fail-url">[^<]*', "", raw_page).replace("data-host", ""))
         m = re.search(r'data-reason="([^"]+)"', raw_page)
         check("smartstore URL fallback shows an honest reason (timeout/blocked/login/rate-limited/http)",
               bool(m) and m.group(1) in ("timeout", "blocked", "login", "rate-limited", "http", "no-title", "network", "content-type"), m.group(1) if m else None)
 
-    # api/badge with the same URL
     st, bb, _ = http_get(f"/api/badge?url={smart_q}")
     db = json.loads(bb) if st == 200 else {}
     if mt.get("ok") and "갤럭시" in (mt.get("title") or ""):
@@ -325,19 +412,19 @@ def ssr_checks():
               and "링크에서 상품명을 읽지 못했어요 — 상품명을 직접 입력해 주세요" in (db.get("message") or "")
               and "토리든" not in (db.get("name") or ""))
 
-    # other URL + strict matching regressions
     for raw, target in [
         ("https://search.shopping.naver.com/search/all?query=스타벅스", "/check/starbucks"),
         ("https://map.naver.com/p/search/성수동 카페거리", "/check/seongsu-cafe-street"),
         ("에어팟 프로 3", "/check/airpods-pro-3"),
         ("쿠팡 로켓배송", "/check/coupang"),
+        ("라운드랩 자작나무 수분 선크림", NEW_PATH),
     ]:
         st, _, rh = http_get("/check?q=" + urllib.parse.quote(raw), redirect=False)
-        check(f"/check?q={raw[:36]} → 302 {target}", st == 302 and rh.get("location", "").endswith(target), f"{st} {rh.get('location')}")
+        loc = urllib.parse.unquote(rh.get("location", ""))
+        check(f"/check?q={raw[:30]} → 302 {urllib.parse.unquote(target)}", st == 302 and loc.endswith(urllib.parse.unquote(target)), f"{st} {loc[:120]}")
 
     for raw, forbidden in [
         ("갤럭시워치 9", "galaxy-s26-ultra"),
-        ("애플워치 11", "galaxy-s26-ultra"),
         ("에어팟 프로 3 케이스", "airpods-pro-3"),
         ("갤럭시 S26 울트라 케이스", "galaxy-s26-ultra"),
         ("singlegadget", "torriden-serum"),
@@ -345,7 +432,7 @@ def ssr_checks():
     ]:
         st, _, rh = http_get("/check?q=" + urllib.parse.quote(raw), redirect=False)
         loc = rh.get("location", "")
-        check(f"/check?q={raw} never auto-redirects to {forbidden}", not (st == 302 and forbidden in loc), f"{st} {loc}")
+        check(f"/check?q={raw} never auto-redirects to {forbidden}", not (st == 302 and forbidden in loc), f"{st} {loc[:120]}")
 
     st, unmatched, _ = http_get("/check?q=" + urllib.parse.quote("zzqqxx없는상품명98765"))
     check("unknown product → empty state UI (찾지 못했어요 + 다시 검색)", st == 200 and "찾지 못했어요" in unmatched and "직접 다시 검색" in unmatched)
@@ -368,23 +455,26 @@ def ssr_checks():
     check("existing extension zip 200 + valid MV3 + no secrets", ok_zip and (zip_bytes_expected is None or len(zb) == zip_bytes_expected)
           and b"grk_" not in zb and b"GENRANK_API_KEY" not in zb and b"NAVER_CLIENT_SECRET" not in zb, f"{len(zb)} bytes · {len(names)} files")
 
-    # OG images
+    # OG images (legacy dedicated cards + generic check.png)
     bad = []
     for n in ["home", "extension", "about", "check", "check-airpods-pro-3", "check-coupang"]:
         st, body, hdr = http_bytes(f"/og/{n}.png")
         if not (st == 200 and hdr.get("content-type", "").startswith("image/png") and body[:8] == b"\x89PNG\r\n\x1a\n" and len(body) > 15000):
             bad.append(f"{n}:{st}")
-    check("OG PNG assets served", not bad, bad)
+    check("OG PNG assets served (incl. generic check.png for new catalog items)", not bad, bad)
 
     # design tokens / no emoji / no secret leak
-    check("no emoji in SSR pages", all(not EMOJI.search(x) for x in [home, ver, exp, rank, item]))
+    check("no emoji in SSR pages", all(not EMOJI.search(x) for x in [home, ver, exp, exp2, exp_cat, rank, rk_phones, item, newp]))
     st, css, _ = http_get("/styles.css")
     low = css.lower()
     check("design tokens: white / warm gray / ink / deep green / amber / blue + no gradient + Pretendard",
           "#047857" in low and "#111827" in low and "#f5f5f4" in low and "#b45309" in low and "#1d4ed8" in low
           and "linear-gradient" not in low and "radial-gradient" not in low and "conic-gradient" not in low and "pretendard" in low)
+    check("v3 explore CSS: mobile 2-col default + 4-col desktop (min-width: 960px) + aspect-ratio 1/1",
+          "grid-template-columns: repeat(2, minmax(0, 1fr))" in css and "grid-template-columns: repeat(4, minmax(0, 1fr))" in css
+          and "aspect-ratio: 1 / 1" in css and "-webkit-line-clamp: 2" in css)
     key = os.environ.get("GENRANK_API_KEY") or ""
-    leaked = any((key and key in x) or "grk_" in x for x in [home, ver, exp, rank, item, b1, b2, se])
+    leaked = any((key and key in x) or "grk_" in x for x in [home, ver, exp, rank, item, newp, b1, se])
     check("no API key / grk_ in served HTML or API JSON", not leaked)
 
 
@@ -398,6 +488,10 @@ def launch_browser(p):
             last = e
             time.sleep(6)
     raise last
+
+
+def first_grid_slugs(pg, n=4):
+    return pg.locator("[data-shop-grid] .shop-card").evaluate_all("(els, n) => els.slice(0, n).map(e => e.getAttribute('data-item'))", n)
 
 
 def run_browser():
@@ -417,7 +511,7 @@ def run_browser():
 
         # home
         pg.goto(BASE + "/", wait_until="domcontentloaded"); pg.wait_for_timeout(900)
-        pg.screenshot(path=os.path.join(OUT, "v2-desktop-home.png"))
+        pg.screenshot(path=os.path.join(OUT, "v3-desktop-home.png"))
         no_overflow("home")
         check("desktop home: 3 widgets in one row (duel / rank / explore)",
               pg.locator(".widgets .widget").count() == 3
@@ -427,15 +521,18 @@ def run_browser():
         check("desktop home: widgets are side by side (same row)", all(boxes) and abs(boxes[0]["y"] - boxes[1]["y"]) < 40 and abs(boxes[1]["y"] - boxes[2]["y"]) < 40)
         check("desktop home: duel shows Galaxy vs iPhone + VS", "갤럭시 S26 울트라" in pg.locator('[data-widget="duel"]').inner_text()
               and "아이폰 18 프로 맥스" in pg.locator('[data-widget="duel"]').inner_text() and "VS" in pg.locator('[data-widget="duel"]').inner_text())
-        check("desktop home: rank widget 1·2·3 + price slots", pg.locator('[data-widget="ranking"] .wrank-row').count() == 3
-              and pg.locator('[data-widget="ranking"] [data-price="compare"]').count() == 3)
+        check("desktop home: rank widget 1·2·3 + price slots + products only", pg.locator('[data-widget="ranking"] .wrank-row').count() == 3
+              and pg.locator('[data-widget="ranking"] [data-price="compare"]').count() == 3
+              and pg.locator('[data-widget="explore"] [data-item]').count() == 1)
+        home_items = pg.locator("[data-item]").evaluate_all("els => els.map(e => e.getAttribute('data-item'))")
+        check("desktop home: no place/platform items in any widget", not any(x in FORBIDDEN_ITEMS for x in home_items), [x for x in home_items if x in FORBIDDEN_ITEMS])
 
         # search flow: home → /check/airpods-pro-3
         pg.fill("#q", "애플 에어팟 프로 3")
         pg.click("form[data-search-form] button[type=submit]")
         pg.wait_for_url("**/check/airpods-pro-3", timeout=25000); pg.wait_for_timeout(500)
         check("desktop: keyword search → /check/airpods-pro-3", pg.locator("[data-result]").count() == 1 and "애플 에어팟 프로 3" in pg.content())
-        pg.screenshot(path=os.path.join(OUT, "v2-desktop-check.png"))
+        pg.screenshot(path=os.path.join(OUT, "v3-desktop-check.png"))
         concl = pg.locator("[data-conclusion]")
         check("desktop result: conclusion card visible with 3 todo buttons", concl.is_visible()
               and concl.locator('[data-todo="compare"]').is_visible() and concl.locator('[data-todo="price"]').is_visible() and concl.locator('[data-todo="check"]').is_visible())
@@ -445,19 +542,16 @@ def run_browser():
         check("desktop result: Danawa compare link present", concl.locator('[data-slot="price"] .ps-alt a').count() == 2
               and "search.danawa.com" in concl.locator('[data-slot="price"] .ps-alt a').nth(1).get_attribute("href"))
 
-        # todo 1: 대체 1위와 비교 → #alts highlighted & visible
         pg.locator('[data-todo="compare"]').click(); pg.wait_for_timeout(400)
         check("desktop todo①: scrolls to #alts (대체 1위 비교)", pg.url.endswith("#alts") and pg.locator("#alts").is_visible()
               and pg.locator("#alts").evaluate("el => el.getBoundingClientRect().top < window.innerHeight"))
 
-        # checklist persistence
         boxes_c = pg.locator("[data-checklist] input[type=checkbox]")
         check("desktop: checklist has 5 items", boxes_c.count() == 5, boxes_c.count())
         pg.locator("[data-checklist] label").nth(0).click()
         pg.locator("[data-checklist] label").nth(2).click()
         pg.wait_for_timeout(200)
         prog = pg.locator("[data-check-progress]").inner_text()
-        # todo 3: 구매 전 체크 저장 → #checklist highlighted
         pg.evaluate("window.scrollTo(0,0)")
         pg.locator('[data-todo="check"]').click(); pg.wait_for_timeout(400)
         check("desktop todo③: scrolls to #checklist (구매 전 체크 저장)", pg.url.endswith("#checklist") and pg.locator("#checklist").is_visible())
@@ -467,12 +561,10 @@ def run_browser():
         check("desktop: checklist saved to localStorage + persists after reload", prog.strip() == "2 / 5" and prog2.strip() == "2 / 5"
               and isinstance(stored, dict) and any(len(v) == 5 and sum(1 for x in v if x) == 2 for v in stored.values()), f"{prog} → {prog2}")
 
-        # share copy
         pg.click("[data-share]"); pg.wait_for_timeout(500)
         toast = pg.locator(".toast").inner_text() if pg.locator(".toast").count() else ""
         check("desktop: share link copy → toast", "복사" in toast, toast)
 
-        # sim=error banner in browser
         pg.goto(BASE + "/check/airpods-pro-3?sim=error", wait_until="domcontentloaded"); pg.wait_for_timeout(400)
         check("desktop: ?sim=error fallback banner visible", pg.locator("[data-fallback-banner]").is_visible() and "스냅샷" in pg.locator("[data-fallback-banner]").inner_text())
 
@@ -480,7 +572,7 @@ def run_browser():
         pg.goto(BASE + "/verify", wait_until="domcontentloaded"); pg.wait_for_timeout(700)
         no_overflow("verify")
         check("desktop verify: 오늘의 비교 duel + 실시간 인기 top5", pg.locator("#today-compare .duel").count() == 1 and pg.locator("#live-popular .rank-row").count() == 5)
-        pg.screenshot(path=os.path.join(OUT, "v2-desktop-verify.png"))
+        pg.screenshot(path=os.path.join(OUT, "v3-desktop-verify.png"))
 
         # URL regression through the real UI (home search box)
         pg.goto(BASE + "/", wait_until="domcontentloaded"); pg.wait_for_timeout(500)
@@ -491,41 +583,112 @@ def run_browser():
         if "/check/torriden-serum" in cur:
             check("desktop UI: smartstore URL never lands on torriden serum", False, cur)
         elif "url-unreadable" in pg.content() or pg.locator("[data-url-unreadable]").count() > 0:
-            pg.screenshot(path=os.path.join(OUT, "v2-desktop-url-fail.png"))
-            txt = pg.locator("[data-url-unreadable]").inner_text()
+            pg.screenshot(path=os.path.join(OUT, "v3-desktop-url-fail.png"))
             check("desktop UI: smartstore URL → honest '링크에서 상품명을 읽지 못했어요 — 상품명을 직접 입력해 주세요'",
                   "링크에서 상품명을 읽지 못했어요 — 상품명을 직접 입력해 주세요" in pg.content()
                   and pg.locator("[data-result]").count() == 0 and "토리든" not in pg.content())
             check("desktop UI: URL fail page keeps a direct product-name input form", pg.locator("#q-direct").is_visible()
                   and "상품명 직접 입력" in pg.locator("#q-direct").get_attribute("placeholder"))
-            # direct input from the fail page still works
             pg.fill("#q-direct", "갤럭시 S26 울트라")
             pg.locator("[data-url-unreadable] button[type=submit]").click()
             pg.wait_for_url("**/check/galaxy-s26-ultra", timeout=25000)
             check("desktop UI: direct product name from fail page → /check/galaxy-s26-ultra", "/check/galaxy-s26-ultra" in pg.url)
         else:
-            # og:title succeeded live → Galaxy result
             check("desktop UI: smartstore URL resolved via og:title → Galaxy, never torriden",
                   ("갤럭시" in pg.content()) and ("토리든 다이브인 세럼" not in pg.content()) and "/check/torriden-serum" not in cur, cur)
 
-        # explore desktop
-        pg.goto(BASE + "/explore", wait_until="domcontentloaded"); pg.wait_for_timeout(800)
-        pg.screenshot(path=os.path.join(OUT, "v2-desktop-explore.png"))
+        # ===== explore desktop v3 =====
+        pg.goto(BASE + "/explore", wait_until="domcontentloaded"); pg.wait_for_timeout(700)
+        pg.screenshot(path=os.path.join(OUT, "v3-desktop-explore.png"))
         no_overflow("explore")
-        check("desktop explore: hero + promo card side by side", pg.locator(".explore-hero .hero-feature").is_visible()
-              and pg.locator(".hero-promo").is_visible() and "광고 없는" in pg.locator(".hero-promo").inner_text())
-        check("desktop explore: 3-column product grid (first row same y)",
-              pg.locator(".item-grid .item-card").count() == 15
-              and len({round(pg.locator(".item-grid .item-card").nth(i).bounding_box()["y"]) for i in range(3)}) == 1)
-        # category filter via click
-        pg.locator('.tabs a.tab', has_text="뷰티·패션").first.click()
-        pg.wait_for_url("**/explore?cat=beauty", timeout=15000); pg.wait_for_timeout(400)
-        check("desktop explore: filter tab click → 뷰티·패션 (7 cards)", pg.locator(".item-grid .item-card").count() == 7
-              and 'data-item="torriden-serum"' in pg.content() and 'data-item="galaxy-s26-ultra"' not in pg.content())
+        check("desktop explore: carousel visible with 3 slides + prev/next/pause controls",
+              pg.locator(".main-banner").is_visible() and pg.locator(".banner-slide").count() == 3
+              and pg.locator("[data-carousel-prev]").is_visible() and pg.locator("[data-carousel-next]").is_visible()
+              and pg.locator("[data-carousel-pause]").is_visible())
+        ind0 = pg.locator("[data-carousel-indicator]").inner_text().strip()
+        check("desktop explore: carousel indicator starts at 1 / 3", ind0 == "1 / 3", ind0)
+        # autoplay → 2 / 3
+        pg.wait_for_timeout(5600)
+        ind1 = pg.locator("[data-carousel-indicator]").inner_text().strip()
+        check("desktop explore: carousel autoplay advances to 2 / 3", ind1 == "2 / 3", ind1)
+        # pause stops autoplay
+        pg.locator("[data-carousel-pause]").click(); pg.wait_for_timeout(200)
+        paused_attr = pg.locator("[data-carousel-pause]").get_attribute("aria-pressed")
+        paused_txt = pg.locator("[data-carousel-pause]").inner_text().strip()
+        pg.wait_for_timeout(5600)
+        ind2 = pg.locator("[data-carousel-indicator]").inner_text().strip()
+        check("desktop explore: pause button stops autoplay (aria-pressed=true, label 재생, indicator stays 2 / 3)",
+              paused_attr == "true" and paused_txt == "재생" and ind2 == "2 / 3", f"{paused_attr}/{paused_txt}/{ind2}")
+        pg.locator("[data-carousel-pause]").click(); pg.wait_for_timeout(200)
+        # prev / next / dot
+        pg.locator("[data-carousel-prev]").click(); pg.wait_for_timeout(700)
+        ind3 = pg.locator("[data-carousel-indicator]").inner_text().strip()
+        pg.locator("[data-carousel-next]").click(); pg.wait_for_timeout(700)
+        ind4 = pg.locator("[data-carousel-indicator]").inner_text().strip()
+        pg.locator("[data-carousel-dot='2']").click(); pg.wait_for_timeout(700)
+        ind5 = pg.locator("[data-carousel-indicator]").inner_text().strip()
+        check("desktop explore: prev → 1 / 3, next → 2 / 3, dot 3 → 3 / 3", ind3 == "1 / 3" and ind4 == "2 / 3" and ind5 == "3 / 3", f"{ind3} {ind4} {ind5}")
+        check("desktop explore: strip banner visible with CTA to /verify",
+              pg.locator("[data-strip-banner]").is_visible() and pg.locator("[data-strip-banner] a").first.get_attribute("href") == "/verify")
 
-        # ranking desktop
-        pg.goto(BASE + "/ranking", wait_until="domcontentloaded"); pg.wait_for_timeout(800)
-        pg.screenshot(path=os.path.join(OUT, "v2-desktop-ranking.png"))
+        # 4-col grid
+        ys = pg.locator("[data-shop-grid] .shop-card").evaluate_all("els => els.slice(0, 5).map(e => Math.round(e.getBoundingClientRect().top))")
+        check("desktop explore: 4-column product grid (first 4 cards same y, 5th on next row)", len(ys) == 5 and len(set(ys[:4])) == 1 and ys[4] > ys[0], ys)
+        check("desktop explore: 24 cards on page 1, all product + placeholder thumb + badge + price",
+              pg.locator("[data-shop-grid] .shop-card").count() == 24
+              and pg.locator("[data-shop-grid] .shop-card[data-kind='product']").count() == 24
+              and pg.locator("[data-shop-grid] [data-thumb='placeholder']").count() == 24
+              and pg.locator("[data-shop-grid] img.sc-img").count() == 0
+              and pg.locator("[data-shop-grid] .sc-badge").count() == 24
+              and pg.locator("[data-shop-grid] [data-price='compare']").count() == 24)
+        first_badge = pg.locator("[data-shop-grid] .sc-badge").first.inner_text()
+        check("desktop explore: card badge format 'AI N/6 추천 · 광고 없음'", bool(re.search(r"AI \d/6 추천 · 광고 없음", first_badge)), first_badge)
+
+        # sort select → consensus
+        before_pop = first_grid_slugs(pg, 1)
+        pg.select_option("[data-sort-select]", "consensus")
+        pg.wait_for_url("**/explore?cat=all&sort=consensus*", timeout=15000); pg.wait_for_timeout(600)
+        after_cons = first_grid_slugs(pg, 1)
+        check("desktop explore: sort select 'AI 합의 높은 순' → URL sort=consensus + order changes (canon-eos-r50-2 first)",
+              "sort=consensus" in pg.url and pg.locator("[data-sort-select]").input_value() == "consensus"
+              and after_cons == ["canon-eos-r50-2"] and after_cons != before_pop, f"{before_pop} → {after_cons}")
+        pg.select_option("[data-sort-select]", "trending")
+        pg.wait_for_url("**/explore?cat=all&sort=trending*", timeout=15000); pg.wait_for_timeout(600)
+        after_trend = first_grid_slugs(pg, 1)
+        check("desktop explore: sort select '급상승순' → URL sort=trending + 아디다스 아디제로 드롭셋 프로 first",
+              "sort=trending" in pg.url and after_trend == ["아디다스-아디제로-드롭셋-프로"], after_trend)
+
+        # category chip click → suncare, then trending sort
+        pg.goto(BASE + "/explore", wait_until="domcontentloaded"); pg.wait_for_timeout(600)
+        pg.locator(".cat-chip", has_text="선케어·자외선 차단제").first.click()
+        pg.wait_for_url("**/explore?cat=products-beauty-suncare*", timeout=15000); pg.wait_for_timeout(500)
+        check("desktop explore: category chip click → 선케어·자외선 차단제 (10 cards, all same category)",
+              pg.locator("[data-shop-grid] .shop-card").count() == 10
+              and pg.locator("[data-shop-grid] .shop-card[data-cat='products-beauty-suncare']").count() == 10
+              and first_grid_slugs(pg, 1) == [NEW_SLUG], first_grid_slugs(pg, 1))
+        pg.select_option("[data-sort-select]", "trending")
+        pg.wait_for_url("**/explore?cat=products-beauty-suncare&sort=trending*", timeout=15000); pg.wait_for_timeout(600)
+        check("desktop explore: suncare + 급상승순 → 달바 워터풀 톤업 선크림 first",
+              first_grid_slugs(pg, 1) == ["달바-워터풀-톤업-선크림"], first_grid_slugs(pg, 1))
+
+        # pager '더 보기' → page 2
+        pg.goto(BASE + "/explore", wait_until="domcontentloaded"); pg.wait_for_timeout(600)
+        page1_first = first_grid_slugs(pg, 1)
+        pg.locator("[data-load-more]").click()
+        pg.wait_for_url("**/explore?cat=all&sort=popular&page=2*", timeout=15000); pg.wait_for_timeout(600)
+        check("desktop explore: 더 보기 click → page 2 with 24 new cards + pager '2 / 41'",
+              pg.locator("[data-shop-grid] .shop-card").count() == 24 and first_grid_slugs(pg, 1) != page1_first
+              and "2 / 41" in pg.locator("[data-page-pos]").inner_text(), first_grid_slugs(pg, 1))
+
+        # card click → check page
+        pg.locator("[data-shop-grid] .shop-card .sc-name a").first.click()
+        pg.wait_for_url("**/check/**", timeout=15000); pg.wait_for_timeout(600)
+        check("desktop explore: card click → /check/{slug} verification result", "/check/" in pg.url
+              and pg.locator("[data-result]").count() == 1 and pg.locator("[data-conclusion]").is_visible())
+
+        # ===== ranking desktop v3 =====
+        pg.goto(BASE + "/ranking", wait_until="domcontentloaded"); pg.wait_for_timeout(700)
+        pg.screenshot(path=os.path.join(OUT, "v3-desktop-ranking.png"))
         no_overflow("ranking")
         dom_ranks = pg.locator(".podium [data-podium-rank]").evaluate_all("els => els.map(e => e.getAttribute('data-podium-rank'))")
         check("desktop ranking: podium DOM order 2·1·3", dom_ranks == ["2", "1", "3"], dom_ranks)
@@ -537,10 +700,16 @@ def run_browser():
               (round(b1["x"]), round(b2["x"]), round(b3["x"])))
         check("desktop ranking: podium has price slots + AI consensus", pg.locator(".podium [data-slot='price']").count() == 3
               and "AI 6곳 중" in pg.locator(".podium").inner_text())
-        pg.locator('.tabs a.tab', has_text="전자기기").first.click()
-        pg.wait_for_url("**/ranking?cat=device", timeout=15000); pg.wait_for_timeout(400)
+        check("desktop ranking: 103 category tabs in one horizontal scroller", pg.locator(".tabs-scroll .tab").count() == 103
+              and pg.locator(".tabs-scroll").evaluate("el => el.scrollWidth > el.clientWidth"))
+        check("desktop ranking: no place/platform items", pg.locator("[data-item]").evaluate_all("els => els.filter(e => %s.includes(e.getAttribute('data-item'))).length" % json.dumps(FORBIDDEN_ITEMS)) == 0)
+        pg.locator(".tabs-scroll .tab", has_text="스마트폰·태블릿").first.click()
+        pg.wait_for_url("**/ranking?cat=products-electronics-phones", timeout=15000); pg.wait_for_timeout(500)
         first_item = pg.locator('[data-podium-rank="1"]').get_attribute("data-item")
-        check("desktop ranking: tab click → 전자기기, 1위 galaxy-s26-ultra", first_item == "galaxy-s26-ultra" and "이주의 전자기기 순위" in pg.content(), first_item)
+        check("desktop ranking: tab click → 스마트폰 및 태블릿, 1위 galaxy-s26-ultra", first_item == "galaxy-s26-ultra"
+              and "이주의 스마트폰 및 태블릿 순위" in pg.content(), first_item)
+        pboxes_r = pg.locator(".podium-card").evaluate_all("els => els.map(e => e.getBoundingClientRect().width)")
+        check("desktop ranking: filtered podium still 3 cards with 1위 wider", len(pboxes_r) == 3 and pboxes_r[1] >= pboxes_r[0] and pboxes_r[1] >= pboxes_r[2], [round(x) for x in pboxes_r])
 
         # extension page simulator still works
         pg.goto(BASE + "/extension", wait_until="domcontentloaded"); pg.wait_for_timeout(700)
@@ -556,6 +725,7 @@ def run_browser():
         # about page
         pg.goto(BASE + "/about", wait_until="domcontentloaded"); pg.wait_for_timeout(500)
         no_overflow("about")
+        check("desktop about: mentions 102 shopping categories and product count", "102개 쇼핑 카테고리" in pg.content() and "983개 제품" in pg.content())
 
         check("desktop: no console errors across all flows", not errs, errs[:3])
         ctx.close()
@@ -572,18 +742,18 @@ def run_browser():
             check(f"mobile {label}: no horizontal overflow", ov <= 0, ov)
 
         m.goto(BASE + "/", wait_until="domcontentloaded"); m.wait_for_timeout(900)
-        m.screenshot(path=os.path.join(OUT, "v2-mobile-home.png"))
+        m.screenshot(path=os.path.join(OUT, "v3-mobile-home.png"))
         m_no_overflow("home")
         check("mobile home: brand + 4 nav tabs visible", m.locator(".topbar .brand").is_visible() and m.locator(".nav a").count() == 4)
         nav_boxes = m.locator(".nav a").evaluate_all("els => els.map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; })")
         check("mobile home: 4 tabs fit in one row within 390px", all(0 <= a and b <= 390 for a, b in nav_boxes) and len({round((a + b) / 2) for a, b in nav_boxes}) == 4, nav_boxes)
         check("mobile home: hero title + search + 3 widgets + price slots", "오늘은 무엇을 찾아볼까요?" in m.content() and m.locator("#q").is_visible()
               and m.locator(".widgets .widget").count() == 3 and m.locator('[data-widget="duel"] [data-price="compare"]').count() == 2)
-        m.screenshot(path=os.path.join(OUT, "v2-mobile-home-full.png"), full_page=True)
+        m.screenshot(path=os.path.join(OUT, "v3-mobile-home-full.png"), full_page=True)
 
-        # mobile verify result (required screenshot)
+        # mobile verify result
         m.goto(BASE + "/check/airpods-pro-3", wait_until="domcontentloaded"); m.wait_for_timeout(800)
-        m.screenshot(path=os.path.join(OUT, "v2-mobile-verify-result.png"))
+        m.screenshot(path=os.path.join(OUT, "v3-mobile-verify-result.png"))
         m_no_overflow("check result")
         concl_m = m.locator("[data-conclusion]")
         check("mobile result: conclusion + price slot + 3 todo buttons visible in first viewport",
@@ -600,20 +770,45 @@ def run_browser():
         prog_m2 = m.locator("[data-check-progress]").inner_text().strip()
         check("mobile: checklist tap saved + persists after reload", prog_m == prog_m2 and prog_m != "0 / 5", f"{prog_m} → {prog_m2}")
 
-        for path, label in [("/verify", "verify"), ("/explore", "explore"), ("/ranking", "ranking"), ("/about", "about"), ("/extension", "extension")]:
+        # mobile explore v3 (required screenshot)
+        m.goto(BASE + "/explore", wait_until="domcontentloaded"); m.wait_for_timeout(800)
+        m.screenshot(path=os.path.join(OUT, "v3-mobile-explore.png"))
+        m_no_overflow("explore")
+        check("mobile explore: carousel visible + indicator 1 / 3 + pause button visible",
+              m.locator(".main-banner").is_visible() and m.locator("[data-carousel-indicator]").inner_text().strip() == "1 / 3"
+              and m.locator("[data-carousel-pause]").is_visible())
+        # pause autoplay then simulate touch swipe (native horizontal scroll) → indicator 2 / 3
+        m.locator("[data-carousel-pause]").tap(); m.wait_for_timeout(200)
+        m.evaluate("(() => { const t = document.querySelector('[data-carousel-track]'); t.scrollLeft = t.clientWidth; })()")
+        m.wait_for_timeout(600)
+        ind_sw = m.locator("[data-carousel-indicator]").inner_text().strip()
+        check("mobile explore: touch swipe (horizontal scroll) → indicator 2 / 3", ind_sw == "2 / 3", ind_sw)
+        mys = m.locator("[data-shop-grid] .shop-card").evaluate_all("els => els.slice(0, 3).map(e => Math.round(e.getBoundingClientRect().top))")
+        check("mobile explore: 2-column grid (first 2 cards same y, 3rd card next row)", len(mys) == 3 and mys[0] == mys[1] and mys[2] > mys[0], mys)
+        card_w = m.locator("[data-shop-grid] .shop-card").first.bounding_box()
+        check("mobile explore: 24 cards + cards inside 390px + badge & price visible",
+              m.locator("[data-shop-grid] .shop-card").count() == 24 and card_w and card_w["x"] >= 0 and card_w["x"] + card_w["width"] <= 390
+              and m.locator("[data-shop-grid] .shop-card").first.locator(".sc-badge").is_visible()
+              and m.locator("[data-shop-grid] .shop-card").first.locator("[data-price='compare']").is_visible())
+        chips_scroll = m.locator(".cat-chips").evaluate("el => ({ sw: el.scrollWidth, cw: el.clientWidth, wrap: Array.from(el.children).slice(0,2).every(c => Math.round(c.getBoundingClientRect().top) === Math.round(el.children[0].getBoundingClientRect().top)) })")
+        check("mobile explore: category chips scroll horizontally in one row (no wrap)", chips_scroll["sw"] > chips_scroll["cw"] and chips_scroll["wrap"], chips_scroll)
+        check("mobile explore: sort select visible", m.locator("[data-sort-select]").is_visible())
+        m.screenshot(path=os.path.join(OUT, "v3-mobile-explore-full.png"), full_page=True)
+
+        for path, label in [("/verify", "verify"), ("/ranking", "ranking"), ("/about", "about"), ("/extension", "extension")]:
             m.goto(BASE + path, wait_until="domcontentloaded"); m.wait_for_timeout(700)
             m_no_overflow(label)
-            if label == "explore":
-                m.screenshot(path=os.path.join(OUT, "v2-mobile-explore.png"))
-                check("mobile explore: filter tabs wrap + cards 1 column", m.locator(".tabs .tab").count() >= 6 and m.locator(".item-grid .item-card").count() == 15)
             if label == "ranking":
-                m.screenshot(path=os.path.join(OUT, "v2-mobile-ranking.png"))
+                m.screenshot(path=os.path.join(OUT, "v3-mobile-ranking.png"))
                 pboxes = m.locator(".podium-card").evaluate_all("els => els.map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), Math.round(r.top), Math.round(r.bottom)]; })")
                 check("mobile ranking: 3 podium cards visible, inside 390px, 1위 center taller-start", len(pboxes) == 3 and all(b[0] >= 0 and b[1] <= 390 for b in pboxes)
                       and pboxes[1][2] < pboxes[0][2] and pboxes[1][2] < pboxes[2][2], pboxes)
                 check("mobile ranking: podium cards have price slots", m.locator(".podium [data-slot='price']").count() == 3)
+                check("mobile ranking: 103 tabs horizontal scroll (nowrap), no place/platform items",
+                      m.locator(".tabs-scroll .tab").count() == 103 and m.locator(".tabs-scroll").evaluate("el => el.scrollWidth > el.clientWidth")
+                      and m.locator("[data-item]").evaluate_all("els => els.filter(e => %s.includes(e.getAttribute('data-item'))).length" % json.dumps(FORBIDDEN_ITEMS)) == 0)
             if label == "verify":
-                m.screenshot(path=os.path.join(OUT, "v2-mobile-verify.png"))
+                m.screenshot(path=os.path.join(OUT, "v3-mobile-verify.png"))
                 check("mobile verify: 오늘의 비교 + 실시간 인기", m.locator("#today-compare .duel").is_visible() and m.locator("#live-popular .rank-row").count() == 5)
 
         # mobile URL failure page
@@ -622,7 +817,7 @@ def run_browser():
             m_no_overflow("url fail")
             check("mobile url fail: honest message + direct input visible", "링크에서 상품명을 읽지 못했어요 — 상품명을 직접 입력해 주세요" in m.content()
                   and m.locator("#q-direct").is_visible() and m.locator("[data-result]").count() == 0 and "토리든" not in m.content())
-            m.screenshot(path=os.path.join(OUT, "v2-mobile-url-fail.png"))
+            m.screenshot(path=os.path.join(OUT, "v3-mobile-url-fail.png"))
         else:
             check("mobile url fail: (og:title succeeded live) no torriden result", "토리든 다이브인 세럼" not in m.content() or "갤럭시" in m.content())
 

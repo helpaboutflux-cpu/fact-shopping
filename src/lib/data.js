@@ -1,5 +1,5 @@
 // Snapshot lookups, strict query matching, safe URL parsing, ranking helpers for 팩트쇼핑.
-import { SITE, RANK_TABS, EXPLORE_TABS } from "./config.js";
+import { SITE, SORTS } from "./config.js";
 
 export function norm(s) {
   return String(s || "").normalize("NFKC").toLowerCase().replace(/[^0-9a-z\uac00-\ud7a3]+/g, "");
@@ -232,7 +232,7 @@ export function matchSnapshot(snap, rawQuery) {
 
 export function suggestItems(snap, rawQuery, limit = 4) {
   const qt = tokens(cleanQuery(rawQuery)).map(norm).filter(Boolean);
-  const items = itemsList(snap);
+  const items = productItems(snap);
   if (!qt.length) return [];
   const scored = items.map((it) => {
     const hay = norm([it.name, it.query, ...(it.aliases || []), it.category && it.category.name].join(" "));
@@ -246,6 +246,18 @@ export function suggestItems(snap, rawQuery, limit = 4) {
 
 // ---------- ranking helpers (all from snapshot consensus, never invented) ----------
 
+export function productItems(snap) {
+  return itemsList(snap).filter((it) => it && it.kind === "product");
+}
+
+export function categoriesOf(snap) {
+  return ((snap.meta && snap.meta.categories) || []).slice();
+}
+
+export function checkPath(slug) {
+  return `/check/${encodeURIComponent(String(slug || ""))}`;
+}
+
 export function consensusKey(it) {
   const cs = it.consensus || {};
   return {
@@ -256,10 +268,68 @@ export function consensusKey(it) {
   };
 }
 
+function slugCmp(a, b) {
+  const x = String((a && a.slug) || "");
+  const y = String((b && b.slug) || "");
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+// 인기순: 언급 수 → 평균 순위 → GenRank 카테고리 순위 → 점수
 export function compareByConsensus(a, b) {
   const ka = consensusKey(a);
   const kb = consensusKey(b);
-  return (kb.mentioned - ka.mentioned) || (ka.mean - kb.mean) || (ka.catRank - kb.catRank) || (kb.score - ka.score) || String(a.slug).localeCompare(String(b.slug));
+  return (kb.mentioned - ka.mentioned) || (ka.mean - kb.mean) || (ka.catRank - kb.catRank) || (kb.score - ka.score) || slugCmp(a, b);
+}
+
+// 합의 점수: 언급 수(0~6)와 평균 순위를 함께 본 값 (언급 수 × 10 − 평균 순위). 언급이 없으면 -999.
+export function consensusScore(it) {
+  const cs = (it && it.consensus) || {};
+  const m = cs.mentioned ?? 0;
+  if (!m || cs.meanRank === null || cs.meanRank === undefined) return -999;
+  return m * 10 - cs.meanRank;
+}
+
+// AI 합의 높은 순: 합의 점수(언급 수 × 10 − 평균 순위) → 1순위 수 → 언급 수 → 평균 순위
+export function compareByBestConsensus(a, b) {
+  const sa = consensusScore(a);
+  const sb = consensusScore(b);
+  const ka = a.consensus || {};
+  const kb = b.consensus || {};
+  return (sb - sa) || ((kb.rank1 ?? 0) - (ka.rank1 ?? 0)) || ((kb.mentioned ?? 0) - (ka.mentioned ?? 0))
+    || ((ka.meanRank ?? 99) - (kb.meanRank ?? 99)) || slugCmp(a, b);
+}
+
+function deltaVal(it) {
+  if (it.delta === null || it.delta === undefined) return -1;
+  return it.delta;
+}
+
+// 급상승순: 지난주 대비 상승 폭(delta) → 인기순
+export function compareByTrending(a, b) {
+  const da = deltaVal(a);
+  const db = deltaVal(b);
+  return (db - da) || compareByConsensus(a, b);
+}
+
+export function sortProducts(items, sortId = "popular") {
+  const list = (items || []).slice();
+  const id = sortId === "consensus" || sortId === "trending" ? sortId : "popular";
+  if (id === "consensus") list.sort(compareByBestConsensus);
+  else if (id === "trending") list.sort(compareByTrending);
+  else list.sort(compareByConsensus);
+  return list;
+}
+
+// Rank / explore tabs: `전체` + every collected real shopping category from the snapshot (never place/platform).
+export function categoryTabs(snap) {
+  const cats = categoriesOf(snap);
+  return [
+    { id: "all", label: "전체", name: "전체", title: "이주의 인기 제품 순위", count: productItems(snap).length },
+    ...cats.map((c) => ({
+      id: c.key, label: c.label || c.name, name: c.name, group: c.group,
+      title: `이주의 ${c.name} 순위`, count: c.count,
+    })),
+  ];
 }
 
 export function tabById(tabs, id) {
@@ -267,25 +337,36 @@ export function tabById(tabs, id) {
 }
 
 export function filterItems(snap, tab) {
-  const items = itemsList(snap);
-  if (!tab) return items.slice().sort(compareByConsensus);
-  if (typeof tab.filter === "function") return items.filter(tab.filter).sort(compareByConsensus);
-  if (tab.group) return items.filter((it) => it.group === tab.group).sort(compareByConsensus);
-  return items.slice().sort(compareByConsensus);
+  const all = productItems(snap);
+  if (!tab || tab.id === "all") return all.slice().sort(compareByConsensus);
+  return all.filter((it) => it.category && it.category.key === tab.id).sort(compareByConsensus);
 }
 
-export function rankItems(snap, tabId = "all", tabs = RANK_TABS) {
+export function rankItems(snap, tabId = "all") {
+  const tabs = categoryTabs(snap);
   const tab = tabById(tabs, tabId);
-  return { tab, items: filterItems(snap, tab) };
+  const all = filterItems(snap, tab);
+  const limit = tab.id === "all" ? 30 : 40;
+  return { tab, items: all.slice(0, limit), total: all.length };
 }
 
-export function exploreItems(snap, tabId = "products") {
-  const tab = tabById(EXPLORE_TABS, tabId);
-  return { tab, items: filterItems(snap, tab) };
+export const EXPLORE_PAGE_SIZE = 24;
+
+export function exploreItems(snap, tabId = "all", sortId = "popular", page = 1) {
+  const tabs = categoryTabs(snap);
+  const tab = tabById(tabs, tabId);
+  const sort = SORTS.find((s) => s.id === sortId) || SORTS[0];
+  let all = productItems(snap);
+  if (tab.id !== "all") all = all.filter((it) => it.category && it.category.key === tab.id);
+  all = sortProducts(all, sort.id);
+  const total = all.length;
+  const pages = Math.max(1, Math.ceil(total / EXPLORE_PAGE_SIZE));
+  const p = Math.min(Math.max(1, Number(page) || 1), pages);
+  const items = all.slice((p - 1) * EXPLORE_PAGE_SIZE, p * EXPLORE_PAGE_SIZE);
+  return { tab, sort, sortId: sort.id, items, total, page: p, pages, pageSize: EXPLORE_PAGE_SIZE };
 }
 
-// Same-category, snapshot-measured matchups for “오늘의 대결 / 오늘의 비교”.
-// 2026-12-25 (KST epoch day 20812, % 9 = 4) lands on the smartphone showdown.
+// Same-category, snapshot-measured matchups for “오늘의 대결 / 오늘의 비교” — real shopping products only.
 export const DUELS = [
   ["coupang", "musinsa"],
   ["kurly", "baemin"],
@@ -296,6 +377,15 @@ export const DUELS = [
   ["laneige-neo-cushion", "espoir-cushion"],
   ["seongsu-cafe-street", "seoul-forest"],
   ["musinsa-standard", "nike-pegasus-41"],
+  ["라운드랩-자작나무-수분-선크림", "구달-맑은-어성초-진정-수분-선크림"],
+  ["로보락-s10-maxv-ultra", "lg전자-코드제로-a5"],
+  ["breville-barista-express", "breville-bambino-plus-2"],
+  ["아이오페-레티놀-슈퍼-바운스-세럼", "torriden-serum"],
+  ["정샘물-에센셜-스킨-누더-쿠션", "헤라-블랙-쿠션"],
+  ["갤럭시탭-s10-fe", "삼성-갤럭시-a37"],
+  ["shin-ramyun", "불닭볶음면"],
+  ["nike-pegasus-41", "아식스-노바블라스트5"],
+  ["musinsa-standard", "리바이스"],
 ];
 
 export function dailyDuel(snap, now = Date.now()) {
@@ -305,12 +395,12 @@ export function dailyDuel(snap, now = Date.now()) {
     const [aSlug, bSlug] = DUELS[idx];
     const a = getItem(snap, aSlug);
     const b = getItem(snap, bSlug);
-    if (a && b) {
+    if (a && b && a.kind === "product" && b.kind === "product") {
       const sameCat = a.category && b.category && a.category.key === b.category.key;
       return { a, b, index: idx, sameCategory: sameCat, categoryName: sameCat ? a.category.name : null };
     }
   }
-  const top = filterItems(snap, RANK_TABS[0]).slice(0, 2);
+  const top = rankItems(snap, "all").items.slice(0, 2);
   return { a: top[0], b: top[1], index: 0, sameCategory: false, categoryName: null };
 }
 
@@ -349,12 +439,13 @@ export function mapSearchUrl(name) {
 // Related snapshot items for the bottom of a verification result.
 export function relatedChecks(snap, p, limit = 4) {
   const cur = p.slug ? getItem(snap, p.slug) : null;
-  let pool = itemsList(snap).filter((it) => it.slug !== p.slug);
+  const kind = p.kind || "product";
+  let pool = itemsList(snap).filter((it) => it.slug !== p.slug && it.kind === kind);
   if (cur) {
-    const same = pool.filter((it) => it.group === cur.group);
-    pool = same.concat(pool.filter((it) => it.group !== cur.group));
+    const sameCat = pool.filter((it) => it.group === cur.group);
+    pool = sameCat.concat(pool.filter((it) => it.group !== cur.group));
   } else if (p.category?.key) {
-    pool.sort((a, b) => (a.category.key === p.category.key ? -1 : 0) - (b.category.key === p.category.key ? -1 : 0));
+    pool.sort((a, b) => (a.category?.key === p.category.key ? -1 : 0) - (b.category?.key === p.category.key ? -1 : 0));
   }
   return pool.slice(0, limit);
 }

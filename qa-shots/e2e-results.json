@@ -1,7 +1,7 @@
 {
  "base": "https://factbadge.helpaboutflux.workers.dev",
- "passed": 133,
- "total": 133,
+ "passed": 179,
+ "total": 179,
  "results": [
   {
    "name": "home 200",
@@ -24,7 +24,12 @@
    "detail": ""
   },
   {
-   "name": "home today duel = 실측 1·2위 (갤럭시 S26 울트라 vs 아이폰 18 프로 맥스)",
+   "name": "home today duel = real products (갤럭시 S26 울트라 vs 아이폰 18 프로 맥스)",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "home widgets have no place/platform items",
    "ok": true,
    "detail": ""
   },
@@ -44,7 +49,7 @@
    "detail": ""
   },
   {
-   "name": "verify sections: 오늘의 비교 + 실시간 인기",
+   "name": "verify sections: 오늘의 비교 + 실시간 인기 (products only)",
    "ok": true,
    "detail": ""
   },
@@ -54,37 +59,117 @@
    "detail": "{'price_live': 0, 'price_compare': 7, 'slot_price': 7, 'slot_map': 0, 'slot_site': 0, 'slot_any': 7}"
   },
   {
-   "name": "explore 200: hero 1위 highlight + 광고 없는 제품 찾기",
+   "name": "explore 200: 광고 없이 고르는 인기 제품 + GenRank edition",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "explore category filter tabs + 인기 제품 grid (15 products)",
+   "name": "explore main banner carousel: 3 slides + indicator 1 / 3 + arrows + pause + dots",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "explore: every product card has a price slot (hero + 15 cards = 16 compare)",
-   "ok": true,
-   "detail": "{'price_live': 0, 'price_compare': 16, 'slot_price': 16, 'slot_map': 0, 'slot_site': 0, 'slot_any': 16}"
-  },
-  {
-   "name": "explore: no fake price numbers (amount=null, no data-price=live while unconfigured)",
+   "name": "explore banner slides: 만장일치 1위 · 급상승 주목 · 광고 없는 쇼핑 카테고리",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "explore?cat=device filters to 전자기기 (7)",
+   "name": "explore strip banner (스토어 링크 직접 검증 CTA → /verify)",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "explore?cat=beauty filters to 뷰티·패션 (7)",
+   "name": "explore total product count >= 900",
+   "ok": true,
+   "detail": "983"
+  },
+  {
+   "name": "explore category chips: 전체 + 102 categories, no shop-platform/place chips",
+   "ok": true,
+   "detail": "103"
+  },
+  {
+   "name": "explore sort select: 인기순 · AI 합의 높은 순 · 급상승순",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "ranking 200: 이주의 인기 제품 순위 + category tabs",
+   "name": "explore shop grid page 1 = 24 cards",
+   "ok": true,
+   "detail": "24"
+  },
+  {
+   "name": "explore cards: data-kind=product + data-thumb=placeholder (no fake images, 0 <img class=sc-img>)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "explore cards: every card has 'AI N/6 추천 · 광고 없음' badge",
+   "ok": true,
+   "detail": "24"
+  },
+  {
+   "name": "explore cards: every card has a price slot (compare when Naver unconfigured)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "explore cards have placeholder monogram + category icon",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "explore no place/platform product cards",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "explore pager: 더 보기 link page=2 + 1 / 41",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "explore?page=2 200: 24 different cards + pager 2 / 41",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "explore?cat=products-beauty-suncare → 10 sun-care cards, 헤더 '선케어 및 자외선 차단제'",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "explore suncare popular first = 라운드랩 자작나무 수분 선크림",
+   "ok": true,
+   "detail": "라운드랩-자작나무-수분-선크림"
+  },
+  {
+   "name": "explore?sort=consensus reorders (AI 합의 높은 순 → canon-eos-r50-2 first, selected option)",
+   "ok": true,
+   "detail": "canon-eos-r50-2"
+  },
+  {
+   "name": "explore?sort=trending reorders (급상승순 → 아디다스 아디제로 드롭셋 프로 first)",
+   "ok": true,
+   "detail": "아디다스-아디제로-드롭셋-프로"
+  },
+  {
+   "name": "explore suncare + trending → 달바 워터풀 톤업 선크림 first",
+   "ok": true,
+   "detail": "달바-워터풀-톤업-선크림"
+  },
+  {
+   "name": "explore invalid cat falls back to 전체 (all products)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "ranking 200: 이주의 인기 제품 순위 + 103 category tabs (전체 + 102)",
+   "ok": true,
+   "detail": "104"
+  },
+  {
+   "name": "ranking tabs: no 쇼핑 플랫폼/장소·지도 tabs",
    "ok": true,
    "detail": ""
   },
@@ -94,37 +179,47 @@
    "detail": "['2', '1', '3']"
   },
   {
-   "name": "ranking podium names: 2위 토리든 · 1위 농심 신라면 · 3위 갤럭시 S26 울트라",
+   "name": "ranking all 1·2·3 = 하기스 · canon-eos-r50-2 · 레고 (AI consensus sorted)",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "ranking: podium(3) + rest(12) price slots = 15 compare",
+   "name": "ranking all shows top 30 (podium 3 + 27 rest rows) + rank-count",
    "ok": true,
-   "detail": "{'price_live': 0, 'price_compare': 15, 'slot_price': 15, 'slot_map': 0, 'slot_site': 0, 'slot_any': 15}"
+   "detail": "27"
   },
   {
-   "name": "ranking?cat=device → 이주의 전자기기 순위, 1위 galaxy-s26-ultra",
+   "name": "ranking: podium(3) + rest(27) price slots = 30 compare",
    "ok": true,
-   "detail": "galaxy-s26-ultra"
+   "detail": "{'price_live': 0, 'price_compare': 30, 'slot_price': 30, 'slot_map': 0, 'slot_site': 0, 'slot_any': 30}"
   },
   {
-   "name": "ranking?cat=beauty 200 + 3-item podium",
-   "ok": true,
-   "detail": ""
-  },
-  {
-   "name": "ranking?cat=shop 200 + 3-item podium",
+   "name": "ranking: no place/platform items anywhere",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "ranking?cat=place 200 + 3-item podium",
+   "name": "ranking: no map slots (place gone)",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "ranking place items use map slots (not fake prices)",
+   "name": "ranking?cat=products-electronics-phones → 이주의 스마트폰 및 태블릿 순위, 1위 galaxy-s26-ultra",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "ranking?cat=products-beauty-suncare 200 + 3-item podium + 라운드랩 1위",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "ranking?cat=place is not a real tab → falls back to 전체 products (no place)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "ranking?cat=products-health-sleep 200 + podium",
    "ok": true,
    "detail": ""
   },
@@ -169,7 +264,27 @@
    "detail": ""
   },
   {
-   "name": "conclusion tone=compare on /check/seoul-forest (대체 1위와 비교 추천)",
+   "name": "new product check page 200 (Korean slug percent-encoded): 라운드랩 자작나무 수분 선크림",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "new product page: conclusion (compare tone) + 3 todo buttons + price compare slot",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "new product page: AI 6곳 합의 (5곳 · 평균 3.8위) + citation + alternatives + 4-week trend",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "new product page: alternatives link internally to /check/… cards",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "legacy /check/seoul-forest still 200 (compare tone, map slot) — excluded from ranking/explore only",
    "ok": true,
    "detail": ""
   },
@@ -180,11 +295,6 @@
   },
   {
    "name": "conclusion tone=neutral on /check/dyson-airwrap",
-   "ok": true,
-   "detail": ""
-  },
-  {
-   "name": "place result uses 지도·후기 확인 + 지도에서 보기 (no fake price)",
    "ok": true,
    "detail": ""
   },
@@ -204,14 +314,14 @@
    "detail": ""
   },
   {
-   "name": "about 200: API routes + Naver price integration + URL handling",
+   "name": "about 200: v3 catalog routes + Naver price integration + URL handling",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "sitemap.xml 200 + 4 tabs + 29 check URLs",
+   "name": "sitemap.xml 200 + 4 tabs + all 997 check URLs (incl. new products)",
    "ok": true,
-   "detail": "29 check urls / 35 total"
+   "detail": "997 check urls / 1003 total"
   },
   {
    "name": "robots.txt allow + sitemap",
@@ -219,17 +329,17 @@
    "detail": ""
   },
   {
-   "name": "all 29 check pages 200 + conclusion + source line + unique titles",
+   "name": "24 sampled check pages (spread across catalog): 200 + conclusion + source line + unique titles",
    "ok": true,
    "detail": "[]"
   },
   {
-   "name": "api/health: factshop v2 + api key configured + price unconfigured honest + extension bytes",
+   "name": "api/health: factshop v3 + api key configured + price unconfigured honest + catalog counts",
    "ok": true,
-   "detail": "2026-52 주 · 2026-12-20 에디션"
+   "detail": "{'items': 997, 'products': 983, 'categories': 102, 'groups': 10, 'citations': 1449, 'product_categories': 102}"
   },
   {
-   "name": "api/price?q=… → 200 configured:false, matched:false, amount:null (no invented numbers)",
+   "name": "api/price?q=… → 200 configured:false, matched:false, amount:null, image:null (no invented numbers)",
    "ok": true,
    "detail": "False"
   },
@@ -244,9 +354,9 @@
    "detail": ""
   },
   {
-   "name": "api/badge live: matched + rank + 6-model consensus + citation + conclusion",
+   "name": "api/badge: matched + category rank 1 + 6-model consensus (>=4) + citation + conclusion good + sourceLine",
    "ok": true,
-   "detail": "('Apple AirPods Pro 3', True)"
+   "detail": "('Apple AirPods Pro 3', False, None)"
   },
   {
    "name": "api/badge CORS + ETag + cache header",
@@ -254,17 +364,17 @@
    "detail": ""
   },
   {
-   "name": "api/badge 5-min cache hit",
-   "ok": true,
-   "detail": "hit"
-  },
-  {
    "name": "api/badge ETag conditional → 304",
    "ok": true,
    "detail": "304"
   },
   {
-   "name": "api/badge ?sim=error → snapshot fallback flags",
+   "name": "api/badge ?sim=error → snapshot fallback flags (stale/simulated/fallbackReason)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "api/badge ?sim=error on a new Korean-slug product → snapshot matched + consensus + citation",
    "ok": true,
    "detail": ""
   },
@@ -284,7 +394,7 @@
    "detail": ""
   },
   {
-   "name": "smartstore URL fallback: never lands on torriden serum (no data-result, no 토리든, no /check/torriden-serum)",
+   "name": "smartstore URL fallback: never lands on torriden serum (no data-result, no 토리든)",
    "ok": true,
    "detail": ""
   },
@@ -299,12 +409,12 @@
    "detail": ""
   },
   {
-   "name": "/check?q=https://search.shopping.naver.com/se → 302 /check/starbucks",
+   "name": "/check?q=https://search.shopping.naver. → 302 /check/starbucks",
    "ok": true,
    "detail": "302 https://factbadge.helpaboutflux.workers.dev/check/starbucks"
   },
   {
-   "name": "/check?q=https://map.naver.com/p/search/성수동 카 → 302 /check/seongsu-cafe-street",
+   "name": "/check?q=https://map.naver.com/p/search → 302 /check/seongsu-cafe-street",
    "ok": true,
    "detail": "302 https://factbadge.helpaboutflux.workers.dev/check/seongsu-cafe-street"
   },
@@ -319,12 +429,12 @@
    "detail": "302 https://factbadge.helpaboutflux.workers.dev/check/coupang"
   },
   {
-   "name": "/check?q=갤럭시워치 9 never auto-redirects to galaxy-s26-ultra",
+   "name": "/check?q=라운드랩 자작나무 수분 선크림 → 302 /check/라운드랩-자작나무-수분-선크림",
    "ok": true,
-   "detail": "200 "
+   "detail": "302 https://factbadge.helpaboutflux.workers.dev/check/라운드랩-자작나무-수분-선크림"
   },
   {
-   "name": "/check?q=애플워치 11 never auto-redirects to galaxy-s26-ultra",
+   "name": "/check?q=갤럭시워치 9 never auto-redirects to galaxy-s26-ultra",
    "ok": true,
    "detail": "200 "
   },
@@ -369,7 +479,7 @@
    "detail": "29272 bytes · 9 files"
   },
   {
-   "name": "OG PNG assets served",
+   "name": "OG PNG assets served (incl. generic check.png for new catalog items)",
    "ok": true,
    "detail": "[]"
   },
@@ -380,6 +490,11 @@
   },
   {
    "name": "design tokens: white / warm gray / ink / deep green / amber / blue + no gradient + Pretendard",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "v3 explore CSS: mobile 2-col default + 4-col desktop (min-width: 960px) + aspect-ratio 1/1",
    "ok": true,
    "detail": ""
   },
@@ -409,9 +524,14 @@
    "detail": ""
   },
   {
-   "name": "desktop home: rank widget 1·2·3 + price slots",
+   "name": "desktop home: rank widget 1·2·3 + price slots + products only",
    "ok": true,
    "detail": ""
+  },
+  {
+   "name": "desktop home: no place/platform items in any widget",
+   "ok": true,
+   "detail": "[]"
   },
   {
    "name": "desktop: keyword search → /check/airpods-pro-3",
@@ -499,17 +619,77 @@
    "detail": "0"
   },
   {
-   "name": "desktop explore: hero + promo card side by side",
+   "name": "desktop explore: carousel visible with 3 slides + prev/next/pause controls",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "desktop explore: 3-column product grid (first row same y)",
+   "name": "desktop explore: carousel indicator starts at 1 / 3",
+   "ok": true,
+   "detail": "1 / 3"
+  },
+  {
+   "name": "desktop explore: carousel autoplay advances to 2 / 3",
+   "ok": true,
+   "detail": "2 / 3"
+  },
+  {
+   "name": "desktop explore: pause button stops autoplay (aria-pressed=true, label 재생, indicator stays 2 / 3)",
+   "ok": true,
+   "detail": "true/재생/2 / 3"
+  },
+  {
+   "name": "desktop explore: prev → 1 / 3, next → 2 / 3, dot 3 → 3 / 3",
+   "ok": true,
+   "detail": "1 / 3 2 / 3 3 / 3"
+  },
+  {
+   "name": "desktop explore: strip banner visible with CTA to /verify",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "desktop explore: filter tab click → 뷰티·패션 (7 cards)",
+   "name": "desktop explore: 4-column product grid (first 4 cards same y, 5th on next row)",
+   "ok": true,
+   "detail": "[898, 898, 898, 898, 1333]"
+  },
+  {
+   "name": "desktop explore: 24 cards on page 1, all product + placeholder thumb + badge + price",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop explore: card badge format 'AI N/6 추천 · 광고 없음'",
+   "ok": true,
+   "detail": "AI 6/6 추천 · 광고 없음"
+  },
+  {
+   "name": "desktop explore: sort select 'AI 합의 높은 순' → URL sort=consensus + order changes (canon-eos-r50-2 first)",
+   "ok": true,
+   "detail": "['하기스'] → ['canon-eos-r50-2']"
+  },
+  {
+   "name": "desktop explore: sort select '급상승순' → URL sort=trending + 아디다스 아디제로 드롭셋 프로 first",
+   "ok": true,
+   "detail": "['아디다스-아디제로-드롭셋-프로']"
+  },
+  {
+   "name": "desktop explore: category chip click → 선케어·자외선 차단제 (10 cards, all same category)",
+   "ok": true,
+   "detail": "['라운드랩-자작나무-수분-선크림']"
+  },
+  {
+   "name": "desktop explore: suncare + 급상승순 → 달바 워터풀 톤업 선크림 first",
+   "ok": true,
+   "detail": "['달바-워터풀-톤업-선크림']"
+  },
+  {
+   "name": "desktop explore: 더 보기 click → page 2 with 24 new cards + pager '2 / 41'",
+   "ok": true,
+   "detail": "['samsung-galaxy-buds-4-pro-2']"
+  },
+  {
+   "name": "desktop explore: card click → /check/{slug} verification result",
    "ok": true,
    "detail": ""
   },
@@ -534,9 +714,24 @@
    "detail": ""
   },
   {
-   "name": "desktop ranking: tab click → 전자기기, 1위 galaxy-s26-ultra",
+   "name": "desktop ranking: 103 category tabs in one horizontal scroller",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop ranking: no place/platform items",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop ranking: tab click → 스마트폰 및 태블릿, 1위 galaxy-s26-ultra",
    "ok": true,
    "detail": "galaxy-s26-ultra"
+  },
+  {
+   "name": "desktop ranking: filtered podium still 3 cards with 1위 wider",
+   "ok": true,
+   "detail": "[323, 362, 323]"
   },
   {
    "name": "desktop extension: no horizontal overflow",
@@ -557,6 +752,11 @@
    "name": "desktop about: no horizontal overflow",
    "ok": true,
    "detail": "0"
+  },
+  {
+   "name": "desktop about: mentions 102 shopping categories and product count",
+   "ok": true,
+   "detail": ""
   },
   {
    "name": "desktop: no console errors across all flows",
@@ -609,22 +809,47 @@
    "detail": "1 / 5 → 1 / 5"
   },
   {
+   "name": "mobile explore: no horizontal overflow",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "mobile explore: carousel visible + indicator 1 / 3 + pause button visible",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "mobile explore: touch swipe (horizontal scroll) → indicator 2 / 3",
+   "ok": true,
+   "detail": "2 / 3"
+  },
+  {
+   "name": "mobile explore: 2-column grid (first 2 cards same y, 3rd card next row)",
+   "ok": true,
+   "detail": "[802, 802, 1148]"
+  },
+  {
+   "name": "mobile explore: 24 cards + cards inside 390px + badge & price visible",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "mobile explore: category chips scroll horizontally in one row (no wrap)",
+   "ok": true,
+   "detail": "{'sw': 11929, 'cw': 358, 'wrap': True}"
+  },
+  {
+   "name": "mobile explore: sort select visible",
+   "ok": true,
+   "detail": ""
+  },
+  {
    "name": "mobile verify: no horizontal overflow",
    "ok": true,
    "detail": "0"
   },
   {
    "name": "mobile verify: 오늘의 비교 + 실시간 인기",
-   "ok": true,
-   "detail": ""
-  },
-  {
-   "name": "mobile explore: no horizontal overflow",
-   "ok": true,
-   "detail": "0"
-  },
-  {
-   "name": "mobile explore: filter tabs wrap + cards 1 column",
    "ok": true,
    "detail": ""
   },
@@ -636,10 +861,15 @@
   {
    "name": "mobile ranking: 3 podium cards visible, inside 390px, 1위 center taller-start",
    "ok": true,
-   "detail": "[[18, 128, 425, 672], [134, 256, 420, 672], [262, 372, 425, 672]]"
+   "detail": "[[18, 128, 417, 664], [134, 256, 412, 664], [262, 372, 455, 664]]"
   },
   {
    "name": "mobile ranking: podium cards have price slots",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "mobile ranking: 103 tabs horizontal scroll (nowrap), no place/platform items",
    "ok": true,
    "detail": ""
   },

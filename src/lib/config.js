@@ -8,7 +8,7 @@ export const SITE = {
   grBase: "https://www.genrank.com/ko-kr",
   grApiDocs: "https://www.genrank.com/api/v2/docs.md",
   grApiPage: "https://www.genrank.com/data/api",
-  version: "2.0.0",
+  version: "3.0.0",
   apiVersion: "2.0.0",
   tagline: "AI 6곳 합의 순위와 인용 출처, 가격 비교까지 — 광고 없는 제품 검증",
   description:
@@ -39,22 +39,25 @@ export const KIND_LABEL = {
   place: "장소",
 };
 
-// Explore / ranking category tabs (all derived from the measured snapshot, never invented).
-export const EXPLORE_TABS = [
-  { id: "products", label: "전체 제품", title: "인기 제품", filter: (it) => it.kind === "product" },
-  { id: "device", label: "전자기기", title: "전자기기 인기 제품", group: "device" },
-  { id: "beauty", label: "뷰티·패션", title: "뷰티·패션 인기 제품", group: "beauty" },
-  { id: "food", label: "식품·음료", title: "식품·음료 인기 제품", group: "food" },
-  { id: "shop", label: "쇼핑 플랫폼", title: "쇼핑 플랫폼 인기", group: "shop" },
-  { id: "place", label: "장소·지도", title: "장소·지도 인기", group: "place" },
-];
+// Group labels for the v3 shopping product catalog (all data derived from snapshot.meta.categories).
+export const GROUP_LABEL = {
+  electronics: "전자기기",
+  home: "홈·리빙",
+  fashion: "패션",
+  beauty: "뷰티",
+  health: "건강",
+  food: "식품·음료",
+  baby: "베이비·키즈",
+  pets: "반려동물",
+  sports: "스포츠·아웃도어",
+  office: "문구·사무",
+};
 
-export const RANK_TABS = [
-  { id: "all", label: "전체", short: "인기 제품", title: "이주의 인기 제품 순위", filter: (it) => it.kind === "product" },
-  { id: "device", label: "전자기기", short: "전자기기", title: "이주의 전자기기 순위", group: "device" },
-  { id: "beauty", label: "뷰티·패션", short: "뷰티·패션", title: "이주의 뷰티·패션 순위", group: "beauty" },
-  { id: "shop", label: "쇼핑 플랫폼", short: "쇼핑 플랫폼", title: "이주의 쇼핑 플랫폼 순위", group: "shop" },
-  { id: "place", label: "장소·지도", short: "장소·지도", title: "이주의 장소·지도 순위", group: "place" },
+// Explore sort options (server-side ?sort= param).
+export const SORTS = [
+  { id: "popular", label: "인기순" },
+  { id: "consensus", label: "AI 합의 높은 순" },
+  { id: "trending", label: "급상승순" },
 ];
 
 export const QUESTIONS_FAQ = [

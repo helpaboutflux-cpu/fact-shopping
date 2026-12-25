@@ -31,7 +31,7 @@ export function fallbackPrice(name, env, extra = {}) {
   const configured = priceConfigured(env);
   return {
     ok: true, configured, query: q, matched: false,
-    amount: null, amountText: null, mall: null, title: null, link: null, offers: [],
+    amount: null, amountText: null, mall: null, title: null, link: null, image: null, offers: [],
     links: priceLinks(q), source: null, cached: false, error: null,
     note: configured ? "네이버 쇼핑 검색 결과에서 정확히 일치하는 상품을 찾지 못했어요." : "가격 API가 설정되지 않아 가격 비교 링크로 표시해요.",
     ...extra,
@@ -70,6 +70,7 @@ function parseOffer(raw, query) {
     price, priceText: formatWon(price), title,
     mall: raw.mallName || raw.mall_name || "네이버 쇼핑",
     link: raw.link || raw.productLink || null,
+    image: raw.image || null,
     productId: raw.productId || null,
     score: ratio,
   };
@@ -153,8 +154,8 @@ export async function lookupPrice(env, rawName, opts = {}) {
   const out = {
     ok: true, configured: true, query: name, matched: true,
     amount: best.price, amountText: best.priceText,
-    mall: best.mall, title: best.title, link: best.link,
-    offers: offers.slice(0, 3).map((o) => ({ price: o.price, priceText: o.priceText, mall: o.mall, title: o.title, link: o.link })),
+    mall: best.mall, title: best.title, link: best.link, image: best.image || null,
+    offers: offers.slice(0, 3).map((o) => ({ price: o.price, priceText: o.priceText, mall: o.mall, title: o.title, link: o.link, image: o.image || null })),
     links: priceLinks(name), source: "네이버 쇼핑 검색 API", cached: false, error: null,
     fetchedAt: new Date().toISOString(), note: null,
   };

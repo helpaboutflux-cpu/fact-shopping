@@ -160,4 +160,94 @@
       });
     });
   });
+
+  // ---------- explore: main banner carousel (arrows, dots, swipe, indicator, autoplay, pause) ----------
+  document.querySelectorAll("[data-carousel]").forEach(function (car) {
+    var track = car.querySelector("[data-carousel-track]");
+    var slides = Array.prototype.slice.call(car.querySelectorAll("[data-slide]"));
+    var ind = car.querySelector("[data-carousel-indicator]");
+    var dots = Array.prototype.slice.call(car.querySelectorAll("[data-carousel-dot]"));
+    var prevBtn = car.querySelector("[data-carousel-prev]");
+    var nextBtn = car.querySelector("[data-carousel-next]");
+    var pauseBtn = car.querySelector("[data-carousel-pause]");
+    if (!track || !slides.length) return;
+    var idx = 0;
+    var timer = null;
+    var paused = false;
+    var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var INTERVAL = 5000;
+
+    function renderInd() {
+      if (ind) ind.textContent = (idx + 1) + " / " + slides.length;
+      dots.forEach(function (d, i) { d.classList.toggle("is-on", i === idx); });
+      car.setAttribute("data-active-slide", String(idx));
+    }
+    function slideLeft(i) {
+      var a = slides[i].getBoundingClientRect();
+      var b = track.getBoundingClientRect();
+      return a.left - b.left + track.scrollLeft;
+    }
+    function goTo(i, instant) {
+      idx = Math.max(0, Math.min(slides.length - 1, i));
+      try {
+        track.scrollTo({ left: slideLeft(idx), behavior: instant || reduce ? "auto" : "smooth" });
+      } catch (e) { track.scrollLeft = slideLeft(idx); }
+      renderInd();
+    }
+    function next() { goTo(idx + 1 >= slides.length ? 0 : idx + 1); }
+    function prev() { goTo(idx - 1 < 0 ? slides.length - 1 : idx - 1); }
+    function stop() { if (timer) { clearInterval(timer); timer = null; } }
+    function start() {
+      stop();
+      if (paused || reduce || document.hidden) return;
+      timer = setInterval(next, INTERVAL);
+    }
+    if (prevBtn) prevBtn.addEventListener("click", function () { prev(); start(); });
+    if (nextBtn) nextBtn.addEventListener("click", function () { next(); start(); });
+    dots.forEach(function (d, i) {
+      d.addEventListener("click", function () { goTo(i); start(); });
+    });
+    if (pauseBtn) {
+      pauseBtn.addEventListener("click", function () {
+        paused = !paused;
+        pauseBtn.setAttribute("aria-pressed", paused ? "true" : "false");
+        pauseBtn.textContent = paused ? "재생" : "일시정지";
+        if (paused) stop(); else start();
+      });
+    }
+    var ticking = false;
+    track.addEventListener("scroll", function () {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(function () {
+        ticking = false;
+        var w = track.clientWidth || 1;
+        var i = Math.round(track.scrollLeft / w);
+        i = Math.max(0, Math.min(slides.length - 1, i));
+        if (i !== idx) { idx = i; renderInd(); }
+      });
+    }, { passive: true });
+    track.addEventListener("touchend", function () { start(); }, { passive: true });
+    track.addEventListener("pointerup", function () { start(); });
+    track.addEventListener("keydown", function (ev) {
+      if (ev.key === "ArrowRight") { ev.preventDefault(); next(); start(); }
+      else if (ev.key === "ArrowLeft") { ev.preventDefault(); prev(); start(); }
+    });
+    document.addEventListener("visibilitychange", function () { if (document.hidden) stop(); else start(); });
+    renderInd();
+    start();
+  });
+
+  // ---------- explore: sort select auto-submit ----------
+  document.querySelectorAll("[data-sort-form]").forEach(function (form) {
+    var sel = form.querySelector("[data-sort-select]");
+    if (!sel) return;
+    sel.addEventListener("change", function () {
+      var cat = form.querySelector("input[name=cat]");
+      var params = new URLSearchParams();
+      params.set("cat", cat ? cat.value : "all");
+      params.set("sort", sel.value);
+      window.location.href = "/explore?" + params.toString() + "#catalog";
+    });
+  });
 })();
