@@ -1052,12 +1052,15 @@ function priceImage(price) {
   return price && price.configured && price.image ? price.image : null;
 }
 
+// v4.8: a Google Shopping thumbnail can fail later (expired URL, hotlink block). Each photo carries its
+// monogram letter in `data-fb-mono`; app.js swaps a broken <img> for the honest monogram placeholder
+// (keeps the SSR payload slim — no hidden duplicate markup per card).
 function shopThumb(it, price) {
   const img = priceImage(price);
-  if (img) {
-    return `<img class="sc-img" src="${esc(img)}" alt="${esc(it.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`;
-  }
   const ch = Array.from(String(it.name || "?").trim())[0] || "?";
+  if (img) {
+    return `<img class="sc-img" src="${esc(img)}" alt="${esc(it.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-fb-mono="${esc(ch)}">`;
+  }
   return `<span class="sc-ph" aria-hidden="true"><span class="sc-mono">${esc(ch)}</span>${icon(GROUP_ICON[it.group] || "bagCheck", "sc-ph-ic", 26)}</span>`;
 }
 
@@ -1128,8 +1131,9 @@ function exploreReco(snap, prices) {
   const cs = def.it.consensus || {};
   const of = cs.of || 6, mentioned = cs.mentioned ?? 0;
   const href = checkPath(def.it.slug);
+  const ch = Array.from(String(def.it.name || "?").trim())[0] || "?";
   const media = img
-    ? `<img class="ex-reco-img" src="${esc(img)}" alt="${esc(def.it.name)}" decoding="async" referrerpolicy="no-referrer">`
+    ? `<img class="ex-reco-img" src="${esc(img)}" alt="${esc(def.it.name)}" decoding="async" referrerpolicy="no-referrer" data-fb-mono="${esc(ch)}">`
     : `<span class="ex-reco-ill" aria-hidden="true">${illustration(thumbKind(def.it), 96)}</span>`;
   const metaBits = [];
   if (price.configured && price.matched && price.amount && price.mall) metaBits.push(price.mall);
@@ -1986,7 +1990,7 @@ function pdpMedia(p, price, cat, scoreStr) {
   return `<div class="pdp-media" data-frag="ck-media">
     <figure class="pdp-photo${live ? " is-live" : " is-empty"}" data-pdp-photo="${live ? "live" : "placeholder"}">
       ${live
-        ? `<img class="pdp-photo-img" src="${esc(img)}" alt="${esc(p.name)} 상품 사진" decoding="async" referrerpolicy="no-referrer" fetchpriority="high">`
+        ? `<img class="pdp-photo-img" src="${esc(img)}" alt="${esc(p.name)} 상품 사진" decoding="async" referrerpolicy="no-referrer" fetchpriority="high" data-fb-mono="${esc(ch)}">`
         : `<span class="pdp-mono" aria-hidden="true">${esc(ch)}</span><span class="pdp-ph-ic" aria-hidden="true">${icon(GROUP_ICON[p.group] || "bagCheck", "", 44)}</span>`}
       <button class="bm-toggle bm-icon" type="button" data-bookmark-toggle data-bm-slug="${esc(p.slug)}" data-bm-name="${esc(p.name)}" data-bm-cat="${esc(cat.name || "")}" data-bm-score="${esc(scoreStr)}" aria-pressed="false" aria-label="${esc(p.name)} 찜하기"><span class="bm-ic-off">${icon("heart", "", 19)}</span><span class="bm-ic-on">${icon("heart", "", 19)}</span><span class="sr-only" data-bm-label>저장</span></button>
     </figure>
@@ -2068,27 +2072,52 @@ function pdpSellersSection(p, prices) {
 }
 
 // 가격 변동 추이 — line/area graph from real recorded snapshots only; one snapshot → honest baseline.
+// v4.8: `price.history` is accumulated daily in KV (1 snapshot per KST day, max 60).
+//   2+ snapshots → real curve + 최저~최고 범위 + 변동폭(▼/▲) · 1 snapshot → honest baseline · 0 → empty.
 function pdpPriceTrendSection(p, prices) {
   if (p.isBrand || isBrandName(p.name)) return "";
   const price = priceEntry(prices, p.name);
   const live = !!(price.configured && price.matched && price.amount);
   const rawHist = Array.isArray(price.history) ? price.history : [];
   const hist = rawHist
-    .map((h) => ({ x: String(h && (h.date || h.at || "")).slice(0, 10).slice(5).replace("-", "."), y: Number(h && (h.amount ?? h.price)) }))
-    .filter((h) => h.x && Number.isFinite(h.y) && h.y > 0);
+    .map((h) => {
+      const rawDate = String(h && (h.date || h.at || "")).slice(0, 10);
+      const y = Number(h && (h.price ?? h.amount));
+      const store = h && h.store ? String(h.store) : (h && h.mall ? String(h.mall) : "");
+      return { date: rawDate, x: rawDate.slice(5).replace("-", "."), y, store };
+    })
+    .filter((h) => /^\d{4}-\d{2}-\d{2}$/.test(h.date) && Number.isFinite(h.y) && h.y > 0)
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   if (hist.length >= 2) {
-    const pts = hist.slice(-8);
+    const pts = hist.slice(-7);
+    const first = pts[0], last = pts[pts.length - 1];
+    const lo = Math.min(...pts.map((h) => h.y)), hi = Math.max(...pts.map((h) => h.y));
+    const diff = last.y - first.y;
+    const pct = first.y > 0 ? Math.round((Math.abs(diff) / first.y) * 1000) / 10 : 0;
+    const dir = diff < 0 ? "down" : diff > 0 ? "up" : "flat";
+    const diffTxt = diff === 0 ? "변동 없음" : `${diff < 0 ? "▼" : "▲"} ${formatWon(Math.abs(diff))}${pct ? ` (${pct}%)` : ""}`;
+    const rangeTxt = diff < 0 ? `첫 기록보다 ${formatWon(Math.abs(diff))} 내렸어요` : diff > 0 ? `첫 기록보다 ${formatWon(diff)} 올랐어요` : "첫 기록과 같은 가격이에요";
+    const chartPts = pts.map((h) => ({ x: h.x, y: h.y, yText: `${h.date} · ${formatWon(h.y) || `${Math.round(h.y)}원`}${h.store ? ` · ${h.store}` : ""}` }));
     return `<section class="pdp-sec pdp-sec-price-trend" id="pdp-price-trend" data-pdp-price-trend="history" data-frag="ck-price-trend" data-fb-reveal>
       <div class="pdp-sec-head"><p class="eyebrow">가격 변동 추이</p><h2>최저가 흐름</h2></div>
-      <div class="pdp-panel">${pdpLineChart({ points: pts, kind: "price", ariaLabel: `최저가 추이 ${pts.map((x) => x.y).join(" → ")}원`, note: `실제로 기록된 최저가 ${pts.length}건을 이어 그린 그래프예요.` })}</div>
+      <div class="pdp-panel">
+        <div class="pdp-price-facts" data-price-history-facts data-price-change="${dir}">
+          <div class="pdp-price-fact"><span class="pdp-price-fact-k">최근 변동</span><strong class="pdp-price-fact-v is-${dir}">${esc(diffTxt)}</strong></div>
+          <div class="pdp-price-fact"><span class="pdp-price-fact-k">최저 ~ 최고</span><strong class="pdp-price-fact-v">${esc(formatWon(lo) || "")} ~ ${esc(formatWon(hi) || "")}</strong></div>
+          <div class="pdp-price-fact"><span class="pdp-price-fact-k">관측 기록</span><strong class="pdp-price-fact-v">${pts.length}회 · ${esc(first.x)} ~ ${esc(last.x)}</strong></div>
+        </div>
+        ${pdpLineChart({ points: chartPts, kind: "price", ariaLabel: `최저가 추이 ${pts.map((h) => h.y).join(" → ")}원, ${diffTxt}`, note: `하루 1회(KST) 자동 기록된 실제 최저가 ${pts.length}건을 이어 그린 그래프예요. ${rangeTxt}.` })}
+      </div>
     </section>`;
   }
-  if (live) {
-    const amount = formatWon(price.amount) || price.amountText || "";
+  if (hist.length >= 1 || live) {
+    const last = hist.length ? hist[hist.length - 1] : null;
+    const by = Number(last ? last.y : price.amount);
+    const amount = formatWon(by) || price.amountText || "";
     const today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(5, 10).replace("-", ".");
     return `<section class="pdp-sec pdp-sec-price-trend" id="pdp-price-trend" data-pdp-price-trend="baseline" data-frag="ck-price-trend" data-fb-reveal>
       <div class="pdp-sec-head"><p class="eyebrow">가격 변동 추이</p><h2>최저가 흐름</h2></div>
-      <div class="pdp-panel">${pdpLineChart({ points: [{ x: today, y: Number(price.amount), yText: `${amount} · 지금` }], kind: "price", ariaLabel: `관측 시작 · 현재 최저가 ${amount}`, baselineNote: "관측 시작 · 추후 누적 시 추이 표시" })}</div>
+      <div class="pdp-panel">${pdpLineChart({ points: [{ x: last ? last.x : today, y: by, yText: `${amount} · ${last && !live ? "마지막 기록" : "지금"}` }], kind: "price", ariaLabel: `관측 시작 · 현재 최저가 ${amount}`, baselineNote: "관측 시작 · 추후 누적 시 추이 표시" })}</div>
     </section>`;
   }
   return `<section class="pdp-sec pdp-sec-price-trend" id="pdp-price-trend" data-pdp-price-trend="none" data-frag="ck-price-trend" data-fb-reveal>
@@ -2283,14 +2312,17 @@ export function renderCheck({ snap, payload: p, freshness, simQuery = "", canoni
     : [];
   const reviewOpts = reviews ? { ratingSummary: reviewRatingSummary(reviews), reviewCounts: reviewCountsOf(reviews) } : null;
   const factScore = p.matched ? factScoreForItem(p, prices, scorePeers, reviewOpts) : null;
+  const queryText = String(p.query || "").trim();
   const title = p.matched
     ? `${p.name} — ${p.category.name} AI 6곳 합의 ${p.category.rank}위 | 팩트쇼핑`
-    : `‘${p.query}’ — 순위에 없음 | 팩트쇼핑`;
+    : queryText ? `‘${queryText}’ — 순위에 없음 | 팩트쇼핑` : `검색어가 비어 있어요 | 팩트쇼핑`;
   const cs = p.consensus || {};
   const totalProducts = Number((snap.meta.counts && snap.meta.counts.products) || 0);
   const description = p.matched
     ? `${p.name}: AI ${cs.of || 6}곳 중 ${cs.mentioned ?? 0}곳이 답에 넣은 ${p.category.name} ${p.category.rank}위/${p.category.total}. 인용 출처 ${(p.citation && p.citation.domain) || (p.sources[0] && p.sources[0].domain) || "GenRank.com"} · 최저가 비교 · 출처: GenRank.com ${p.editionLabel || ""}.`
-    : `‘${p.query}’${josaKo(p.query, "은는")} 아직 GenRank ${totalProducts}개 검증 목록에 없는 제품이에요. 순위에 없음 — AI 6곳 상위 추천 목록에 없거나 아직 미수집된 제품입니다. 정확한 검색어 그대로의 가격 비교·리뷰 바로가기와 같은 카테고리 AI 6곳 합의 1~3위를 보여 드립니다.`;
+    : queryText
+      ? `‘${queryText}’${josaKo(queryText, "은는")} 아직 GenRank ${totalProducts}개 검증 목록에 없는 제품이에요. 순위에 없음 — AI 6곳 상위 추천 목록에 없거나 아직 미수집된 제품입니다. 정확한 검색어 그대로의 가격 비교·리뷰 바로가기와 같은 카테고리 AI 6곳 합의 1~3위를 보여 드립니다.`
+      : "상품명·브랜드명·장소명을 입력해 GenRank AI 6곳 합의 순위와 최저가를 확인하세요.";
   const hasOg = !!(p.slug && Array.isArray(snap.meta.og_slugs) && snap.meta.og_slugs.includes(p.slug));
   const og = hasOg ? `${SITE.base}/og/check-${p.slug}.png` : `${SITE.base}/og/check.png`;
   const bmScore = factScore && factScore.score !== null && factScore.score !== undefined ? String(factScore.score) : "";

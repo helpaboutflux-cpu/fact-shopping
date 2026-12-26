@@ -19,8 +19,9 @@ import {
   unlistedRecommendations, isBrandEntry, isBrandName,
 } from "./lib/data.js";
 import {
-  lookupPriceFast, peekPrices, priceConfigured, fallbackPrice,
+  lookupPriceFast, peekPrices, priceConfigured, fallbackPrice, withPriceHistory, priceLinks,
   PRICE_TTL, PRICE_NOT_FOUND_TTL, PRICE_PROVIDER, SERPER_ENDPOINT, SERPER_TIMEOUT_MS,
+  PRICE_HISTORY_MAX, PRICE_HISTORY_TTL, PRICE_HISTORY_VERSION, PRICE_HISTORY_PREFIX,
 } from "./lib/price.js";
 import {
   lookupReviewsFast, peekReviews, reviewsConfigured, fallbackReviews, REVIEW_TTL, REVIEW_PROVIDER,
@@ -83,7 +84,7 @@ async function badgeResponse(request, payload) {
 // ---------- v4.2 HTML edge cache (Cache API, stale-while-revalidate) ----------
 
 const HTML_CACHE_ORIGIN = "https://html.factshop.internal";
-const HTML_CACHE_TAG = "v47"; // v4.7: new key prefix → no stale v4.6 HTML is served after deploy
+const HTML_CACHE_TAG = "v48"; // v4.8: new key prefix → no stale v4.7 HTML is served after deploy
 const HTML_FRESH_MS = 300 * 1000;        // fresh for 5 minutes
 const HTML_STALE_MS = 86400 * 1000;      // then serve stale + background refresh for up to 24h
 
@@ -208,6 +209,21 @@ async function peekPageReviews(env, name) {
   return { reviews: null, pending: [name] };
 }
 
+/**
+ * v4.8 — attach the daily price history (KV `pricehist:v1:<name>`) for the one product whose
+ * /check page draws the 최저가 흐름 chart. Records today's (KST) snapshot when a live lowest price
+ * is present and missing; brands never touch history. Never throws.
+ */
+async function attachPriceHistory(env, prices, name, { includeStored = true } = {}) {
+  if (!name || !prices || isBrandName(name)) return prices;
+  try {
+    const base = prices[name] || { configured: false, matched: false, query: name, links: priceLinks(name) };
+    const withHistory = await withPriceHistory(env, base, name, { includeStored });
+    if (prices[name] || (withHistory.history && withHistory.history.length)) return { ...prices, [name]: withHistory };
+  } catch { /* history is best-effort — never break a page */ }
+  return prices;
+}
+
 /** Resolve a pasted URL into a query (read-only title lookup for allow-listed shopping hosts). */
 async function resolveUrl(raw, simError) {
   const resolved = resolveInput(raw);
@@ -313,7 +329,10 @@ async function renderPage(request, env, ctx, url, rawPath) {
       }
     }
     const { payload } = await lookupBadgeTimed(env, query, simError, waitUntil);
-    const { prices, missing } = await peekPagePrices(env, priceNamesCheck(snapshot, payload));
+    const peeked = await peekPagePrices(env, priceNamesCheck(snapshot, payload));
+    const { missing } = peeked;
+    const historyName = payload.matched && payload.kind === "product" && !payload.isBrand ? payload.name : null;
+    const prices = await attachPriceHistory(env, peeked.prices, historyName);
     const reviewName = payload.matched && payload.kind === "product" ? payload.name : (payload.matched ? null : (payload.query || query));
     const { reviews, pending } = await peekPageReviews(env, reviewName);
     const body = renderCheck({
@@ -345,7 +364,9 @@ async function renderPage(request, env, ctx, url, rawPath) {
         message: `GenRank API가 지금 429(요청 한도 초과)이나 503 오류를 반환하고 있어, 직전 정상 응답인 ${snapshot.meta.edition_label} 스냅샷으로 화면을 구성했어요.`,
       };
     }
-    const { prices, missing } = await peekPagePrices(env, priceNamesCheck(snapshot, payload));
+    const { prices: peekedPrices, missing } = await peekPagePrices(env, priceNamesCheck(snapshot, payload));
+    const historyName = payload.kind === "product" && !payload.isBrand ? payload.name : null;
+    const prices = await attachPriceHistory(env, peekedPrices, historyName);
     const reviewName = payload.kind === "product" && !payload.isBrand ? (payload.name || item.name) : null;
     const { reviews, pending } = await peekPageReviews(env, reviewName);
     const body = renderCheck({
@@ -410,7 +431,9 @@ async function buildFragments(request, env, ctx, url) {
     const item = getItem(snapshot, slug);
     if (!item) return null;
     const payload = snapshotPayload(snapshot, item, { query: item.query });
-    const { prices } = await peek(priceNamesCheck(snapshot, payload));
+    const peeked = await peek(priceNamesCheck(snapshot, payload));
+    const historyName = payload.kind === "product" && !payload.isBrand ? payload.name : null;
+    const prices = await attachPriceHistory(env, peeked.prices, historyName);
     const reviewName = payload.kind === "product" && !payload.isBrand ? (payload.name || item.name) : null;
     let reviews = null;
     if (reviewName && reviewsConfigured(env)) { try { reviews = await peekReviews(env, reviewName); } catch { reviews = null; } }
@@ -478,6 +501,11 @@ export default {
             cache: { cache_api: true, kv: !!env.PRICE_CACHE },
             brand_bypass: true,
             fallback: "compare_link", legacy_naver_shopping_api_ended: "2026-07-31",
+            history: {
+              enabled: !!env.PRICE_CACHE, storage: "kv", key_prefix: PRICE_HISTORY_PREFIX, version: PRICE_HISTORY_VERSION,
+              daily: true, timezone: "Asia/Seoul", max_days: PRICE_HISTORY_MAX, ttl_seconds: PRICE_HISTORY_TTL,
+              field: "price.history[{ date, price, store }]", same_day_dedupe: true,
+            },
           },
           reviews: {
             configured: reviewsConfigured(env), provider: REVIEW_PROVIDER, endpoint: "/api/reviews",
@@ -517,12 +545,16 @@ export default {
           q = cleanQuery(rawQ);
         }
         const price = q ? await lookupPriceFast(env, q) : fallbackPrice("", env, { note: "가격을 조회할 상품명(q)이 비어 있어요." });
+        // v4.8: include the recorded daily history (records today's snapshot when a live price is fresh/missing).
+        const outPrice = price && price.matched && !price.isBrand
+          ? await withPriceHistory(env, price, price.query || q).catch(() => ({ ...price, history: Array.isArray(price.history) ? price.history : [] }))
+          : { ...price, history: Array.isArray(price.history) ? price.history : [] };
         // Matched → edge cache aligned with the 72h lookup cache (browser 5 min).
         // Brand → short shared cache (no Serper). Unconfigured → short shared cache. Errors → never cached.
-        const cc = price.matched
+        const cc = outPrice.matched
           ? `public, max-age=300, s-maxage=${PRICE_TTL}, stale-while-revalidate=3600`
-          : (price.error ? "no-store" : "public, max-age=60, s-maxage=300");
-        return json(price, 200, { "Cache-Control": cc });
+          : (outPrice.error ? "no-store" : "public, max-age=60, s-maxage=300");
+        return json(outPrice, 200, { "Cache-Control": cc });
       }
 
       // ---- reviews API (Serper.dev /search + /videos; never /images; 72h cache; honest fallback) ----
@@ -607,7 +639,7 @@ export default {
 
       return await renderPage(request, env, ctx, url, rawPath);
     } catch (err) {
-      return html(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>잠시 오류가 났어요 | 팩트쇼핑</title><link rel="stylesheet" href="/styles.css?v=47"></head><body><main class="wrap page-wrap"><header class="page-head"><p class="eyebrow">500</p><h1>잠시 문제가 생겼어요.</h1><p class="lede">페이지를 다시 불러와 주세요.</p><p><a class="btn btn-ok" href="/">팩트쇼핑 홈</a></p></header></main></body></html>`, 500);
+      return html(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>잠시 오류가 났어요 | 팩트쇼핑</title><link rel="stylesheet" href="/styles.css?v=48"></head><body><main class="wrap page-wrap"><header class="page-head"><p class="eyebrow">500</p><h1>잠시 문제가 생겼어요.</h1><p class="lede">페이지를 다시 불러와 주세요.</p><p><a class="btn btn-ok" href="/">팩트쇼핑 홈</a></p></header></main></body></html>`, 500);
     }
   },
 };

@@ -1,0 +1,276 @@
+{
+  "passed": 54,
+  "total": 54,
+  "results": [
+    {
+      "name": "TTFB /: HTML cache hit under 80ms",
+      "ok": true,
+      "detail": "cache=hit best=57.9ms bytes=60445 samples=[156.2, 58.3, 57.9]"
+    },
+    {
+      "name": "TTFB /explore: HTML cache hit under 80ms",
+      "ok": true,
+      "detail": "cache=hit best=59.1ms bytes=160261 samples=[218.2, 59.1, 74.5]"
+    },
+    {
+      "name": "TTFB /check/airpods-pro-3: HTML cache hit under 80ms",
+      "ok": true,
+      "detail": "cache=hit best=59.6ms bytes=97526 samples=[68.7, 59.6, 133.8]"
+    },
+    {
+      "name": "live /api/health version = 4.8.0",
+      "ok": true,
+      "detail": "4.8.0"
+    },
+    {
+      "name": "v4.8 health: price.history = KV · pricehist:v1 · daily KST · 60-day cap · same-day dedupe",
+      "ok": true,
+      "detail": "{'enabled': True, 'storage': 'kv', 'key_prefix': 'pricehist:v1:', 'version': 'v1', 'daily': True, 'timezone': 'Asia/Seoul', 'max_days': 60, 'ttl_seconds': 5187600, 'field': 'price.history[{ date, price, store }]', 'same_day_dedupe': True}"
+    },
+    {
+      "name": "v4.8 /api/price: live matched price returns history[{date, price, store}] with today's KST snapshot",
+      "ok": true,
+      "detail": "(259190, [{'date': '2026-12-27', 'price': 259190, 'store': 'G마켓'}])"
+    },
+    {
+      "name": "v4.8 /api/price second call same day: still exactly one snapshot for today (same-day dedupe)",
+      "ok": true,
+      "detail": "(1, 1)"
+    },
+    {
+      "name": "v4.8 /api/price brand (이케아): isBrand, no lowest price, history [] (never recorded)",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "v4.8 /check/airpods-pro-3 SSR: 1 recorded day → honest baseline chart (관측 시작 · 추후 누적 시 추이 표시), no invented curve",
+      "ok": true,
+      "detail": "baseline"
+    },
+    {
+      "name": "v4.8 /check/airpods-pro-3 SSR: product photo carries data-fb-mono fallback letter + no hidden duplicate placeholder markup",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "v4.8 /api/fragments ck-price-trend: same baseline builder as SSR (history attached for the product)",
+      "ok": true,
+      "detail": "<section class=\"pdp-sec pdp-sec-price-trend\" id=\"pdp-price-trend\" data-pdp-price-trend=\"baseline\" data-frag=\"ck-price-tr"
+    },
+    {
+      "name": "v4.8 fix /explore?q=!!!: 0 results + honest empty state instead of 983 products",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "v4.8 fix /explore?q=ㅁㄴㅇㄹ (jamo-only): 0 results",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "v4.8 regression /explore?q=에어팟: normal search still filters (>=1 result)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "v4.8 fix /check?q=무료배송 (cleanQuery empty): clean title '검색어가 비어 있어요 | 팩트쇼핑', no ‘’, 순위에 없음",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "v4.8 image fallback (explore card): a failed thumbnail becomes the monogram placeholder (.sc-ph.img-fb-mono) — no broken-image icon left",
+      "ok": true,
+      "detail": "({'mono': 'C', 'slug': 'canon-eos-r50-2'}, {'hasPh': True, 'text': 'C', 'thumb': 'placeholder', 'brokenImgs': 0})"
+    },
+    {
+      "name": "v4.8 image fallback: no console errors besides the forced 404 thumbnail",
+      "ok": true,
+      "detail": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "name": "home: html.fb-anim + shared motion tokens (ease-flow / 240·420·650ms / 55ms stagger)",
+      "ok": true,
+      "detail": "['cubic-bezier(0.22, 1, 0.36, 1)', '240ms', '420ms', '650ms', '55ms']"
+    },
+    {
+      "name": "home: hero title reveals immediately above-the-fold (done, opacity 1) + hero/widgets stagger groups",
+      "ok": true,
+      "detail": "(True, '1', 6)"
+    },
+    {
+      "name": "home: widget card + duel side transitions computed with ease-flow (no idle animation)",
+      "ok": true,
+      "detail": "transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.42s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.24s"
+    },
+    {
+      "name": "home 1440: no horizontal overflow",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "home 오늘의 비교: hidden ? → click → revealed with spring score/flag animations",
+      "ok": true,
+      "detail": "(False, '0', '1', ['fbPickPop', 'fbFlagPop', 'fbScorePop', 'none', 'fbFlagPop'])"
+    },
+    {
+      "name": "home: every [data-fb-reveal] finished revealing (none stuck at opacity 0) + none faded",
+      "ok": true,
+      "detail": "{'total': 6, 'pending': 0, 'faded': 0, 'pendingNames': [], 'fadedNames': []}"
+    },
+    {
+      "name": "home: no console errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "explore: 6-col catalog · reveal/stagger hooks present on sections, rank and 24 shop cards",
+      "ok": true,
+      "detail": "(6, 24, True)"
+    },
+    {
+      "name": "explore: featured gauge sweeps in 650ms cubic-bezier(0.22,1,0.36,1) + count-up target done",
+      "ok": true,
+      "detail": "(['ex-gauge-fill', '0.65s', 'cubic-bezier(0.22, 1, 0.36, 1)'], '1', '80.5')"
+    },
+    {
+      "name": "explore: computed transitions (card 420ms · reco · category circle spring · heart 240ms)",
+      "ok": true,
+      "detail": "('transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.42s cubic', 'transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.42s cubic', 'transform 0.42s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.')"
+    },
+    {
+      "name": "explore 1440: no horizontal overflow",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "explore: shop card hover lift (translateY -3px) + image scale ~1.03",
+      "ok": true,
+      "detail": "{'card': 'matrix(1, 0, 0, 1, 0, -2.86017)', 'img': 'matrix(1.03, 0, 0, 1.03, 0, 0)'}"
+    },
+    {
+      "name": "explore wishlist heart: toggle on → is-on + is-pop spring animation (fbHeartPop 420ms) + saved",
+      "ok": true,
+      "detail": "{'on': True, 'pop': True, 'pressed': 'true', 'anim': ['fbHeartPop', '0.42s'], 'saved': True}"
+    },
+    {
+      "name": "explore wishlist heart: pop class clears after animation, second tap un-saves",
+      "ok": true,
+      "detail": "({'on': True, 'pop': False}, {'on': False, 'pressed': 'false', 'saved': False})"
+    },
+    {
+      "name": "explore: every [data-fb-reveal] finished revealing (none stuck at opacity 0)",
+      "ok": true,
+      "detail": "{'total': 34, 'pending': 0, 'faded': 0, 'pendingNames': [], 'fadedNames': []}"
+    },
+    {
+      "name": "explore: no broken images",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "explore: no console errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "check: html.fb-anim + hero reveal done (opacity 1) + section/card reveal hooks",
+      "ok": true,
+      "detail": "(True, 11)"
+    },
+    {
+      "name": "check: circular gauge swept in 650ms ease-out and finished at final dashoffset + score count-up done",
+      "ok": true,
+      "detail": "(['pdpGauge', '0.65s', 'cubic-bezier(0.22, 1, 0.36, 1)', '18.7993px'], '1', '93.2/100', '0.932')"
+    },
+    {
+      "name": "check: rank line draws in (pdpLineDraw 650ms, final dashoffset 0) + area faded in + 4 dots stagger",
+      "ok": true,
+      "detail": "(['pdpLineDraw', '0.65s', '0px', 'none'], True, '1156px', '1', [['pdpDotIn', '0.14s', '1'], ['pdpDotIn', '0.21s', '1'], ['pdpDotIn', '0.28s', '1'], ['pdpDotIn', '0.35s', '1']])"
+    },
+    {
+      "name": "check: stability sparkline draws in (pdpLineDraw 650ms, final dashoffset 0) + circles stagger",
+      "ok": true,
+      "detail": "(['pdpLineDraw', '0.65s', '0px'], True, '360px', [['pdpDotIn', '0.1s', '1'], ['pdpDotIn', '0.16s', '1'], ['pdpDotIn', '0.22s', '1'], ['pdpDotIn', '0.28s', '1']])"
+    },
+    {
+      "name": "check 1440: no horizontal overflow",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "check 점수 분석: click → inline panel expands smoothly (grid-template-rows 0fr→1fr 420ms, chevron rotates 180°, aria-expanded true)",
+      "ok": true,
+      "detail": "('grid-template-rows 0.42s', 'matrix(-0.818181, 0.57496, -0.57496, -0.818181, 0, 0)', 'matrix(-1, 0, 0, -1, 0, 0)', 382)"
+    },
+    {
+      "name": "check 점수 분석: close → smooth collapse (is-closing 240ms) then panels hidden · aria-expanded false",
+      "ok": true,
+      "detail": "({'closing': True, 'open': False, 'hidden': False, 'aria': 'false'}, {'boxHidden': True, 'hidden': True, 'aria': 'false', 'open': False, 'closing': False})"
+    },
+    {
+      "name": "check PDP heart: toggle → is-on + is-pop heart spring (fbHeartPop 420ms) + saved in factbadge.v1.bookmarks",
+      "ok": true,
+      "detail": "{'on': True, 'pop': True, 'pressed': 'true', 'anim': ['fbHeartPop', '0.42s'], 'saved': True}"
+    },
+    {
+      "name": "check PDP heart: second tap clears saved state",
+      "ok": true,
+      "detail": "{'on': False, 'pressed': 'false'}"
+    },
+    {
+      "name": "check: every [data-fb-reveal] finished revealing (none stuck at opacity 0)",
+      "ok": true,
+      "detail": "{'total': 20, 'pending': 0, 'faded': 0, 'pendingNames': [], 'fadedNames': []}"
+    },
+    {
+      "name": "check: no broken images after lazy load",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "check: no console errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile /check/이케아: brand page intact · alt rows present",
+      "ok": true,
+      "detail": "('브랜드', 4, 0)"
+    },
+    {
+      "name": "mobile /check/이케아: 대체 1위 side slot spans full row (no squeeze next to 판독 카드), single-line '대표 제품 보기'",
+      "ok": true,
+      "detail": "[{'rowW': 324, 'sideW': 324, 'slotW': 254, 'amtH': 16, 'amtLines': 1, 'sameLine': True, 'sideRight': 357, 'rowRight': 357, 'sideFull': True, 'linkNowrap': 'nowrap'}, {'rowW': 324, 'sideW': 324, 'slotW': 254, 'amtH': 16, 'amtLines': 1, 'sameLine': True, 'sideRight': 357, 'rowRight': 357, 'sideFull': True, 'linkNowrap': 'nowrap'}, {'rowW': 324, 'sideW': 324, 'slotW': 254, 'amtH': 16, 'amtLines': 1, "
+    },
+    {
+      "name": "mobile /check/이케아: all reveals finished (none stuck at opacity 0) + no overflow",
+      "ok": true,
+      "detail": "{'total': 20, 'pending': 0, 'faded': 0, 'pendingNames': [], 'fadedNames': []}"
+    },
+    {
+      "name": "mobile /check/이케아: no console errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reduced-motion: no fb-anim · reveal elements immediately visible (opacity 1)",
+      "ok": true,
+      "detail": "{'fbAnim': False, 'heroOpacity': '1', 'heroDone': False, 'gaugeAnim': 'none', 'gaugeOffset': '18.7993', 'expected': 18.799279999999985, 'lineAnim': 'none', 'lineOffset': 0, 'areaOpacity': '1', 'dotOpacity': '1', 'dotAnim': 'none', 'score': '93.2'}"
+    },
+    {
+      "name": "reduced-motion: gauge + line + dots show instant final states (animation none · dashoffset final/0)",
+      "ok": true,
+      "detail": "{'fbAnim': False, 'heroOpacity': '1', 'heroDone': False, 'gaugeAnim': 'none', 'gaugeOffset': '18.7993', 'expected': 18.799279999999985, 'lineAnim': 'none', 'lineOffset': 0, 'areaOpacity': '1', 'dotOpacity': '1', 'dotAnim': 'none', 'score': '93.2'}"
+    },
+    {
+      "name": "reduced-motion: score card accordion expands instantly (no transition) and stays usable",
+      "ok": true,
+      "detail": "{'hidden': False, 'open': True, 'h': 382, 'innerOpacity': '1'}"
+    },
+    {
+      "name": "reduced-motion: no console errors",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

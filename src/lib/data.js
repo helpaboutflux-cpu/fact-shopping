@@ -729,6 +729,10 @@ export function exploreItems(snap, tabId = "all", sortId = "popular", page = 1, 
         const hay = matchPre(ix, it).hay;
         return qt.every((t) => hay.includes(t));
       });
+    } else {
+      // v4.8 fix: a query with no indexable token (punctuation / jamo-only like "!!!" · "ㅁㄴㅇㄹ")
+      // used to skip the filter and report the whole 983-product catalog as its search results → now 0.
+      all = [];
     }
   }
   const total = all.length;

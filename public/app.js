@@ -3,6 +3,51 @@
   "use strict";
   var FBH = null; // v4.2 hydration controller (assigned at the bottom of this IIFE)
 
+  // ================= v4.8: product photo error fallback =================
+  // A Google Shopping thumbnail can fail later (expired URL, hotlink block, network). Instead of a
+  // broken-image icon, replace the <img> with the honest monogram placeholder built from its
+  // data-fb-mono letter (explore card · weekly reco · /check hero). Works on swapped fragments too.
+  (function () {
+    function imgFallback(img) {
+      if (!img || img.nodeType !== 1 || img.tagName !== "IMG") return false;
+      var cls = img.classList;
+      if (!cls || !(cls.contains("sc-img") || cls.contains("ex-reco-img") || cls.contains("pdp-photo-img"))) return false;
+      if (img.getAttribute("data-img-failed") === "1") return true;
+      img.setAttribute("data-img-failed", "1");
+      var mono = img.getAttribute("data-fb-mono") || "?";
+      var card = img.closest ? img.closest("[data-thumb]") : null;
+      var parent = img.parentNode;
+      if (!parent) return false;
+      if (cls.contains("pdp-photo-img")) {
+        var photo = img.closest ? img.closest(".pdp-photo") : null;
+        if (photo) {
+          photo.classList.remove("is-live");
+          photo.classList.add("is-empty");
+          photo.setAttribute("data-pdp-photo", "placeholder");
+          var pm = document.createElement("span");
+          pm.className = "pdp-mono";
+          pm.setAttribute("aria-hidden", "true");
+          pm.textContent = mono;
+          photo.insertBefore(pm, photo.firstChild);
+        }
+        img.hidden = true;
+        return true;
+      }
+      var ph = document.createElement("span");
+      ph.className = (cls.contains("ex-reco-img") ? "ex-reco-ill" : "sc-ph") + " img-fb-mono";
+      ph.setAttribute("aria-hidden", "true");
+      ph.textContent = mono;
+      parent.replaceChild(ph, img);
+      if (card) card.setAttribute("data-thumb", "placeholder");
+      return true;
+    }
+    document.addEventListener("error", function (ev) { imgFallback(ev.target); }, true);
+    try {
+      var imgs = document.querySelectorAll("img.sc-img, img.ex-reco-img, img.pdp-photo-img");
+      for (var i = 0; i < imgs.length; i++) if (imgs[i].complete && imgs[i].naturalWidth === 0) imgFallback(imgs[i]);
+    } catch (e) { /* ignore */ }
+  })();
+
   // ================= v4.7 motion: scroll-reveal + hero score count-up =================
   // Progressive enhancement: CSS hides [data-fb-reveal] only while <html class="fb-anim"> (set in <head> with a
   // 2.6s failsafe). No JS / reduced motion → nothing is hidden and every value is the SSR final value.

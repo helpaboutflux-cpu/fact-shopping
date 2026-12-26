@@ -38,6 +38,10 @@ export function clearPriceMemCache() { memStore.clear(); }
 
 export const PRICE_TTL = 259200;          // 72h — matched results (Cache API + KV)
 export const PRICE_NOT_FOUND_TTL = 1800;  // 30m — successful response but no exact product match
+export const PRICE_HISTORY_VERSION = "v1";
+export const PRICE_HISTORY_MAX = 60;      // keep at most 60 daily snapshots (~60 days)
+export const PRICE_HISTORY_TTL = 60 * 24 * 3600 + 3600; // 60 days (+1h margin) — KV TTL of one product's history
+export const PRICE_HISTORY_PREFIX = `pricehist:${PRICE_HISTORY_VERSION}:`;
 export const SERPER_ENDPOINT = "https://google.serper.dev/shopping";
 export const SERPER_TIMEOUT_MS = 6000;    // 6s abort
 export const PRICE_PROVIDER = "serper-google-shopping";
@@ -440,6 +444,98 @@ async function writeCache(env, name, obj, ttl) {
   await Promise.all(jobs);
 }
 
+// ---------- v4.8: daily lowest-price history (free KV `PRICE_CACHE`, 1 snapshot/day, max 60 days) ----------
+// The 72h price cache tells today's lowest price; this small list keeps one snapshot per KST day
+// so /check/{slug} can draw the real 최저가 흐름 curve once 2+ days are recorded. No cron, no paid DB:
+// a snapshot is appended only when a product's price is actually looked up/served, at most 1 KV write
+// per product per day (same-day duplicates are skipped). Never invents a price: only live matched amounts.
+
+/** KST calendar day key (YYYY-MM-DD) for a timestamp. */
+export function kstDateKey(nowMs = Date.now()) {
+  const t = Number(nowMs);
+  const ms = Number.isFinite(t) && t > 0 ? t : Date.now();
+  return new Date(ms + 9 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+/** Clean, de-duplicate (one entry per date) and cap a stored history list, oldest → newest. */
+export function normalizePriceHistory(raw, max = PRICE_HISTORY_MAX) {
+  let arr = raw;
+  if (typeof arr === "string") { try { arr = JSON.parse(arr); } catch { arr = []; } }
+  if (!Array.isArray(arr)) return [];
+  const byDate = new Map();
+  for (const h of arr) {
+    if (!h || typeof h !== "object") continue;
+    const date = String(h.date || h.at || "").slice(0, 10);
+    const price = Math.round(Number(h.price ?? h.amount ?? h.lowest));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(price) || price <= 0) continue;
+    const storeRaw = h.store ?? h.mall ?? null;
+    const store = storeRaw ? String(storeRaw).slice(0, 60) : null;
+    byDate.set(date, { date, price, store });
+  }
+  return [...byDate.values()]
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+    .slice(-Math.max(1, max));
+}
+
+function priceHistoryKey(name) {
+  return `${PRICE_HISTORY_PREFIX}${norm(name) || "empty"}`;
+}
+
+/** Read one product's stored daily price history (KV only; [] when absent/unavailable). */
+export async function readPriceHistory(env, rawName) {
+  const kv = env && env.PRICE_CACHE;
+  if (!kv || typeof kv.get !== "function") return [];
+  const name = cleanQuery(rawName);
+  if (!name) return [];
+  try {
+    const raw = await kv.get(priceHistoryKey(name));
+    return raw ? normalizePriceHistory(raw) : [];
+  } catch { return []; }
+}
+
+/**
+ * Append today's (KST) lowest-price snapshot for a product when it is not stored yet.
+ * Returns the full stored list (oldest → newest). Only a live matched amount is ever recorded;
+ * same-day duplicates are skipped so each product costs at most 1 KV write per day.
+ */
+export async function recordPriceHistory(env, rawName, price, opts = {}) {
+  const kv = env && env.PRICE_CACHE;
+  const name = cleanQuery(rawName);
+  if (!kv || typeof kv.get !== "function" || typeof kv.put !== "function" || !name) return [];
+  const stored = await readPriceHistory(env, name);
+  const amount = Math.round(Number(price && (price.amount ?? price.price)));
+  const live = !!(price && price.matched && !price.isBrand && Number.isFinite(amount) && amount > 0);
+  if (!live) return stored;
+  const date = opts.date || kstDateKey(opts.now);
+  if (stored.some((h) => h.date === date)) return stored;
+  const store = price.mall ? String(price.mall).slice(0, 60) : (price.store ? String(price.store).slice(0, 60) : null);
+  const next = normalizePriceHistory([...stored, { date, price: amount, store }]);
+  try { await kv.put(priceHistoryKey(name), JSON.stringify(next), { expirationTtl: PRICE_HISTORY_TTL }); }
+  catch { /* history is a bonus — never break a price response */ }
+  return next;
+}
+
+/**
+ * v4.8 — attach `history: [{ date, price, store }]` to a price object.
+ * • live matched price → records today's snapshot if missing (dedupe) and returns the full list.
+ * • opts.includeStored (check pages / fragments) → also returns stored history when the current
+ *   price lookup missed (the chart can still show genuinely recorded past snapshots).
+ * • brand / unconfigured without includeStored → history stays [] (no KV read, no write).
+ */
+export async function withPriceHistory(env, price, rawName, opts = {}) {
+  const base = price && typeof price === "object" ? price : {};
+  const prev = Array.isArray(base.history) ? normalizePriceHistory(base.history) : [];
+  const name = rawName || base.query || "";
+  if (!name || base.isBrand || isBrandName(name)) return { ...base, history: prev };
+  const live = !!(base.matched && !base.isBrand && Number(base.amount) > 0);
+  if (!live && !opts.includeStored) return { ...base, history: prev };
+  const date = opts.date || kstDateKey(opts.now);
+  // Fast path: this response already carries today's snapshot (fresh lookup / just-recorded mem hit).
+  if (live && prev.some((h) => h.date === date && h.price === Math.round(Number(base.amount)))) return { ...base, history: prev };
+  const history = await recordPriceHistory(env, name, base, opts);
+  return { ...base, history };
+}
+
 /** v4.5: a cached entry written under an older guard is re-checked on read — if its title is an
  * accessory/other-brand listing by today's rules, ignore the cache so the next lookup heals it. */
 function cachedEntryValid(name, e) {
@@ -609,6 +705,8 @@ export async function lookupPrice(env, rawName, opts = {}) {
   if (offers.length) {
     const best = offers[0];
     const alternates = pickAlternateSellers(offers, 3).map(publicOffer);
+    // v4.8: record today's lowest-price snapshot in the free KV history (no-op without KV / same day).
+    // The cached object itself stays history-free — history is attached fresh on every read instead.
     const imgOffer = best.image ? best : (offers.find((o) => o.image) || null);
     const image = imgOffer ? imgOffer.image : null;
     const out = {
@@ -627,6 +725,8 @@ export async function lookupPrice(env, rawName, opts = {}) {
       imageSource: image && imgOffer ? { mall: imgOffer.mall, title: imgOffer.title, link: imgOffer.link || null } : null,
     };
     await writeCache(env, name, out, PRICE_TTL);
+    // Returned object carries the history; the cached copy above stays history-free (attached fresh on read).
+    try { out.history = await recordPriceHistory(env, name, out); } catch { out.history = []; }
     return out;
   }
 

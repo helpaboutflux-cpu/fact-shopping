@@ -17,6 +17,8 @@ import {
   lookupPrice, priceLinks, formatWon, pickBestOffers, priceConfigured, parseKrwPrice, pickAlternateSellers,
   resolvePrices, peekPrices, peekPrice, PRICE_TTL, PRICE_NOT_FOUND_TTL, SERPER_ENDPOINT, SERPER_TIMEOUT_MS, PRICE_PROVIDER, PRICE_CACHE_VERSION,
   reviewLinks, clearPriceMemCache, fallbackShoppingQuery, pickProductImage, offerTitleMatches,
+  kstDateKey, normalizePriceHistory, recordPriceHistory, readPriceHistory, withPriceHistory,
+  PRICE_HISTORY_VERSION, PRICE_HISTORY_MAX, PRICE_HISTORY_TTL, PRICE_HISTORY_PREFIX,
 } from "../src/lib/price.js";
 import { priceSlot, renderCheck, renderRanking, renderExplore, renderAbout, renderHome, renderSaved, renderFragments, brandSlot } from "../src/lib/render.js";
 import {
@@ -512,9 +514,11 @@ await ta("lookupPrice KV secondary cache: writes with expirationTtl 259200, KV h
   const env = { SERPER_API_KEY: "k", PRICE_CACHE: kv };
   const p1 = await lookupPrice(env, "삼성 갤럭시 S26 울트라");
   assert.equal(p1.cached, false);
-  assert.equal(kvWrites.length, 1);
-  assert.equal(kvWrites[0].opts.expirationTtl, 259200);
-  assert.ok(kvWrites[0].k.startsWith("price:v7:"));
+  // v4.8: the fresh match writes its 72h price entry + 1 daily price-history snapshot
+  const priceWrites = kvWrites.filter((w) => w.k.startsWith("price:v7:"));
+  assert.equal(priceWrites.length, 1);
+  assert.equal(priceWrites[0].opts.expirationTtl, 259200);
+  assert.ok(kvWrites.some((w) => w.k.startsWith("pricehist:v1:")));
   store.clear(); // drop the Cache API entry → KV must answer
   const p2 = await lookupPrice(env, "삼성 갤럭시 S26 울트라");
   assert.equal(p2.cached, true);
@@ -2009,7 +2013,7 @@ t("v4.2 /check brand entry: 브랜드 badge + honest brand bar + '자주 추천�
 t("v4.2 hydration manifest + /api/fragments builders use the same markup as SSR", () => {
   const home = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z"), hydrate: { page: "home", price: ["테스트"], reviews: [] } });
   assert.ok(home.includes('id="fb-hydrate"') && home.includes('"p":"home"'));
-  assert.ok(home.includes('/styles.css?v=47') && home.includes('/app.js?v=47'), "versioned static assets for immutable caching");
+  assert.ok(home.includes('/styles.css?v=48') && home.includes('/app.js?v=48'), "versioned static assets for immutable caching");
   const off = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
   assert.ok(!off.includes('id="fb-hydrate"'), "no hydrate manifest when nothing is pending");
   const f = renderFragments({ snap, kind: "home", prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
@@ -2167,7 +2171,8 @@ await ta("v4.5 cached-entry healing: a KV entry whose title fails today's guard 
   assert.equal(p.matched, true);
   assert.equal(p.amount, 611610, "screen protector 42,960원 no longer accepted");
   assert.equal(p.mall, "G마켓");
-  assert.equal(kvWrites.length, 1, "repaired entry written back to KV");
+  assert.equal(kvWrites.filter((k) => k.startsWith("price:v7:")).length, 1, "repaired entry written back to KV");
+  assert.equal(kvWrites.filter((k) => k.startsWith("pricehist:v1:")).length, 1, "v4.8: today's price snapshot recorded too");
   assert.ok(JSON.parse(kvMap.get(`price:v7:${norm("갤럭시탭 S10 FE")}`)).amount === 611610);
   // now a valid cached entry is served without another API call
   store.clear(); clearPriceMemCache();
@@ -2487,16 +2492,289 @@ t("v4.7 /check motion: gauge + count-up, SVG line/area draw-in with staggered do
   assert.ok(mob.includes("body.page-check-v46 .alt-side .alt-link { flex: 0 0 auto; margin-left: auto; }"));
 });
 
-t("v4.7 version bump: 4.7.0 · ASSET_V 47 · HTML cache tag v47 · ?v=47 assets", () => {
+t("v4.8 version bump: 4.8.0 · ASSET_V 48 · HTML cache tag v48 · ?v=48 assets", () => {
   const cfg = fs.readFileSync(path.join(ROOT, "src", "lib", "config.js"), "utf8");
   const worker = fs.readFileSync(path.join(ROOT, "src", "worker.js"), "utf8");
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
-  assert.ok(cfg.includes('version: "4.7.0"') && cfg.includes('export const ASSET_V = "47"'));
-  assert.ok(worker.includes('const HTML_CACHE_TAG = "v47";') && worker.includes("/styles.css?v=47"));
-  assert.equal(pkg.version, "4.7.0");
+  assert.ok(cfg.includes('version: "4.8.0"') && cfg.includes('export const ASSET_V = "48"'));
+  assert.ok(worker.includes('const HTML_CACHE_TAG = "v48";') && worker.includes("/styles.css?v=48"));
+  assert.equal(pkg.version, "4.8.0");
   const home = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
-  assert.ok(home.includes("/styles.css?v=47") && home.includes("/app.js?v=47"));
-  assert.ok(!home.includes("?v=46") && !home.includes("?v=45"), "no stale asset version references");
+  assert.ok(home.includes("/styles.css?v=48") && home.includes("/app.js?v=48"));
+  assert.ok(!home.includes("?v=47") && !home.includes("?v=46") && !home.includes("?v=45"), "no stale asset version references");
+});
+
+// ---------- v4.8: daily price history accumulated in free KV + bug fixes ----------
+t("v4.8 kstDateKey: KST calendar-day boundary (14:59Z = 23:59 KST same day, 15:00Z = 00:00 KST next day)", () => {
+  assert.equal(kstDateKey(Date.parse("2026-12-26T14:59:59Z")), "2026-12-26");
+  assert.equal(kstDateKey(Date.parse("2026-12-26T15:00:00Z")), "2026-12-27");
+  assert.equal(kstDateKey(Date.parse("2026-12-27T00:30:00+09:00")), "2026-12-27");
+});
+
+t("v4.8 normalizePriceHistory: one entry per date, invalid rows dropped, oldest→newest, 60-day cap", () => {
+  const rows = normalizePriceHistory([
+    { date: "2026-12-26", price: 260000, store: "G마켓" },
+    { date: "2026-12-20", amount: 269190 },
+    "bad",
+    null,
+    { date: "nope", price: 100 },
+    { date: "2026-12-21", price: -5 },
+    { date: "2026-12-26", price: 259190, mall: "쿠팡" },
+  ]);
+  assert.deepEqual(rows, [
+    { date: "2026-12-20", price: 269190, store: null },
+    { date: "2026-12-26", price: 259190, store: "쿠팡" },
+  ]);
+  const many = [];
+  for (let i = 0; i < 75; i++) many.push({ date: new Date(Date.UTC(2026, 9, 1 + i)).toISOString().slice(0, 10), price: 100000 + i });
+  const capped = normalizePriceHistory(many);
+  assert.equal(PRICE_HISTORY_MAX, 60);
+  assert.equal(capped.length, PRICE_HISTORY_MAX);
+  assert.equal(capped[0].date, many[15].date, "oldest 15 dropped");
+  assert.equal(capped[59].date, many[74].date);
+  assert.equal(normalizePriceHistory(JSON.stringify([{ date: "2026-12-27", price: 1000 }])).length, 1, "accepts JSON string from KV");
+  assert.deepEqual(normalizePriceHistory("not json"), []);
+});
+
+await ta("v4.8 recordPriceHistory: 1 KV snapshot per KST day — write on first (pricehist:v1, TTL 60d), same-day duplicate skipped, next day appends {date, price, store}, 60-entry cap, unmatched/brand never writes", async () => {
+  const kvMap = new Map();
+  const writes = [];
+  const kv = { async get(k) { return kvMap.has(k) ? kvMap.get(k) : null; }, async put(k, v, o) { writes.push({ k, o }); kvMap.set(k, v); } };
+  const env = { PRICE_CACHE: kv };
+  const name = "애플 에어팟 프로 3";
+  const live = { matched: true, configured: true, amount: 259190, mall: "G마켓" };
+  const day1 = await recordPriceHistory(env, name, live, { date: "2026-12-26" });
+  assert.deepEqual(day1, [{ date: "2026-12-26", price: 259190, store: "G마켓" }]);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].k, PRICE_HISTORY_PREFIX + norm(name));
+  assert.equal(PRICE_HISTORY_VERSION, "v1");
+  assert.ok(writes[0].k.startsWith("pricehist:v1:"));
+  assert.equal(writes[0].o.expirationTtl, PRICE_HISTORY_TTL);
+  assert.equal(PRICE_HISTORY_TTL, 60 * 24 * 3600 + 3600);
+  // same day again → no second write; the day's first snapshot stays
+
+  const day1b = await recordPriceHistory(env, name, { ...live, amount: 255000, mall: "쿠팡" }, { date: "2026-12-26" });
+  assert.equal(writes.length, 1, "same-day duplicate is not written");
+  assert.deepEqual(day1b, day1);
+  // next day → appended
+  const day2 = await recordPriceHistory(env, name, { matched: true, amount: 255000, mall: "쿠팡" }, { date: "2026-12-27" });
+  assert.equal(writes.length, 2);
+  assert.deepEqual(day2, [
+    { date: "2026-12-26", price: 259190, store: "G마켓" },
+    { date: "2026-12-27", price: 255000, store: "쿠팡" },
+  ]);
+  // 62 recorded days → stays capped at the latest 60
+  const d0 = Date.UTC(2026, 11, 26);
+  let hist = day2;
+  for (let i = 2; i < 62; i++) {
+    const date = new Date(d0 + i * 86400000).toISOString().slice(0, 10);
+    hist = await recordPriceHistory(env, name, { matched: true, amount: 250000 + i }, { date });
+  }
+  assert.equal(hist.length, 60, "60-entry cap");
+  assert.equal(hist[0].date, new Date(d0 + 2 * 86400000).toISOString().slice(0, 10));
+  assert.equal(hist[59].date, new Date(d0 + 61 * 86400000).toISOString().slice(0, 10));
+  assert.equal(JSON.parse(kvMap.get(PRICE_HISTORY_PREFIX + norm(name))).length, 60, "KV holds the trimmed list");
+  // unmatched / brand prices are never recorded
+  const before = writes.length;
+  assert.deepEqual(await recordPriceHistory(env, name, { matched: false, amount: null }, { date: "2028-01-01" }), hist);
+  assert.deepEqual(await recordPriceHistory(env, name, { matched: true, amount: 100, isBrand: true }, { date: "2028-01-01" }), hist);
+  assert.equal(writes.length, before, "no KV write for unmatched/brand");
+  // KV unavailable → [] without throwing
+  assert.deepEqual(await recordPriceHistory({}, name, live, { date: "2026-12-26" }), []);
+  assert.deepEqual(await readPriceHistory({}, name), []);
+});
+
+await ta("v4.8 withPriceHistory: live price records/attaches today, includeStored returns past snapshots for a missed lookup, brand/unmatched default to []", async () => {
+  const key = PRICE_HISTORY_PREFIX + norm("테스트폰");
+  const kvMap = new Map([[key, JSON.stringify([{ date: "2026-12-25", price: 1000, store: "A" }, { date: "2026-12-26", price: 900, store: "B" }])]]);
+  const writes = [];
+  const kv = { async get(k) { return kvMap.get(k) ?? null; }, async put(k, v) { writes.push(k); kvMap.set(k, v); } };
+  const env = { PRICE_CACHE: kv };
+  const live = await withPriceHistory(env, { configured: true, matched: true, amount: 800, mall: "C", query: "테스트폰" }, "테스트폰", { date: "2026-12-27" });
+  assert.deepEqual(live.history.map((h) => h.price), [1000, 900, 800]);
+  assert.deepEqual(live.history[2], { date: "2026-12-27", price: 800, store: "C" });
+  assert.equal(live.amount, 800);
+  assert.equal(writes.length, 1);
+  // same response fed again → fast path, no extra write
+  const again = await withPriceHistory(env, live, "테스트폰", { date: "2026-12-27" });
+  assert.equal(again.history.length, 3);
+  assert.equal(writes.length, 1);
+  const missDefault = await withPriceHistory(env, { configured: true, matched: false, amount: null }, "테스트폰");
+  assert.deepEqual(missDefault.history, [], "unmatched /api/price payload carries an empty history array");
+  const missStored = await withPriceHistory(env, { configured: false, matched: false }, "테스트폰", { includeStored: true });
+  assert.equal(missStored.history.length, 3, "check pages still see genuinely recorded snapshots");
+  const brand = await withPriceHistory(env, { configured: true, matched: true, amount: 2500, isBrand: true }, "이케아");
+  assert.deepEqual(brand.history, []);
+  const brandName = await withPriceHistory(env, { matched: true, amount: 2500 }, "이케아");
+  assert.deepEqual(brandName.history, []);
+  assert.equal(writes.length, 1, "brand/unmatched never write history");
+});
+
+await ta("v4.8 lookupPrice fresh match records today's snapshot in KV and returns price.history; cached copy stays history-free and a later cache hit gets it attached via withPriceHistory", async () => {
+  store.clear();
+  clearPriceMemCache();
+  const kvMap = new Map();
+  const writes = [];
+  const kv = { async get(k) { return kvMap.has(k) ? kvMap.get(k) : null; }, async put(k, v, o) { writes.push({ k, o }); kvMap.set(k, v); } };
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return new Response(JSON.stringify(SERPER_OK), { status: 200 }); };
+  const env = { SERPER_API_KEY: "k", PRICE_CACHE: kv };
+  const p = await lookupPrice(env, "삼성 갤럭시 S26 울트라");
+  assert.equal(calls, 1);
+  assert.equal(p.matched, true);
+  assert.equal(p.amount, 1390000);
+  assert.ok(Array.isArray(p.history) && p.history.length === 1);
+  assert.equal(p.history[0].price, 1390000);
+  assert.equal(p.history[0].store, "11번가");
+  assert.match(p.history[0].date, /^\d{4}-\d{2}-\d{2}$/);
+  const histWrites = writes.filter((w) => w.k.startsWith(PRICE_HISTORY_PREFIX));
+  assert.equal(histWrites.length, 1);
+  assert.equal(histWrites[0].o.expirationTtl, PRICE_HISTORY_TTL);
+  // the 72h cached price object itself stays history-free (history is attached fresh on read)
+  const ck = [...store.keys()].filter((k) => k.includes("/price/v7/"));
+  assert.equal(ck.length, 1);
+  assert.equal(JSON.parse(store.get(ck[0]).body).history, undefined);
+  // cache hit → no history field yet; withPriceHistory records the new day on top of the stored one
+  const hit = await lookupPrice(env, "삼성 갤럭시 S26 울트라");
+  assert.equal(hit.cached, true);
+  assert.equal(calls, 1);
+  assert.equal(hit.history, undefined);
+  const attached = await withPriceHistory(env, hit, "삼성 갤럭시 S26 울트라", { date: "2026-12-28" });
+  assert.equal(attached.history.length, 2);
+  assert.equal(attached.history[0].price, 1390000);
+  assert.equal(attached.history[1].date, "2026-12-28");
+});
+
+t("v4.8 price history chart: 2+ daily snapshots draw the real curve + 변동폭 ▼ · 최저~최고 · 관측 기록 (down)", () => {
+  const item = snap.items["airpods-pro-3"];
+  const payload = snapshotPayload(snap, item, { query: item.name });
+  const histPrice = {
+    configured: true, matched: true, amount: 255000, mall: "쿠팡", link: "https://example.com/a", links: priceLinks(item.name),
+    history: [
+      { date: "2026-12-20", price: 269190, store: "G마켓" },
+      { date: "2026-12-24", price: 259190, store: "G마켓" },
+      { date: "2026-12-27", price: 255000, store: "쿠팡" },
+    ],
+  };
+  const html = renderCheck({ snap, payload, freshness: null, canonical: "x", prices: { [item.name]: histPrice }, reviews: null });
+  const sec = (html.match(/<section[^>]*id="pdp-price-trend"[\s\S]*?<\/section>/) || [""])[0];
+  assert.ok(sec.includes('data-pdp-price-trend="history"') && sec.includes('data-pdp-chart-points="3"'));
+  assert.ok(sec.includes("data-price-history-facts") && sec.includes('data-price-change="down"'));
+  assert.ok(sec.includes("최근 변동") && sec.includes("▼ 14,190원") && sec.includes("(5.3%)") && sec.includes("pdp-price-fact-v is-down"));
+  assert.ok(sec.includes("최저 ~ 최고") && sec.includes("255,000원 ~ 269,190원"));
+  assert.ok(sec.includes("관측 기록") && sec.includes("3회 · 12.20 ~ 12.27"));
+  assert.ok(sec.includes("pdp-chart-area") && sec.includes("pdp-chart-line") && sec.includes(">12.20<") && sec.includes(">12.27<"));
+  assert.ok(sec.includes("최저가 추이 269190 → 259190 → 255000원"));
+  assert.ok(sec.includes("하루 1회(KST) 자동 기록된 실제 최저가 3건") && sec.includes("첫 기록보다 14,190원 내렸어요"));
+  assert.ok(!sec.includes("관측 시작"), "history chart carries no baseline note");
+});
+
+t("v4.8 price history: ▲ when the lowest price rose · 변동 없음 when flat · single stored snapshot → honest baseline · 60-day list plots the latest 7 points", () => {
+  const item = snap.items["airpods-pro-3"];
+  const payload = snapshotPayload(snap, item, { query: item.name });
+  const base = { configured: true, matched: true, amount: 250000, mall: "쿠팡", links: priceLinks(item.name) };
+  const up = renderCheck({ snap, payload, freshness: null, canonical: "x", prices: { [item.name]: { ...base, history: [{ date: "2026-12-25", price: 240000, store: "A" }, { date: "2026-12-27", price: 250000, store: "B" }] } }, reviews: null });
+  const upSec = (up.match(/<section[^>]*id="pdp-price-trend"[\s\S]*?<\/section>/) || [""])[0];
+  assert.ok(upSec.includes('data-price-change="up"') && upSec.includes("▲ 10,000원") && upSec.includes("pdp-price-fact-v is-up"));
+  const flat = renderCheck({ snap, payload, freshness: null, canonical: "x", prices: { [item.name]: { ...base, history: [{ date: "2026-12-26", price: 250000 }, { date: "2026-12-27", price: 250000 }] } }, reviews: null });
+  const flatSec = (flat.match(/<section[^>]*id="pdp-price-trend"[\s\S]*?<\/section>/) || [""])[0];
+  assert.ok(flatSec.includes('data-price-change="flat"') && flatSec.includes("변동 없음") && flatSec.includes("250,000원 ~ 250,000원"));
+  // stored history only (price cache missed) → still shows the honest single-point baseline
+  const single = renderCheck({ snap, payload, freshness: null, canonical: "x", prices: { [item.name]: { configured: false, matched: false, links: priceLinks(item.name), history: [{ date: "2026-12-26", price: 259190, store: "G마켓" }] } }, reviews: null });
+  const oneSec = (single.match(/<section[^>]*id="pdp-price-trend"[\s\S]*?<\/section>/) || [""])[0];
+  assert.ok(oneSec.includes('data-pdp-price-trend="baseline"') && oneSec.includes(">259,190원<") && oneSec.includes(">12.26<") && oneSec.includes("관측 시작 · 추후 누적 시 추이 표시"));
+  // 60-day history → graph plots the latest 7 points, change computed over them
+  const many = [];
+  for (let i = 0; i < 60; i++) many.push({ date: new Date(Date.UTC(2026, 10, 1 + i)).toISOString().slice(0, 10), price: 300000 - i * 500, store: "X" });
+  const long = renderCheck({ snap, payload, freshness: null, canonical: "x", prices: { [item.name]: { ...base, history: many } }, reviews: null });
+  const longSec = (long.match(/<section[^>]*id="pdp-price-trend"[\s\S]*?<\/section>/) || [""])[0];
+  assert.ok(longSec.includes('data-pdp-chart-points="7"') && longSec.includes("7회 · ") && !longSec.includes('data-pdp-chart-points="60"'));
+  const last7 = many.slice(-7).map((h) => h.price);
+  assert.ok(longSec.includes(`▼ ${formatWon(last7[0] - last7[6])}`), "change measured across the plotted window");
+});
+
+t("v4.8 hydration fragment ck-price-trend renders the same history chart as SSR", () => {
+  const item = snap.items["airpods-pro-3"];
+  const payload = snapshotPayload(snap, item, { query: item.name });
+  const live = { configured: true, matched: true, amount: 255000, mall: "쿠팡", links: priceLinks(item.name), history: [{ date: "2026-12-26", price: 259190, store: "G마켓" }, { date: "2026-12-27", price: 255000, store: "쿠팡" }] };
+  const frag = renderFragments({ snap, kind: "check-product", payload, prices: { [item.name]: live }, reviews: null });
+  const f = frag.fragments["ck-price-trend"];
+  assert.ok(f.includes('data-pdp-price-trend="history"') && f.includes('data-frag="ck-price-trend"'));
+  assert.ok(f.includes("data-price-history-facts") && f.includes("▼ 4,190원") && f.includes("2회 · 12.26 ~ 12.27"));
+});
+
+t("v4.8 CSS: price-history facts are body.page-check-v46 scoped (3-col desktop / 2-col mobile, ▼ forest · ▲ coral) + hidden image fallback rule", () => {
+  const css = fs.readFileSync(path.join(ROOT, "public", "styles.css"), "utf8");
+  assert.ok(css.includes("body.page-check-v46 .pdp-price-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));"));
+  assert.ok(css.includes("body.page-check-v46 .pdp-price-fact-v.is-down { color: var(--ex-forest); }"));
+  assert.ok(css.includes("body.page-check-v46 .pdp-price-fact-v.is-up { color: var(--ex-coral); }"));
+  assert.ok(css.includes("body.page-check-v46 .pdp-price-fact-v.is-flat { color: var(--ex-sub); }"));
+  assert.ok(css.includes("body.page-explore-v4 .sc-ph.img-fb-mono, body.page-explore-v4 .ex-reco-ill.img-fb-mono {"));
+  assert.ok(css.includes("body.page-check-v46 .pdp-price-fact:last-child:nth-child(odd) { grid-column: 1 / -1; }"));
+});
+
+t("v4.8 fix: /explore search with no indexable token (punctuation / jamo-only) returns 0 results instead of claiming the whole 983-product catalog", () => {
+  const bang = exploreItems(snap, "all", "popular", 1, "!!!");
+  assert.equal(bang.total, 0);
+  assert.equal(bang.items.length, 0);
+  assert.equal(bang.q, "!!!");
+  assert.equal(exploreItems(snap, "all", "popular", 1, "ㅁㄴㅇㄹ").total, 0, "jamo-only query matches nothing");
+  assert.equal(exploreItems(snap, "all", "popular", 1, "에어팟").total, 1, "normal query still filters");
+  assert.equal(exploreItems(snap, "all", "popular", 1, "").total, 983, "empty query still shows the full catalog");
+  const h = renderExplore({ snap, freshness: null, prices: {}, cat: "all", sort: "popular", page: 1, q: "!!!", hydrate: null });
+  assert.ok(h.includes("data-total-count>0개<"));
+  assert.ok(h.includes("‘!!!’와 일치하는 제품을 찾지 못했어요"));
+  assert.ok(!h.includes("data-total-count>983개<"), "no longer reports the whole catalog as the search result");
+  assert.ok(h.includes("<title>‘!!!’ 검색 결과 — 둘러보기 | 팩트쇼핑</title>"));
+});
+
+t("v4.8 fix: /check empty-query page (e.g. q=무료배송 → cleanQuery empty) gets a clean title/description instead of ‘’, 순위에 없음", () => {
+  const payload = emptyPayload(snap, "무료배송", { message: "검색어가 비어 있어요. 상품·브랜드·장소 이름을 입력해 주세요." });
+  assert.equal(payload.query, "");
+  const html = renderCheck({ snap, payload, freshness: null, canonical: "x", prices: {} });
+  assert.ok(html.includes("<title>검색어가 비어 있어요 | 팩트쇼핑</title>"));
+  assert.ok(html.includes('property="og:title" content="검색어가 비어 있어요 | 팩트쇼핑"'));
+  assert.ok(html.includes("검색어가 비어 있어요.</h1>"));
+  assert.ok(!html.includes("‘’"), "no empty quote title/description");
+  assert.ok(!html.includes("‘’은(는)"));
+});
+
+t("v4.8 image fallback: product <img> carries data-fb-mono (explore card · weekly reco · /check hero, no extra SSR markup) + app.js capture error handler swaps a broken photo for its monogram placeholder", () => {
+  const item = snap.items["airpods-pro-3"];
+  const payload = snapshotPayload(snap, item, { query: item.name });
+  const live = { configured: true, matched: true, amount: 259190, mall: "G마켓", image: "https://img.example/airpods.jpg", imageSource: { mall: "G마켓", title: item.name }, links: priceLinks(item.name) };
+  const html = renderCheck({ snap, payload, freshness: null, canonical: "x", prices: { [item.name]: live }, reviews: null });
+  assert.ok(/<img class="pdp-photo-img" src="https:\/\/img\.example\/airpods\.jpg"[^>]*data-fb-mono="애"/.test(html), "PDP photo carries its monogram letter for the JS fallback");
+  assert.ok(!html.includes("data-img-fb hidden"), "no duplicate hidden placeholder markup in SSR");
+  const products = exploreItems(snap, "all", "popular", 1, "").items.filter((it) => !isBrandEntry(it)).slice(0, 3);
+  const prices = {};
+  for (const it of products) prices[it.name] = { configured: true, matched: true, amount: 10000, image: "https://img.example/x.jpg", mall: "X", links: priceLinks(it.name) };
+  const ex0 = renderExplore({ snap, freshness: null, prices: {}, cat: "all", sort: "popular", page: 1, q: "", hydrate: null });
+  const recoSlug = (ex0.match(/data-reco-slug="([^"]+)"/) || [])[1];
+  const recoItem = recoSlug ? snap.items[recoSlug] : null;
+  assert.ok(recoItem, "weekly reco item found");
+  prices[recoItem.name] = { configured: true, matched: true, amount: 10000, image: "https://img.example/reco.jpg", mall: "X", links: priceLinks(recoItem.name) };
+  const ex = renderExplore({ snap, freshness: null, prices, cat: "all", sort: "popular", page: 1, q: "", hydrate: null });
+  assert.ok(/<img class="sc-img"[^>]*data-fb-mono="[^"]"/.test(ex), "explore card photo carries data-fb-mono");
+  assert.ok(/<img class="ex-reco-img"[^>]*data-fb-mono="[^"]"/.test(ex), "weekly reco photo carries data-fb-mono");
+  assert.ok(!ex.includes("data-img-fb hidden"), "explore payload stays slim (no hidden duplicate placeholders)");
+  const app = fs.readFileSync(path.join(ROOT, "public", "app.js"), "utf8");
+  assert.ok(app.includes('document.addEventListener("error"') && app.includes("data-img-failed") && app.includes('getAttribute("data-fb-mono")'));
+  assert.ok(app.includes('closest(".pdp-photo")') && app.includes('classList.add("is-empty")') && app.includes('pm.className = "pdp-mono"'));
+  assert.ok(app.includes('" img-fb-mono"') && app.includes('closest("[data-thumb]")') && app.includes('setAttribute("data-thumb", "placeholder")'));
+});
+
+t("v4.8 worker wiring: /check SSR + /api/fragments attach price history for the product's own price, /api/price returns history, health reports the KV history config (all imported symbols exist)", () => {
+  const worker = fs.readFileSync(path.join(ROOT, "src", "worker.js"), "utf8");
+  for (const sym of ["PRICE_HISTORY_MAX", "PRICE_HISTORY_TTL", "PRICE_HISTORY_VERSION", "PRICE_HISTORY_PREFIX"]) {
+    const imported = new RegExp(`import \\{[^}]*\\b${sym}\\b[^}]*\\} from \\"\\./lib/price\\.js\\"`, "s").test(worker);
+    assert.ok(imported, "worker imports " + sym);
+    assert.ok(worker.includes(`${sym},`) || worker.includes(sym), "worker uses " + sym);
+  }
+  assert.ok((worker.match(/attachPriceHistory\(env, /g) || []).length >= 3, "SSR /check, /check?q= and /api/fragments attach history");
+  assert.ok(worker.includes("await withPriceHistory(env, price, price.query || q)"), "/api/price returns price.history");
+  assert.ok(worker.includes('key_prefix: PRICE_HISTORY_PREFIX') && worker.includes("max_days: PRICE_HISTORY_MAX"));
+  assert.ok(worker.includes('const HTML_CACHE_TAG = "v48";'));
 });
 
 console.log(`\nUNIT ${passed}/${passed + fails.length} passed`);if (fails.length) { console.log(fails.join("\n")); process.exit(1); }
