@@ -619,7 +619,7 @@ function kstDateStr(now = Date.now()) {
 function v4Thumb(it, price, size = 40) {
   const live = !!(price && price.configured && price.matched && price.image);
   if (live) {
-    return `<span class="v4-thumb is-live" data-thumb="live"><img src="${esc(price.image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span class="v4-thumb-src">Google Shopping</span></span>`;
+    return `<span class="v4-thumb is-live" data-thumb="live"><img src="${esc(price.image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span>`;
   }
   const kind = thumbKind(it);
   return `<span class="v4-thumb" data-thumb="svg" data-thumb-kind="${esc(kind)}" aria-hidden="true">${illustration(kind, size)}</span>`;
@@ -664,16 +664,18 @@ function v4Duel(duel, snap, prices, now) {
     const it = s.it;
     const sc = scoreShown(s.fs);
     const cs = it.consensus || {};
-    const consTxt = `AI ${cs.of || 6}곳 중 ${cs.mentioned ?? 0}곳 언급${cs.meanRank !== null && cs.meanRank !== undefined ? ` · 평균 ${cs.meanRank}위` : ""}`;
+    const of = cs.of || 6;
+    const mentioned = cs.mentioned ?? 0;
+    const meanTxt = cs.meanRank !== null && cs.meanRank !== undefined ? `평균 ${cs.meanRank}위` : "";
     return `<button class="dc-side${idx === winIdx ? " is-winner" : ""}" type="button" data-duel-pick="${esc(it.slug)}" data-score="${sc.exact === null ? "" : esc(String(sc.exact))}" data-shown="${sc.text === null ? "" : esc(sc.text)}" aria-pressed="false">
-      <span class="dc-top">
-        <span class="dc-score" data-dc-score title="팩트 점수"><span class="dc-q" aria-hidden="true">?</span><strong class="dc-n" data-dc-n>${sc.text === null ? "-" : esc(sc.text)}</strong><span class="dc-u">점</span></span>
-        ${v4Thumb(it, priceEntry(prices, it.name), 40)}
-      </span>
+      <span class="dc-top">${v4Thumb(it, priceEntry(prices, it.name), 40)}</span>
+      <span class="dc-score" data-dc-score title="팩트 점수"><span class="dc-q" aria-hidden="true">?</span><strong class="dc-n" data-dc-n>${sc.text === null ? "-" : esc(sc.text)}</strong><span class="dc-u">점</span></span>
       <span class="dc-name">${esc(it.name)}</span>
-      <span class="dc-cons" data-dc-cons>${esc(consTxt)}</span>
-      <span class="dc-flag dc-picked" data-dc-picked>내 선택</span>
-      ${idx === winIdx ? `<span class="dc-flag dc-win" data-dc-win>승리 ${icon("trophy", "", 12)}</span>` : ""}
+      <span class="dc-cons" data-dc-cons><span class="dc-cons-l">AI ${mentioned}/${of} 언급</span>${meanTxt ? `<span class="dc-cons-l">${esc(meanTxt)}</span>` : ""}</span>
+      <span class="dc-flags">
+        <span class="dc-flag dc-picked" data-dc-picked>${icon("check", "", 12)}<span>내 선택</span></span>
+        ${idx === winIdx ? `<span class="dc-flag dc-win" data-dc-win>${icon("trophy", "", 12)}<span>승리</span></span>` : ""}
+      </span>
     </button>`;
   };
   return `<div class="duel-cmp" data-duel="${esc(duel.a.slug)}-${esc(duel.b.slug)}" data-duel-date="${esc(kstDateStr(now))}" data-duel-win="${winIdx === -1 ? "" : esc([duel.a.slug, duel.b.slug][winIdx])}">
@@ -721,6 +723,7 @@ function v4Reco(snap, prices) {
     <p class="vw-sub"><span class="vw-sub-pre" data-reco-pre>지금 많이 찾는</span><a class="vw-pill" href="/ranking?cat=${encodeURIComponent(def.key)}" data-reco-pill>${esc(catName)}</a><span class="vw-sub-post" data-reco-post>1위 제품</span></p>
     <a class="reco-card" href="${esc(checkPath(def.it.slug))}" data-reco-card>
       <span class="reco-left">
+        <span class="reco-kicker">팩트 점수</span>
         <span class="reco-score"><strong data-reco-score>${sc.text === null ? "-" : esc(sc.text)}</strong><span>점</span></span>
         <span class="reco-basis" data-reco-basis>${esc(def.basis)}</span>
       </span>
@@ -975,8 +978,6 @@ export function renderExplore({ snap, freshness, simQuery = "", prices = {}, cat
     </div>
     <div class="ex-sl-art" aria-hidden="true">
       <span class="ex-2027">2027</span>
-      <span class="ex-sl-ill a">${illustration("bag", 44)}</span>
-      <span class="ex-sl-ill b">${illustration("fashion", 44)}</span>
     </div>
   </article>`;
   const slide2 = `<article class="ex-slide ex-slide-coral" data-slide="1" aria-label="기획전 2: 이주의 만장일치">
@@ -1322,7 +1323,23 @@ function verdictComment(p, fs) {
   const checkTxt = (m === 0 || s < 50)
     ? "구매 전에 최저가와 실사용 후기를 꼭 확인하고, 대체 1위 제품과 비교해 보세요."
     : "구매 전에 최저가를 확인하고, 실사용 후기와 대체 1위 제품도 함께 비교해 보세요.";
-  const provTxt = fs.provisional ? "가격·평점 데이터가 연결되기 전이라 측정 가능한 항목만으로 100점 환산한 잠정 점수예요." : "";
+  // 잠정 환산 문구는 실제로 측정된 항목에 맞춰 동적으로 분기한다 — 가격이 연결돼 있는데 "가격이 연결되기 전"이라고 말하지 않는다.
+  let provTxt = "";
+  if (fs.provisional) {
+    const parts = fs.parts || {};
+    const priceOn = !!(parts.price && parts.price.measured);
+    const ratingOn = !!(parts.rating && parts.rating.measured);
+    if (priceOn && !ratingOn) provTxt = "실구매 평점이 연결되기 전이라 측정 가능한 항목만으로 100점 환산한 잠정 점수예요.";
+    else if (!priceOn && ratingOn) provTxt = "최저가 데이터가 연결되기 전이라 측정 가능한 항목만으로 100점 환산한 잠정 점수예요.";
+    else if (!priceOn && !ratingOn) provTxt = "가격·평점 데이터가 연결되기 전이라 측정 가능한 항목만으로 100점 환산한 잠정 점수예요.";
+    else {
+      const miss = FACT_SCORE_PART_ORDER.filter((k) => k !== "price" && k !== "rating" && !(parts[k] && parts[k].measured))
+        .map((k) => ({ stability: "순위 안정성", ai: "AI 합의" }[k] || k));
+      provTxt = miss.length
+        ? `${miss.join("·")} 데이터가 충분하지 않아 측정 가능한 항목만으로 100점 환산한 잠정 점수예요.`
+        : "일부 항목이 아직 측정되지 않아 측정 가능한 항목만으로 100점 환산한 잠정 점수예요.";
+    }
+  }
   return [head, aiTxt, catTxt, trendTxt, checkTxt, provTxt].filter(Boolean).join(" ");
 }
 
@@ -1338,7 +1355,9 @@ function ckPriceBar(p, prices) {
     : `<p class="ck-price-src"><a href="${esc(links.naver)}" target="_blank" rel="noopener">네이버 쇼핑</a> · <a href="${esc(links.danawa)}" target="_blank" rel="noopener">다나와</a>에서</p>`;
   const infoTxt = live
     ? "Serper.dev Google Shopping에서 받은 실제 최저가·판매처예요(72시간 캐시). 구매 전 판매처와 옵션을 한 번 더 확인하세요."
-    : "가짜 가격은 표시하지 않아요. Serper.dev Google Shopping(SERPER_API_KEY)이 연결되면 실제 최저가·판매처가 여기에 표시되고, 지금은 네이버 쇼핑·다나와에서 바로 확인할 수 있어요.";
+    : price.configured
+      ? "이 제품은 일치하는 최저가를 찾지 못했어요. 가짜 가격은 표시하지 않고 네이버 쇼핑·다나와 바로가기만 보여 드려요."
+      : "가짜 가격은 표시하지 않아요. Serper.dev Google Shopping(SERPER_API_KEY)이 연결되면 실제 최저가·판매처가 여기에 표시되고, 지금은 네이버 쇼핑·다나와에서 바로 확인할 수 있어요.";
   return `<section class="ck-price" data-ck-price data-slot="price" data-price="${live ? "live" : "compare"}" data-price-q="${esc(p.name)}">
     <div class="ck-price-main">
       <span class="ck-price-lbl">최저가</span>
@@ -1425,9 +1444,13 @@ function ckPanelPrice(p, fs, prices) {
     </div>`;
   }
   const coupang = links.coupang || `https://www.coupang.com/np/search?q=${encodeURIComponent(p.name)}`;
+  const keyOff = /SERPER_API_KEY/.test(String(part.detail || ""));
+  const priceNote = keyOff
+    ? `가격 경쟁력은 같은 카테고리 실제 최저가 표본이 3개 이상 있어야 채점해요. 지금은 <code>SERPER_API_KEY</code>가 연결되지 않아 점수를 만들지 않았어요(미연결 / ${part.max}점). 연결되면 카테고리 중앙값 대비 저렴한 정도와 대체 판매처가 여기에 표시됩니다.`
+    : `가격 경쟁력은 같은 카테고리 실제 최저가 표본이 3개 이상이고 이 제품의 최저가가 일치해야 채점해요. 이 제품은 지금 채점하지 못했어요(${esc(part.detail)} · 미측정 / ${part.max}점). 최저가가 확인되면 카테고리 중앙값 대비 저렴한 정도와 대체 판매처가 여기에 표시됩니다.`;
   return `<div class="ck-panel-body">
     <p class="ck-panel-lead">${esc(part.detail)}</p>
-    <p class="ck-panel-note">가격 경쟁력은 같은 카테고리 실제 최저가 표본이 3개 이상 있어야 채점해요. 지금은 <code>SERPER_API_KEY</code>가 연결되지 않아 점수를 만들지 않았어요(미연결 / ${part.max}점). 연결되면 카테고리 중앙값 대비 저렴한 정도와 대체 판매처가 여기에 표시됩니다.</p>
+    <p class="ck-panel-note">${priceNote}</p>
     <div class="ck-links">
       <a href="${esc(links.naver)}" target="_blank" rel="noopener" data-price-link="naver">네이버 쇼핑 최저가 ${icon("arrowUpRight", "", 12)}</a>
       <a href="${esc(links.danawa)}" target="_blank" rel="noopener" data-price-link="danawa">다나와 최저가 ${icon("arrowUpRight", "", 12)}</a>

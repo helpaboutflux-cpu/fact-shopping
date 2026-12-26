@@ -1530,6 +1530,84 @@ t("pickBestOffers: phone-case / foam-tip / secondhand-mall offers are rejected; 
   assert.equal(stationery[0].price, 12000);
 });
 
+
+// ---------- v4.1: 홈 비교 카드 레이아웃 · /check 잠정 코멘트 분기 · OG 브랜드 통일 · explore 배너 ----------
+
+t("home v4.1: duel sides use compact two-line consensus + SVG icon badges, no CSS watermark overlay on thumbnails", () => {
+  const html = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
+  assert.ok(html.includes('class="dc-flags"') && html.includes('class="dc-flag dc-picked"') && html.includes('class="dc-flag dc-win"'));
+  assert.ok((html.match(/class="dc-cons-l">/g) || []).length >= 4, "two consensus lines per side");
+  assert.ok(/class="dc-cons-l">AI \d\/6 언급<\/span>/.test(html));
+  assert.ok(html.includes('class="dc-cons-l">평균 '));
+  assert.ok(!html.includes("AI 6곳 중 2곳"), "no awkward long consensus sentence in the narrow duel card");
+  assert.ok(!html.includes("v4-thumb-src"), "no CSS 'Google Shopping' watermark label on thumbnails");
+  assert.ok(html.includes('class="dc-side is-winner"') || /class="dc-side/.test(html));
+  assert.ok(!/\p{Extended_Pictographic}/u.test(html), "no emoji in badges");
+  const lgName = snap.items["lg-cordzero-a9"].name;
+  const live = renderHome({ snap, freshness: null, now: Date.parse("2026-12-26T02:15:00Z"), prices: { [lgName]: { configured: true, matched: true, amount: 1200000, image: "https://example.com/a.jpg", links: priceLinks(lgName) } } });
+  assert.ok(live.includes('<span class="v4-thumb is-live" data-thumb="live"><img src="https://example.com/a.jpg"'), "live thumb is an image-only well");
+  assert.ok(!live.includes("v4-thumb-src"));
+});
+
+t("renderCheck v4.1: 잠정 코멘트는 실제 측정 항목에 맞춰 동적 분기 (가격 O·평점 X / 가격 X·평점 O / 둘 X / 둘 O)", () => {
+  const item = snap.items["airpods-pro-3"];
+  const payload = snapshotPayload(snap, item, { query: "애플 에어팟 프로 3" });
+  const base = { snap, payload, freshness: null, canonical: "x", reviews: null };
+  const priceOnly = {
+    [item.name]: { configured: true, matched: true, amount: 329000 },
+    "Samsung Galaxy Buds 4 Pro": { configured: true, matched: true, amount: 279000 },
+    "소니 WH-1000XM6": { configured: true, matched: true, amount: 449000 },
+  };
+  const h1 = renderCheck({ ...base, prices: priceOnly });
+  assert.ok(h1.includes("실구매 평점이 연결되기 전이라 측정 가능한 항목만으로 100점 환산한 잠정 점수예요."));
+  assert.ok(!h1.includes("가격·평점 데이터가 연결되기 전"), "must not claim price is missing when price is measured");
+  const ratingOnly = { [item.name]: { configured: true, matched: true, amount: 329000, rating: 4.8, ratingCount: 920 } };
+  const h2 = renderCheck({ ...base, prices: ratingOnly });
+  assert.ok(h2.includes("최저가 데이터가 연결되기 전이라 측정 가능한 항목만으로 100점 환산한 잠정 점수예요."));
+  assert.ok(!h2.includes("가격·평점 데이터가 연결되기 전"));
+  const h3 = renderCheck({ ...base, prices: {} });
+  assert.ok(h3.includes("가격·평점 데이터가 연결되기 전이라 측정 가능한 항목만으로 100점 환산한 잠정 점수예요."));
+  const both = { ...priceOnly, ...ratingOnly };
+  const h4 = renderCheck({ ...base, prices: both });
+  const verdict = h4.match(/data-ck-verdict>([\s\S]*?)<\/p>/)[1];
+  assert.ok(!verdict.includes("잠정 점수예요") && !verdict.includes("연결되기 전"), "both measured → final score, no provisional wording");
+  assert.ok(!h4.includes('data-fact-provisional="1"') && h4.includes('data-fact-provisional="0"'));
+});
+
+t("v4.1 OG/타이틀: 모든 화면의 title·og:*·twitter:*가 '팩트쇼핑'으로 통일, '팩트배지' 없음", () => {
+  const pages = [
+    renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z") }),
+    renderExplore({ snap, freshness: null, prices: {}, cat: "all" }),
+    renderRanking({ snap, freshness: null, prices: {}, cat: "all" }),
+    renderCheck({ snap, payload: snapshotPayload(snap, snap.items["airpods-pro-3"], { query: "애플 에어팟 프로 3" }), freshness: null, canonical: "x", prices: {} }),
+    renderAbout({ snap, freshness: null }),
+    renderSaved({ snap, freshness: null }),
+  ];
+  for (const html of pages) {
+    assert.ok(!html.includes("팩트배지"), "old brand must not appear");
+    const m = html.match(/<title>(.*?)<\/title>/);
+    assert.ok(m && m[1].includes("팩트쇼핑"), m && m[1]);
+    assert.ok(/property="og:title" content="[^"]*팩트쇼핑/.test(html));
+    assert.ok(/name="twitter:title" content="[^"]*팩트쇼핑/.test(html));
+    assert.ok(/property="og:description" content="[^"]+"/.test(html) && /name="twitter:description" content="[^"]+"/.test(html));
+    assert.ok(/property="og:site_name" content="팩트쇼핑/.test(html));
+  }
+});
+
+t("v4.1 CSS: duel overflow guards + white contain thumbnail well + explore banner backgrounds", () => {
+  const css = fs.readFileSync(path.join(ROOT, "public", "styles.css"), "utf8");
+  assert.ok(css.includes(".dc-side {") && /\.dc-side \{[^}]*min-width: 0;[^}]*overflow: hidden;/.test(css));
+  assert.ok(/\.dc-name \{[^}]*word-break: keep-all;/.test(css));
+  assert.ok(/\.v4-thumb \{[^}]*background: #fff;/.test(css) && /object-fit: contain/.test(css));
+  assert.ok(!css.includes(".v4-thumb-src"), "old CSS watermark class removed");
+  assert.ok(css.includes('url("/banners/banner-2027.jpg")') && css.includes('url("/banners/banner-consensus.jpg")') && css.includes('url("/banners/banner-rising.jpg")'));
+  assert.ok(/\.sc-img \{[^}]*object-fit: contain;/.test(css), "explore catalog images use contain on white");
+  for (const f of ["banner-2027.jpg", "banner-consensus.jpg", "banner-rising.jpg"]) {
+    const st = fs.statSync(path.join(ROOT, "public", "banners", f));
+    assert.ok(st.size > 10000 && st.size < 250000, `${f} should be a lightweight optimized image (${st.size}B)`);
+  }
+});
+
 console.log(`\nUNIT ${passed}/${passed + fails.length} passed`);
 if (fails.length) { console.log(fails.join("\n")); process.exit(1); }
 

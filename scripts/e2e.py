@@ -820,7 +820,7 @@ def run_browser():
               and pg.locator(".dc-side [data-dc-cons]").first.evaluate("el => getComputedStyle(el).opacity") == "1"
               and all(re.search(r"\d+(\.\d+)?", t) for t in pg.locator(".dc-side .dc-n").all_inner_texts())
               and all("점" in t for t in pg.locator(".dc-side .dc-score").all_inner_texts())
-              and all(t.startswith("AI 6곳 중") for t in pg.locator(".dc-side [data-dc-cons]").all_inner_texts())
+              and all(re.search(r"AI \d/6 언급", t) for t in pg.locator(".dc-side [data-dc-cons]").all_inner_texts())
               and pg.locator(".dc-side.is-picked").count() == 1 and pg.locator(".dc-side.is-picked").get_attribute("data-duel-pick") == pick_slug
               and pg.locator(".dc-side.is-picked [data-dc-picked]").is_visible()
               and (win_slug == "" or (pg.locator(".dc-side.is-winner").count() == 1
@@ -1020,9 +1020,10 @@ def run_browser():
         s1_txt = pg.locator(".ex-slide-newyear").inner_text(); s2_txt = pg.locator(".ex-slide-coral").inner_text(); s3_txt = pg.locator(".ex-slide-royal").inner_text()
         check("desktop explore v4: slide 1 새해는 새로운 마음으로 + 2027 typography + 제품 둘러보기 > button",
               "새해는" in s1_txt and "새로운 마음으로." in s1_txt and pg.locator(".ex-2027").inner_text().strip() == "2027"
-              and "제품 둘러보기" in pg.locator(".ex-slide-newyear .ex-sl-btn").inner_text() and pg.locator(".ex-slide-newyear .ex-sl-ill").count() >= 1)
+              and "제품 둘러보기" in pg.locator(".ex-slide-newyear .ex-sl-btn").inner_text() and "banner-2027.jpg" in slide_bgs[0])
         check("desktop explore v4: slides 2–3 real-data banners with distinct palettes (navy · coral · royal blue — not green-locked), no fake discounts",
               all(b and "gradient" in b for b in slide_bgs) and len(set(slide_bgs)) == 3
+              and "banner-consensus.jpg" in slide_bgs[1] and "banner-rising.jpg" in slide_bgs[2]
               and "만장일치 1위" in s2_txt and "AI 6/6" in s2_txt and "지난주보다 순위가" in s3_txt
               and not re.search(r"% ?할인", pg.locator(".ex-carousel").inner_text()), len(set(slide_bgs)))
         reco_txt = pg.locator(".ex-reco").inner_text()
