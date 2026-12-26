@@ -4,7 +4,7 @@
 //   • AI 6곳 합의 (50)   : 언급한 AI 수(0~6, 최대 30) + 평균 순위(최대 20) — GenRank 실측
 //   • 순위 안정성 (15)   : 최근 4주 순위 변화(+8) + 4주 평균 순위 수준(+7) — GenRank 실측 trend
 //   • 가격 경쟁력 (20)   : 같은 카테고리 가격 중앙값 대비 저렴한 정도 — SERPER_API_KEY 필요
-//   • 실구매 평가 (15)   : Google Shopping rating(최대 10) × ratingCount 신뢰도(최대 5) — SERPER_API_KEY 필요
+//   • 실구매 평가 (15)   : Google Shopping rating(최대 10) × ratingCount 신뢰도(최대 5) — 없으면 /search 리치 스니펫 ratingSummary 사용 — SERPER_API_KEY 필요
 //
 // Honesty rules:
 //   • 측정 불가 항목(키 미연결 가격·평점, 4주 이력 없음)은 점수를 지어내지 않고 `measured:false`로 둔다.
@@ -141,39 +141,76 @@ export function pricePart(price, categoryAmounts = [], opts = {}) {
   };
 }
 
-/** 4) 실구매 평가 — 15점 (평점 10 + 리뷰 수 신뢰도 5). */
-export function ratingPart(price, opts = {}) {
+/** 4) 실구매 평가 — 15점 (평점 10 + 리뷰 수 신뢰도 5).
+ *  v4.3: Google Shopping rating 이 우선, 비어 있으면 /search 유기 결과 리치 스니펫의 ratingSummary 사용.
+ *  둘 다 없으면 점수를 만들지 않고 `별점 없음`(＋ 실사용 후기 N건 · 영상 M건 확인)으로 정직하게 둔다. */
+export function ratingPart(price, opts = {}, ratingSummary = null) {
   const max = FACT_SCORE_WEIGHTS.rating;
+  const counts = opts && opts.reviewCounts ? opts.reviewCounts : null;
+  const rvN = counts && Number(counts.reviews) > 0 ? Math.round(Number(counts.reviews)) : 0;
+  const vdN = counts && Number(counts.videos) > 0 ? Math.round(Number(counts.videos)) : 0;
+  const rvTxt = (rvN || vdN)
+    ? [rvN ? `실사용 후기 ${fmt(rvN)}건` : null, vdN ? `영상 ${fmt(vdN)}건` : null].filter(Boolean).join(" · ") + " 확인"
+    : null;
   const base = {
     key: "rating", label: FACT_SCORE_PART_LABELS.rating, max, score: null, measured: false,
-    rating: null, ratingCount: null, confidence: null, breakdown: null, detail: "", text: `미연결 / ${max}`,
+    rating: null, ratingCount: null, confidence: null, breakdown: null, detail: "", text: `별점 없음 / ${max}`,
+    ratingSource: null, ratingSourceType: null, reviewCounts: { reviews: rvN, videos: vdN }, reviewSummary: rvTxt,
   };
-  if (opts.brand) return { ...base, detail: "브랜드 항목 · 실구매 평점 미표시" };
-  if (!price || !price.configured) return { ...base, detail: "평점 미연결 (SERPER_API_KEY)" };
-  const rating = Number(price.rating);
-  if (!Number.isFinite(rating) || rating <= 0) return { ...base, detail: "평점 정보 없음" };
-  const count = Number(price.ratingCount);
-  const rc = Number.isFinite(count) && count > 0 ? count : 0;
+  if (opts.brand) return { ...base, text: `미연결 / ${max}`, detail: "브랜드 항목 · 실구매 평점 미표시" };
+  const shopRating = price && price.rating !== null && price.rating !== undefined && Number.isFinite(Number(price.rating)) && Number(price.rating) > 0
+    ? Number(price.rating) : null;
+  const sum = ratingSummary && ratingSummary.rating !== null && ratingSummary.rating !== undefined && Number.isFinite(Number(ratingSummary.rating)) && Number(ratingSummary.rating) > 0
+    ? ratingSummary : null;
+  const useSearch = shopRating === null && !!sum;
+  const rating = shopRating !== null ? shopRating : (sum ? Number(sum.rating) : null);
+  if (rating === null) {
+    if (!price || !price.configured) {
+      return { ...base, detail: rvTxt ? `평점 미연결 (SERPER_API_KEY) · ${rvTxt}` : "평점 미연결 (SERPER_API_KEY)" };
+    }
+    return {
+      ...base,
+      detail: rvTxt ? `별점 없음 · ${rvTxt}` : "별점 없음 · 평점 정보 없음",
+      text: `별점 없음 / ${max}`,
+    };
+  }
+  const rawCount = useSearch ? Number(sum.ratingCount) : Number(price.ratingCount);
+  const rc = Number.isFinite(rawCount) && rawCount > 0 ? rawCount : 0;
   const ratingScore = 10 * clamp((rating - 3) / 2, 0, 1);
   const conf = clamp(Math.log10(1 + rc) / Math.log10(1 + 1000), 0, 1);
   const confScore = 5 * conf;
   const score = round1(clamp(ratingScore + confScore, 0, max));
+  let detail;
+  let ratingSource;
+  if (useSearch) {
+    const domain = String(sum.domain || "").trim();
+    const label = String(sum.label || domain || "검색 결과").trim();
+    const methodTxt = sum.method === "snippet" ? "검색 스니펫" : "검색 리치 스니펫";
+    detail = `평점 ${rating.toFixed(1)} · 리뷰 ${fmt(rc)}건 · ${label}${domain ? `(${domain})` : ""} ${methodTxt} 기준 (리뷰 신뢰 가중치 ${Math.round(conf * 100)}%)`;
+    ratingSource = {
+      type: "search", domain: domain || null, label, link: sum.link || null, title: sum.title || null,
+      method: sum.method || "rich-snippet", sourceCount: Number(sum.sourceCount) || 1, sources: Array.isArray(sum.sources) ? sum.sources : [],
+    };
+  } else {
+    detail = `평점 ${rating.toFixed(1)} · 리뷰 ${fmt(rc)}건 (리뷰 신뢰 가중치 ${Math.round(conf * 100)}%)`;
+    ratingSource = { type: "shopping", domain: null, label: price.mall || "Google Shopping", link: price.link || null, title: price.title || null, method: "google-shopping", sourceCount: 1, sources: [] };
+  }
   return {
     ...base, score, measured: true, rating, ratingCount: rc, confidence: round1(conf),
     breakdown: { rating: round1(ratingScore), confidence: round1(confScore) },
-    detail: `평점 ${rating.toFixed(1)} · 리뷰 ${fmt(rc)}건 (리뷰 신뢰 가중치 ${Math.round(conf * 100)}%)`,
+    detail, ratingSource, ratingSourceType: useSearch ? "search" : "shopping",
     text: `${score}/${max}`,
   };
 }
 
 /** Compose the four parts → 100-point score, converting from measurable parts only when some are missing. */
-export function computeFactScore({ item = null, price = null, categoryAmounts = [], unlisted = false, brand = false } = {}) {
+export function computeFactScore({ item = null, price = null, categoryAmounts = [], unlisted = false, brand = false, ratingSummary = null, reviewCounts = null } = {}) {
   const isBrand = brand || !!(item && isBrandEntry(item));
   const parts = {
     ai: aiConsensusPart(item && item.consensus ? item.consensus : null, { unlisted }),
     stability: stabilityPart(item),
     price: pricePart(isBrand ? null : price, isBrand ? [] : categoryAmounts, { brand: isBrand }),
-    rating: ratingPart(isBrand ? null : price, { brand: isBrand }),
+    rating: ratingPart(isBrand ? null : price, { brand: isBrand, reviewCounts }, isBrand ? null : ratingSummary),
   };
   const ordered = FACT_SCORE_PART_ORDER.map((k) => parts[k]);
   const measured = ordered.filter((p) => p.measured);
@@ -182,15 +219,21 @@ export function computeFactScore({ item = null, price = null, categoryAmounts = 
   const raw = round1(measured.reduce((s, p) => s + (Number(p.score) || 0), 0));
   const provisional = measuredMax < FACT_SCORE_TOTAL;
   const score = measuredMax > 0 ? round1(clamp((raw / measuredMax) * FACT_SCORE_TOTAL, 0, FACT_SCORE_TOTAL)) : null;
-  const missingLabels = missing.map((k) => ({ price: "가격", rating: "평점", stability: "순위 안정성", ai: "AI 합의" }[k] || k));
   const partsTxt = measured.map((p) => `${p.label} ${p.score}/${p.max}`).join(" + ");
-  const missTxt = missing.length ? `${missingLabels.join("·")} 미연결` : "4개 항목 모두 측정";
+  // v4.3: rating 미측정은 `별점 없음`으로 표기(키 미연결일 때만 기존 `평점 미연결` 유지).
+  const ratingKeyMissing = !!(parts.rating && /SERPER_API_KEY/.test(String(parts.rating.detail || "")));
+  const missConnectLabels = missing.filter((k) => !(k === "rating" && !ratingKeyMissing))
+    .map((k) => ({ price: "가격", rating: "평점", stability: "순위 안정성", ai: "AI 합의" }[k] || k));
+  const missWords = [];
+  if (missConnectLabels.length) missWords.push(`${missConnectLabels.join("·")} 미연결`);
+  if (missing.includes("rating") && !ratingKeyMissing) missWords.push("별점 없음");
+  const missTxt = missing.length ? missWords.join(" · ") : "4개 항목 모두 측정";
   const basis = measuredMax === 0
     ? "측정 가능한 항목이 없어 점수를 산출하지 않았어요."
     : `${partsTxt} · ${missTxt}${provisional ? ` → 측정 가능 ${measuredMax}점 만점을 100점으로 환산(잠정)` : ""}`;
   const basisShort = measuredMax === 0
     ? "측정 불가"
-    : `${partsTxt}${missing.length ? ` · ${missingLabels.join("·")} 미연결` : ""}`;
+    : `${partsTxt}${missing.length ? ` · ${missTxt}` : ""}`;
   // 순위에 없음: AI가 한 번도 언급하지 않은 것은 “나쁜 제품”이 아니라 아직 미언급·미수집일 수 있으므로
   // ‘매우 낮음’ 대신 공정한 라벨을 쓴다. (AI 0/50 점수 자체는 그대로 유지)
   const band = unlisted
@@ -219,8 +262,10 @@ export function priceAmountsForCategory(items, prices) {
 /**
  * Fact score for a snapshot item given the page's price map and peer items (for the category median).
  * Peers are filtered to the same category (products only) automatically.
+ * v4.3: reviewOpts = { ratingSummary, reviewCounts } lets 실구매 평가 use the /search rich snippet rating
+ * when Google Shopping has no rating for this item.
  */
-export function factScoreForItem(item, prices = {}, peers = []) {
+export function factScoreForItem(item, prices = {}, peers = [], reviewOpts = null) {
   if (!item || item.kind !== "product") return null;
   const isBrand = isBrandEntry(item);
   if (isBrand) {
@@ -231,10 +276,14 @@ export function factScoreForItem(item, prices = {}, peers = []) {
   const seen = new Set();
   const uniq = sameCat.filter((x) => (seen.has(x.name) ? false : (seen.add(x.name), true)));
   const amounts = priceAmountsForCategory(uniq, prices);
-  return computeFactScore({ item, price: prices ? prices[item.name] || null : null, categoryAmounts: amounts });
+  const ratingSummary = reviewOpts && reviewOpts.ratingSummary ? reviewOpts.ratingSummary : null;
+  const reviewCounts = reviewOpts && reviewOpts.reviewCounts ? reviewOpts.reviewCounts : null;
+  return computeFactScore({ item, price: prices ? prices[item.name] || null : null, categoryAmounts: amounts, ratingSummary, reviewCounts });
 }
 
 /** Fact score for a product that is NOT in the GenRank list (AI consensus = 0/50, stability unmeasured). */
-export function factScoreForUnlisted(price = null, categoryAmounts = []) {
-  return computeFactScore({ item: null, price, categoryAmounts, unlisted: true });
+export function factScoreForUnlisted(price = null, categoryAmounts = [], reviewOpts = null) {
+  const ratingSummary = reviewOpts && reviewOpts.ratingSummary ? reviewOpts.ratingSummary : null;
+  const reviewCounts = reviewOpts && reviewOpts.reviewCounts ? reviewOpts.reviewCounts : null;
+  return computeFactScore({ item: null, price, categoryAmounts, unlisted: true, ratingSummary, reviewCounts });
 }

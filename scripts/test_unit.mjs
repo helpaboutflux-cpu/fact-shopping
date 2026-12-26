@@ -24,8 +24,10 @@ import {
   factScoreBand, median, priceAmountsForCategory, FACT_SCORE_TOTAL, FACT_SCORE_WEIGHTS, FACT_SCORE_VERSION,
 } from "../src/lib/score.js";
 import {
-  lookupReviews, reviewsConfigured, reviewQuery, videoQuery, normalizeOrganic, normalizeVideos, reviewKind, domainOf,
+  lookupReviews, reviewsConfigured, reviewQuery, videoQuery, ratingQuery, normalizeOrganic, normalizeVideos, reviewKind, domainOf,
   fallbackReviews, REVIEW_TTL, REVIEW_NOT_FOUND_TTL, REVIEW_PROVIDER, SERPER_SEARCH_ENDPOINT, SERPER_VIDEOS_ENDPOINT, REVIEW_TIMEOUT_MS,
+  REVIEW_CACHE_VERSION, RATING_SEARCH_NUM, parseRatingSnippet, extractRatingSummary, ratingTitleMatches,
+  isRatingSourceDomain, isRatingShopDomain, isListingUrl, ratingSourceLabel,
 } from "../src/lib/reviews.js";
 import { conclusionFor, emptyPayload, snapshotPayload } from "../src/lib/payload.js";
 import { pickEntity } from "../src/lib/genrank.js";
@@ -865,6 +867,9 @@ t("reviews constants: /search + /videos endpoints only, 72h TTL, 6s timeout, que
   assert.equal(REVIEW_TIMEOUT_MS, 6000);
   assert.equal(reviewQuery("샤오미 18 프로맥스"), "샤오미 18 프로맥스 내돈내산 후기 단점");
   assert.equal(videoQuery("샤오미 18 프로맥스"), "샤오미 18 프로맥스 리뷰");
+  assert.equal(ratingQuery("샤오미 18 프로맥스"), "샤오미 18 프로맥스");
+  assert.equal(RATING_SEARCH_NUM, 10);
+  assert.equal(REVIEW_CACHE_VERSION, "v3");
   assert.equal(reviewsConfigured({ SERPER_API_KEY: " k " }), true);
   assert.equal(reviewsConfigured({ SERPER_API_KEY: "" }), false);
   assert.equal(reviewsConfigured({}, " "), false);
@@ -935,7 +940,7 @@ await ta("lookupReviews unconfigured → configured:false, empty lists, 3 exact-
   assert.equal(fb.configured, false);
 });
 
-await ta("lookupReviews success → POST /search (num 6) + /videos (num 4) only, never /images; normalized; 72h Cache API hit", async () => {
+await ta("lookupReviews success → /search(review num 6 + rating num 10) + /videos(num 4) only, never /images; normalized; 72h Cache API hit", async () => {
   store.clear();
   const seen = [];
   globalThis.fetch = async (u, init) => {
@@ -946,6 +951,13 @@ await ta("lookupReviews success → POST /search (num 6) + /videos (num 4) only,
     assert.ok(init.signal);
     const body = JSON.parse(init.body);
     if (String(u) === "https://google.serper.dev/search") {
+      if (body.num === 10) {
+        assert.deepEqual(body, { q: "샤오미 18 프로맥스", gl: "kr", hl: "ko", num: 10 });
+        return new Response(JSON.stringify({ organic: [
+          { title: "샤오미 18 프로맥스 512GB 스마트폰", link: "https://www.coupang.com/vp/products/77", snippet: "실사용 후기 다수", rating: 4.8, ratingCount: 1280, position: 1 },
+          { title: "샤오미 18 프로맥스 512GB 스마트폰 : 다나와 가격비교", link: "https://prod.danawa.com/info/?pcode=88", snippet: "", rating: 4.7, ratingCount: 157, position: 2 },
+        ] }), { status: 200 });
+      }
       assert.deepEqual(body, { q: "샤오미 18 프로맥스 내돈내산 후기 단점", gl: "kr", hl: "ko", num: 6 });
       return new Response(JSON.stringify({ organic: [
         { title: "샤오미 18 프로맥스 한 달 사용 후기 (단점 포함)", link: "https://blog.naver.com/xo/123", snippet: "카메라 색감은 좋은데 발열이 조금 있어요", date: "2026-12-20", position: 1 },
@@ -964,7 +976,9 @@ await ta("lookupReviews success → POST /search (num 6) + /videos (num 4) only,
   };
   const env = { SERPER_API_KEY: "rev-key" };
   const r1 = await lookupReviews(env, "샤오미 18 프로맥스");
-  assert.deepEqual(seen.sort(), ["https://google.serper.dev/search", "https://google.serper.dev/videos"]);
+  assert.equal(seen.length, 3);
+  assert.equal(seen.filter((u) => u === "https://google.serper.dev/search").length, 2);
+  assert.equal(seen.filter((u) => u === "https://google.serper.dev/videos").length, 1);
   assert.ok(seen.every((u) => !u.includes("/images")), "/images must never be called");
   assert.equal(r1.configured, true);
   assert.equal(r1.error, null);
@@ -983,14 +997,24 @@ await ta("lookupReviews success → POST /search (num 6) + /videos (num 4) only,
   assert.equal(r1.partial, false);
   assert.equal(r1.cached, false);
   assert.equal(r1.cacheTtlSeconds, 259200);
-  const keys = [...store.keys()].filter((k) => k.includes("/reviews/v2/"));
+  // v4.3: ratingSummary from the plain-name /search organic rich snippets (largest review count wins)
+  assert.equal(r1.ratingSummary.rating, 4.8);
+  assert.equal(r1.ratingSummary.ratingCount, 1280);
+  assert.equal(r1.ratingSummary.domain, "coupang.com");
+  assert.equal(r1.ratingSummary.label, "쿠팡");
+  assert.equal(r1.ratingSummary.method, "rich-snippet");
+  assert.equal(r1.ratingSummary.sources.length, 2);
+  assert.equal(r1.ratingSummary.sources[1].domain, "prod.danawa.com");
+  assert.equal(r1.ratingSummary.sources[1].rating, 4.7);
+  const keys = [...store.keys()].filter((k) => k.includes("/reviews/v3/"));
   assert.equal(keys.length, 1);
   assert.ok(store.get(keys[0]).headers["cache-control"].includes("max-age=259200"));
   const r2 = await lookupReviews(env, "샤오미 18 프로맥스");
   assert.equal(r2.cached, true);
   assert.equal(r2.cacheSource, "cache-api");
   assert.equal(r2.reviews.length, 3);
-  assert.equal(seen.length, 2, "cached call must not hit Serper again");
+  assert.equal(r2.ratingSummary.rating, 4.8);
+  assert.equal(seen.length, 3, "cached call must not hit Serper again");
 });
 
 await ta("lookupReviews KV secondary cache: expirationTtl 259200, kv hit → cacheSource 'kv'", async () => {
@@ -1009,13 +1033,13 @@ await ta("lookupReviews KV secondary cache: expirationTtl 259200, kv hit → cac
   assert.equal(r1.cached, false);
   assert.equal(writes.length, 1);
   assert.equal(writes[0].o.expirationTtl, 259200);
-  assert.ok(writes[0].k.startsWith("reviews:v2:"));
+  assert.ok(writes[0].k.startsWith("reviews:v3:"));
   store.clear();
   const r2 = await lookupReviews(env, "샤오미 18 프로맥스");
   assert.equal(r2.cached, true);
   assert.equal(r2.cacheSource, "kv");
   assert.equal(r2.reviews.length, 1);
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);
 });
 
 await ta("lookupReviews partial failure (search 500, videos ok) → partial:true, videos kept, no throw", async () => {
@@ -1028,9 +1052,11 @@ await ta("lookupReviews partial failure (search 500, videos ok) → partial:true
   assert.equal(r.configured, true);
   assert.equal(r.partial, true);
   assert.equal(r.failed.search, "HTTP 500");
+  assert.equal(r.failed.rating, "HTTP 500");
   assert.equal(r.failed.videos, null);
   assert.equal(r.reviews.length, 0);
   assert.equal(r.videos.length, 1);
+  assert.equal(r.ratingSummary, null);
   assert.equal(r.error, null);
 });
 
@@ -1045,7 +1071,7 @@ await ta("lookupReviews both 429 → honest fallback note, retryable, not cached
   assert.deepEqual(r.reviews, []);
   assert.equal(store.size, 0);
   await lookupReviews({ SERPER_API_KEY: "k" }, "샤오미 18 프로맥스");
-  assert.equal(calls, 4, "two calls per lookup, nothing cached on error");
+  assert.equal(calls, 6, "three calls per lookup (review search + videos + rating search), nothing cached on error");
 });
 
 await ta("lookupReviews timeout → error timeout, honest note, not cached", async () => {
@@ -1068,7 +1094,7 @@ await ta("lookupReviews configured but zero results → 30-minute negative cache
   assert.equal(r.error, null);
   assert.equal(r.reviews.length, 0);
   assert.equal(r.cacheTtlSeconds, REVIEW_NOT_FOUND_TTL);
-  const key = [...store.keys()].find((k) => k.includes("/reviews/v2/"));
+  const key = [...store.keys()].find((k) => k.includes("/reviews/v3/"));
   assert.ok(key && store.get(key).headers["cache-control"].includes("max-age=1800"));
 });
 
@@ -1190,6 +1216,252 @@ t("실구매 평가 part (15): rating × ratingCount confidence; missing rating 
   assert.equal(mid.score, 13);
   const low = ratingPart({ configured: true, rating: 3.0, ratingCount: 0 });
   assert.equal(low.score, 0);
+});
+
+t("v4.3 parseRatingSnippet: 평점/별점/4.8·5/4.8점/★ + 리뷰 157건·상품리뷰999+ 파싱, 잘못된 수치 거절", () => {
+  assert.deepEqual(parseRatingSnippet("평점 4.8 · 리뷰 157건"), { rating: 4.8, ratingCount: 157 });
+  assert.deepEqual(parseRatingSnippet("별점4.8(상품리뷰999+)"), { rating: 4.8, ratingCount: 999 });
+  assert.deepEqual(parseRatingSnippet("만족도 4.6/5 (후기 1,234개)"), { rating: 4.6, ratingCount: 1234 });
+  assert.deepEqual(parseRatingSnippet("리뷰 2,058건 · 4.9점"), { rating: 4.9, ratingCount: 2058 });
+  assert.deepEqual(parseRatingSnippet("★ 4.7"), { rating: 4.7, ratingCount: null });
+  assert.deepEqual(parseRatingSnippet("369,000원 최저가"), { rating: null, ratingCount: null });
+  assert.deepEqual(parseRatingSnippet("0점 리뷰 0건"), { rating: null, ratingCount: null });
+  assert.deepEqual(parseRatingSnippet(""), { rating: null, ratingCount: null });
+});
+
+t("v4.3 ratingTitleMatches: 정확 제품명만 통과 — 액세서리·다른 모델·중고·브랜드-only·목록 페이지 차단", () => {
+  assert.equal(ratingTitleMatches("APPLE 에어팟 프로3 MFHP4KH/A (정품) : 다나와 가격비교", "애플 에어팟 프로 3"), true);
+  assert.equal(ratingTitleMatches("Apple 2025 에어팟 프로 3 USB-C 블루투스 이어폰", "애플 에어팟 프로 3"), true);
+  assert.equal(ratingTitleMatches("애플 에어팟 프로 3", "애플 에어팟 프로 3"), true, "brand word may be omitted when every model token matches");
+  assert.equal(ratingTitleMatches("유플러스 갤럭시 S26 Ultra 256GB", "삼성 갤럭시 S26 울트라"), true, "울트라↔Ultra alias");
+  assert.equal(ratingTitleMatches("다이슨 V15 디텍트 (골드/골드)", "다이슨 V15 디텍트"), true);
+  assert.equal(ratingTitleMatches("에어팟 프로 3 케이스", "애플 에어팟 프로 3"), false, "accessory rejected");
+  assert.equal(ratingTitleMatches("에어팟 프로 3 폼팁", "애플 에어팟 프로 3"), false);
+  assert.equal(ratingTitleMatches("AirPods Pro 2", "애플 에어팟 프로 3"), false, "other model rejected");
+  assert.equal(ratingTitleMatches("갤럭시 버즈3 프로", "애플 에어팟 프로 3"), false, "cross-product rejected");
+  assert.equal(ratingTitleMatches("애플 에어팟 프로 3 중고", "애플 에어팟 프로 3"), false, "used rejected");
+  assert.equal(ratingTitleMatches("다이슨 V15 디텍트 컴플리트 (옐로/니켈)", "다이슨 V15 디텍트"), false, "kit/variant wording rejected");
+  assert.equal(ratingTitleMatches("애플", "애플"), false, "pure brand query never matches");
+  assert.equal(isListingUrl("https://prod.danawa.com/list/?cate=12354676"), true);
+  assert.equal(isListingUrl("https://search.danawa.com/?query=AirPods"), true);
+  assert.equal(isListingUrl("https://www.coupang.com/np/search?q=x"), true);
+  assert.equal(isListingUrl("https://prod.danawa.com/info/?pcode=97405013"), false);
+  assert.equal(isListingUrl("https://www.coupang.com/vp/products/9024163013"), false);
+});
+
+t("v4.3 extractRatingSummary: /search organic 리치 스니펫 별점 합산 + 오매칭 차단", () => {
+  const organic = [
+    { title: "AirPods Pro 3", link: "https://www.apple.com/kr/airpods-pro/", snippet: "소개", position: 1 },
+    { title: "APPLE 에어팟 프로3 MFHP4KH/A (정품) : 다나와 가격비교", link: "https://prod.danawa.com/info/?pcode=97405013", snippet: "", rating: 4.8, ratingCount: 2158, position: 2 },
+    { title: "Apple 2025 에어팟 프로 3 USB-C 블루투스 이어폰", link: "https://www.coupang.com/vp/products/9024163013", snippet: "", rating: 4.8, ratingCount: 25718, position: 4 },
+    { title: "에어팟 프로 3 케이스", link: "https://www.coupang.com/vp/products/111", snippet: "", rating: 4.9, ratingCount: 5000, position: 5 },
+    { title: "에어팟 프로 2", link: "https://prod.danawa.com/info/?pcode=2", snippet: "", rating: 4.5, ratingCount: 9000, position: 6 },
+    { title: "애플 에어팟 프로 3 후기", link: "https://blog.naver.com/x/1", snippet: "평점 5.0 리뷰 999건", rating: 5, ratingCount: 999, position: 7 },
+    { title: "에어팟5/프로3 : 다나와 가격비교", link: "https://prod.danawa.com/list/?cate=12354676", snippet: "APPLE 에어팟 프로3 MFHP4KH/A. 별점4.8(상품리뷰999+).", position: 8 },
+  ];
+  const rs = extractRatingSummary(organic, "애플 에어팟 프로 3");
+  assert.equal(rs.rating, 4.8);
+  assert.equal(rs.ratingCount, 25718, "largest review count wins (coupang)");
+  assert.equal(rs.domain, "coupang.com");
+  assert.equal(rs.label, "쿠팡");
+  assert.equal(rs.method, "rich-snippet");
+  assert.equal(rs.sourceCount, 2, "accessory/other model/blog/listing excluded");
+  assert.equal(rs.sources.length, 2);
+  assert.equal(rs.sources[1].domain, "prod.danawa.com");
+  assert.equal(rs.sources[1].ratingCount, 2158);
+
+  // snippet-text fallback (only from a known shop domain; no rich-snippet rating fields)
+  const snip = extractRatingSummary([
+    { title: "APPLE 에어팟 프로3 MFHP4KH/A (정품) : 다나와 가격비교", link: "https://prod.danawa.com/info/?pcode=97405013", snippet: "별점 4.7 · 리뷰 157건", position: 1 },
+  ], "애플 에어팟 프로 3");
+  assert.equal(snip.rating, 4.7);
+  assert.equal(snip.ratingCount, 157);
+  assert.equal(snip.method, "snippet");
+
+  // snippet text on a non-shop domain is ignored; rich-snippet ratings on a blog are ignored
+  assert.equal(extractRatingSummary([
+    { title: "애플 에어팟 프로 3 후기", link: "https://someblog.example/1", snippet: "평점 5.0 리뷰 500건", position: 1 },
+  ], "애플 에어팟 프로 3"), null);
+  assert.equal(extractRatingSummary([
+    { title: "애플 에어팟 프로 3 후기", link: "https://blog.naver.com/x/1", snippet: "", rating: 5, ratingCount: 500, position: 1 },
+  ], "애플 에어팟 프로 3"), null);
+  assert.equal(isRatingSourceDomain("blog.naver.com"), false);
+  assert.equal(isRatingSourceDomain("namu.wiki"), false);
+  assert.equal(isRatingSourceDomain("www.coupang.com"), true);
+  assert.equal(isRatingShopDomain("smartstore.naver.com"), true);
+  assert.equal(isRatingShopDomain("shop.example.com"), false);
+  assert.equal(ratingSourceLabel("prod.danawa.com"), "다나와");
+  assert.equal(ratingSourceLabel("smartstore.naver.com"), "네이버 스마트스토어");
+  assert.equal(ratingSourceLabel("shop.example.com"), "shop.example.com");
+});
+
+await ta("v4.3 lookupReviews: rating /search만 실패해도 리뷰·영상 유지, rating 실패는 failed.rating에만", async () => {
+  store.clear();
+  globalThis.fetch = async (u, init) => {
+    const body = JSON.parse(init.body);
+    if (String(u).endsWith("/videos")) return new Response(JSON.stringify({ videos: [{ title: "리뷰 영상", link: "https://www.youtube.com/watch?v=a", channel: "채널", duration: "1:00" }] }), { status: 200 });
+    if (String(u).endsWith("/search") && body.num === 10) return new Response("bad", { status: 500 });
+    return new Response(JSON.stringify({ organic: [{ title: "후기", link: "https://blog.naver.com/a/1", snippet: "s" }] }), { status: 200 });
+  };
+  const r = await lookupReviews({ SERPER_API_KEY: "k" }, "샤오미 18 프로맥스");
+  assert.equal(r.error, null);
+  assert.equal(r.partial, true);
+  assert.equal(r.failed.rating, "HTTP 500");
+  assert.equal(r.failed.search, null);
+  assert.equal(r.reviews.length, 1);
+  assert.equal(r.videos.length, 1);
+  assert.equal(r.ratingSummary, null);
+});
+
+await ta("v4.3 lookupReviews: 리뷰·영상 실패해도 rating /search 성공 → ratingSummary는 살리고 partial:true", async () => {
+  store.clear();
+  globalThis.fetch = async (u, init) => {
+    const body = JSON.parse(init.body);
+    if (String(u).endsWith("/search") && body.num === 10) return new Response(JSON.stringify({ organic: [
+      { title: "샤오미 18 프로맥스 512GB 스마트폰", link: "https://www.coupang.com/vp/products/77", snippet: "", rating: 4.8, ratingCount: 1280, position: 1 },
+    ] }), { status: 200 });
+    return new Response("err", { status: 503 });
+  };
+  const r = await lookupReviews({ SERPER_API_KEY: "k" }, "샤오미 18 프로맥스");
+  assert.equal(r.error, null);
+  assert.equal(r.partial, true);
+  assert.equal(r.failed.search, "HTTP 503");
+  assert.equal(r.failed.videos, "HTTP 503");
+  assert.equal(r.failed.rating, null);
+  assert.equal(r.ratingSummary.rating, 4.8);
+  assert.equal(r.ratingSummary.ratingCount, 1280);
+  assert.equal(r.reviews.length, 0);
+});
+
+t("v4.3 ratingPart: /shopping 별점 우선 → 없으면 ratingSummary(검색 리치 스니펫) 채점 · 별점 없음 문구", () => {
+  const sum = { rating: 4.8, ratingCount: 25718, domain: "coupang.com", label: "쿠팡", method: "rich-snippet", link: "https://www.coupang.com/vp/products/9024163013", title: "Apple 2025 에어팟 프로 3", sourceCount: 2, sources: [{ domain: "coupang.com", label: "쿠팡", rating: 4.8, ratingCount: 25718 }, { domain: "prod.danawa.com", label: "다나와", rating: 4.8, ratingCount: 2158 }] };
+  const viaSearch = ratingPart({ configured: true, matched: true, amount: 259190, rating: null, ratingCount: null }, {}, sum);
+  assert.equal(viaSearch.measured, true);
+  assert.equal(viaSearch.rating, 4.8);
+  assert.equal(viaSearch.ratingCount, 25718);
+  assert.equal(viaSearch.score, 14); // 9.0 + 5.0
+  assert.equal(viaSearch.ratingSourceType, "search");
+  assert.equal(viaSearch.ratingSource.domain, "coupang.com");
+  assert.ok(viaSearch.detail.includes("쿠팡(coupang.com)"));
+  assert.ok(viaSearch.detail.includes("25,718건"));
+  assert.ok(viaSearch.detail.includes("리치 스니펫"));
+  // /shopping rating wins when both exist
+  const viaShop = ratingPart({ configured: true, matched: true, amount: 259190, rating: 4.6, ratingCount: 1280 }, {}, sum);
+  assert.equal(viaShop.rating, 4.6);
+  assert.equal(viaShop.score, 13);
+  assert.equal(viaShop.ratingSourceType, "shopping");
+  assert.ok(!viaShop.detail.includes("리치 스니펫"));
+  // ratingSummary works even when the price entry is absent (price cache miss)
+  const noPrice = ratingPart(null, {}, sum);
+  assert.equal(noPrice.measured, true);
+  assert.equal(noPrice.score, 14);
+  // no rating → 별점 없음 (+ 실사용 후기 N건 · 영상 M건 확인)
+  const none = ratingPart({ configured: true, matched: true, amount: 1000 }, { reviewCounts: { reviews: 6, videos: 4 } });
+  assert.equal(none.measured, false);
+  assert.equal(none.text, "별점 없음 / 15");
+  assert.equal(none.detail, "별점 없음 · 실사용 후기 6건 · 영상 4건 확인");
+  assert.ok(!none.detail.includes("미연결"));
+  // brand stays on the v4.2 wording
+  const brand = ratingPart(null, { brand: true });
+  assert.equal(brand.measured, false);
+  assert.equal(brand.text, "미연결 / 15");
+  assert.ok(brand.detail.includes("브랜드 항목"));
+});
+
+t("v4.3 computeFactScore: ratingSummary로 실구매 평가가 채워지면 잠정 배지 해제(4개 항목 모두 측정)", () => {
+  const item = snap.items["airpods-pro-3"];
+  const sum = { rating: 4.8, ratingCount: 25718, domain: "coupang.com", label: "쿠팡", method: "rich-snippet", sources: [{ domain: "coupang.com", label: "쿠팡", rating: 4.8, ratingCount: 25718 }] };
+  const price = { configured: true, matched: true, amount: 259190, mall: "G마켓", rating: null, ratingCount: null };
+  const fs = computeFactScore({ item, price, categoryAmounts: [259190, 300000, 350000], ratingSummary: sum, reviewCounts: { reviews: 6, videos: 4 } });
+  assert.equal(fs.parts.rating.measured, true);
+  assert.equal(fs.parts.rating.score, 14);
+  assert.equal(fs.parts.price.measured, true);
+  assert.equal(fs.provisional, false);
+  assert.equal(fs.measuredMax, 100);
+  assert.equal(fs.score, 90); // 47.4 + 11.8 + 16.8(가격) + 14(실구매)
+  assert.ok(fs.basis.includes("4개 항목 모두 측정"));
+  assert.ok(!fs.basis.includes("환산"));
+  assert.ok(fs.basis.includes("실구매 평가 14/15"));
+  // rating via ratingSummary without /shopping rating → no provisional badge; verdict comment switches
+  const fs2 = computeFactScore({ item, price, categoryAmounts: [259190, 300000, 350000] });
+  assert.equal(fs2.provisional, true);
+  assert.equal(fs2.parts.rating.measured, false);
+  assert.ok(fs2.basis.includes("가격"));
+  assert.ok(fs2.basis.includes("별점 없음"));
+  assert.ok(!fs2.basis.includes("평점 미연결"));
+});
+
+t("v4.3 render /check: 실구매 평가 카드 4.8점(검색 리치 스니펫) · 잠정 배지 사라짐 · 출처 표기", () => {
+  const item = snap.items["airpods-pro-3"];
+  const payload = snapshotPayload(snap, item, { query: item.name });
+  const prices = {
+    [item.name]: { configured: true, matched: true, amount: 259190, mall: "G마켓", link: "https://example.com/g", rating: null, ratingCount: null, links: priceLinks(item.name) },
+    "Samsung Galaxy Buds 4 Pro": { configured: true, matched: true, amount: 250000 },
+    "소니 WH-1000XM6": { configured: true, matched: true, amount: 450000 },
+    "Sony WF-1000XM6": { configured: true, matched: true, amount: 300000 },
+    "Bose QuietComfort Ultra Headphones (2nd Gen)": { configured: true, matched: true, amount: 550000 },
+  };
+  const reviews = {
+    configured: true,
+    reviews: [
+      { title: "에어팟 프로 3 후기", link: "https://blog.naver.com/x/1", domain: "blog.naver.com", kind: "네이버 블로그" },
+      { title: "에어팟 프로 3 후기 2", link: "https://www.clien.net/b/2", domain: "clien.net", kind: "커뮤니티" },
+    ],
+    videos: [{ title: "에어팟 프로 3 리뷰", link: "https://www.youtube.com/watch?v=x", channel: "채널" }],
+    counts: { reviews: 2, videos: 1 },
+    ratingSummary: { rating: 4.8, ratingCount: 25718, domain: "coupang.com", label: "쿠팡", method: "rich-snippet", link: "https://www.coupang.com/vp/products/9024163013", title: "Apple 2025 에어팟 프로 3", sourceCount: 2, sources: [{ domain: "coupang.com", label: "쿠팡", rating: 4.8, ratingCount: 25718 }, { domain: "prod.danawa.com", label: "다나와", rating: 4.8, ratingCount: 2158 }] },
+    links: reviewLinks(item.name),
+  };
+  const html = renderCheck({ snap, payload, freshness: null, canonical: "https://factbadge.helpaboutflux.workers.dev/check/airpods-pro-3", prices, reviews });
+  assert.ok(html.includes('data-ck-rating-state="rated"'));
+  assert.ok(html.includes('data-ck-rating-source="search"'));
+  assert.ok(html.includes('data-ck-rating-domain="coupang.com"'));
+  const card = (html.match(/<button[^>]*data-ck-card="rating"[\s\S]*?<\/button>/) || [""])[0];
+  assert.ok(card.includes("4.8") && card.includes("점"), "rating card shows 4.8점");
+  assert.ok(!card.includes("미연결"), "no 미연결 on a rated item");
+  assert.ok(card.includes("쿠팡(coupang.com)") && card.includes("리치 스니펫"));
+  assert.ok(html.includes('data-fact-provisional="0"'));
+  assert.ok(!html.includes('data-fact-provisional="1"'));
+  assert.ok(!html.includes("실구매 평점이 연결되기 전"));
+  assert.ok(html.includes('data-review-live data-review-rating="4.8" data-rating-source="coupang.com"'));
+  assert.ok(html.includes("다른 출처:") && html.includes("다나와(prod.danawa.com) 4.8"));
+  assert.ok(html.includes("실사용 후기 2건 · 영상 1건 확인"));
+  // fragments (client hydration) use the same builders → same rated state
+  const frag = renderFragments({ snap, kind: "check-product", payload, prices, reviews });
+  assert.ok(frag.fragments["ck-analyze"].includes('data-ck-rating-state="rated"'));
+  assert.ok(frag.fragments.factscore.includes('data-fact-provisional="0"'));
+  assert.ok(frag.fragments.factscore.includes("실구매 평가 14/15"));
+  assert.ok(!frag.fragments["ck-hero"].includes("잠정"));
+  assert.ok(!frag.fragments["ck-hero"].includes("실구매 평점이 연결되기 전"));
+});
+
+t("v4.3 render /check: 별점 없음 + 실사용 후기 N건 · 영상 M건 확인 표시(미연결 대신) · 브랜드 문구 유지", () => {
+  const item = snap.items["airpods-pro-3"];
+  const payload = snapshotPayload(snap, item, { query: item.name });
+  const prices = { [item.name]: { configured: true, matched: true, amount: 259190, mall: "G마켓", link: "https://example.com/g", rating: null, ratingCount: null, links: priceLinks(item.name) } };
+  const reviews = {
+    configured: true,
+    reviews: [{ title: "에어팟 프로 3 후기", link: "https://blog.naver.com/x/1", domain: "blog.naver.com", kind: "네이버 블로그" }],
+    videos: [{ title: "에어팟 프로 3 리뷰", link: "https://www.youtube.com/watch?v=x", channel: "채널" }],
+    counts: { reviews: 6, videos: 4 },
+    ratingSummary: null,
+    links: reviewLinks(item.name),
+  };
+  const html = renderCheck({ snap, payload, freshness: null, canonical: "https://factbadge.helpaboutflux.workers.dev/check/airpods-pro-3", prices, reviews });
+  assert.ok(html.includes('data-ck-rating-state="none"'));
+  const card = (html.match(/<button[^>]*data-ck-card="rating"[\s\S]*?<\/button>/) || [""])[0];
+  assert.ok(card.includes("별점 없음"), "card says 별점 없음");
+  assert.ok(!card.includes("미연결"), "card must not say 미연결");
+  assert.ok(card.includes("실사용 후기 6건 · 영상 4건 확인"));
+  assert.ok(html.includes('data-review-summary>실사용 후기 6건 · 영상 4건 확인</p>'));
+  assert.ok(html.includes("data-rating-none"));
+  assert.ok(html.includes("별점 없음 · 실사용 후기 6건 · 영상 4건 확인"));
+  // brand item keeps the v4.2 wording
+  const brandItem = snap.items["이케아"];
+  const brandPayload = snapshotPayload(snap, brandItem, { query: "이케아" });
+  const brandHtml = renderCheck({ snap, payload: brandPayload, freshness: null, canonical: "https://factbadge.helpaboutflux.workers.dev/check/이케아", prices: {}, reviews: null });
+  const bcard = (brandHtml.match(/<button[^>]*data-ck-card="rating"[\s\S]*?<\/button>/) || [""])[0];
+  assert.ok(bcard.includes("미연결") && bcard.includes("브랜드 항목은 실구매 평점을 표시하지 않아요."));
 });
 
 t("잠정 환산: no SERPER key → measurable 65 points rescaled to 100 with provisional flag + basis", () => {

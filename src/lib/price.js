@@ -152,7 +152,7 @@ export function cleanOfferTitle(t) {
     .replace(/\s+/g, " ").trim();
 }
 
-const ACCESSORY_WORDS = [
+export const ACCESSORY_WORDS = [
   "케이스", "필름", "강화유리", "거치대", "커버", "파우치", "호환", "악세서리", "액세서리", "부품",
   "스트랩", "충전기", "케이블", "어댑터", "보호필름", "리필", "범퍼",
   // phone/tablet case & decal wording seen in Google Shopping titles (e.g. "사피아노 카드포켓 다이어리 갤럭시S26울트라")
@@ -164,9 +164,9 @@ const ACCESSORY_WORDS = [
   "필터", "먼지통", "교체용", "교체", "렌탈", "리스", "브러시", "배터리팩", "키링",
   "키트", "홈클리닝", "한쪽구매", "한쪽", "오른쪽 단품", "왼쪽 단품", "컴플리트",
 ];
-const USED_WORDS = ["중고", "리퍼", "리퍼비시", "반품", "전시", "전시품", "개봉"];
+export const USED_WORDS = ["중고", "리퍼", "리퍼비시", "반품", "전시", "전시품", "개봉"];
 // Secondhand / refurb marketplaces show up as the mall (source) name — exclude them too unless the query asks for it.
-const USED_MALL_WORDS = ["중고", "세컨", "리퍼", "번개", "당근", "전시", "반품"];
+export const USED_MALL_WORDS = ["중고", "세컨", "리퍼", "번개", "당근", "전시", "반품"];
 
 function deliveryText(d) {
   if (!d) return null;

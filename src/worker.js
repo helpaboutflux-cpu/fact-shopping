@@ -25,6 +25,7 @@ import {
 import {
   lookupReviewsFast, peekReviews, reviewsConfigured, fallbackReviews, REVIEW_TTL, REVIEW_PROVIDER,
   SERPER_SEARCH_ENDPOINT, SERPER_VIDEOS_ENDPOINT, REVIEW_TIMEOUT_MS, REVIEWS_USES_IMAGES_ENDPOINT,
+  REVIEW_CACHE_VERSION, RATING_SEARCH_NUM,
 } from "./lib/reviews.js";
 import { fetchPageMeta } from "./lib/urlmeta.js";
 import { FACT_SCORE_VERSION, FACT_SCORE_TOTAL, FACT_SCORE_WEIGHTS } from "./lib/score.js";
@@ -478,6 +479,9 @@ export default {
           reviews: {
             configured: reviewsConfigured(env), provider: REVIEW_PROVIDER, endpoint: "/api/reviews",
             endpoints: { search: SERPER_SEARCH_ENDPOINT, videos: SERPER_VIDEOS_ENDPOINT },
+            queries: { reviews: "{q} 내돈내산 후기 단점", videos: "{q} 리뷰", rating: "{q}" },
+            rating_search_num: RATING_SEARCH_NUM, rating_summary: "serper /search organic rich snippet (rating·ratingCount, 정확 제품명 일치 쇼핑몰·상품 페이지만)",
+            cache_version: REVIEW_CACHE_VERSION,
             images_endpoint_used: REVIEWS_USES_IMAGES_ENDPOINT, timeout_ms: REVIEW_TIMEOUT_MS,
             cache_seconds: REVIEW_TTL, cache_hours: Math.round(REVIEW_TTL / 3600),
             cache: { cache_api: true, kv: !!env.PRICE_CACHE },
@@ -527,7 +531,7 @@ export default {
           q = r.resolved.query || "";
         }
         const rev = q ? await lookupReviewsFast(env, q) : fallbackReviews("", env, { note: "리뷰를 조회할 상품명(q)이 비어 있어요." });
-        const cc = (rev.reviews.length || rev.videos.length)
+        const cc = (rev.reviews.length || rev.videos.length || rev.ratingSummary)
           ? `public, max-age=300, s-maxage=${REVIEW_TTL}, stale-while-revalidate=3600`
           : (rev.error ? "no-store" : "public, max-age=60, s-maxage=300");
         return json(rev, 200, { "Cache-Control": cc });

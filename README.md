@@ -1,6 +1,6 @@
 # 팩트쇼핑 (FACT shopping) — 정말로 괜찮은 제품일까요?
 
-**AI 6곳 합의 순위 · 인용 출처 1줄 · 최저가 비교로 고르는 광고 없는 제품 검증 서비스.** (2026-12-26 **v4.2** — 전체 속도·렌더링 최적화(SSR은 캐시 hit 가격만 주입 + 클라이언트 비동기 하이드레이션 · 엣지 HTML 캐시 · snapshot 1회 인덱싱 · 정적 자산 immutable 캐시) + 순수 브랜드명 항목 분리(`isBrandEntry` 385개: 메인 순위·추천·비교·둘러보기 인기 순위에서 제외, 브랜드 `/check`는 브랜드 배지·공식몰 링크만, `/api/price` 브랜드명 즉시 반환) / 2026-12-26 **v4.1** — 홈 `오늘의 비교` 카드 썸네일 넘침 수정·위젯/둘러보기 카드 폴리싱 + 둘러보기 배너 배경 이미지 3장(`/banners/*.jpg`) + `/check` 잠정 코멘트 실제 측정 기준 분기 + OG 메타 `팩트쇼핑` 통일 / 2026-12-26 **v4.0** — 사용자 손그림 3장 그대로: 홈 · 검증 결과(`/check/{slug}`) · 둘러보기(`/explore`) 전면 리디자인 + 라이트/다크 테마 + `SERPER_API_KEY` 실연동)
+**AI 6곳 합의 순위 · 인용 출처 1줄 · 최저가 비교로 고르는 광고 없는 제품 검증 서비스.** (2026-12-26 **v4.3** — `실구매 평가(15점)`에 Serper `/search` 유기 결과 **리치 스니펫 별점 연동**(`ratingSummary`: 제품명이 정확히 일치하는 쿠팡·다나와·스마트스토어·공식몰 상품 페이지의 `rating`·`ratingCount`·스니펫 표기만, 목록·블로그·액세서리·중고·다른 모델 차단) + `미연결` → **`별점 없음 · 실사용 후기 N건 · 영상 M건 확인`** 문구 개선 / 2026-12-26 **v4.2** — 전체 속도·렌더링 최적화(SSR은 캐시 hit 가격만 주입 + 클라이언트 비동기 하이드레이션 · 엣지 HTML 캐시 · snapshot 1회 인덱싱 · 정적 자산 immutable 캐시) + 순수 브랜드명 항목 분리(`isBrandEntry` 385개: 메인 순위·추천·비교·둘러보기 인기 순위에서 제외, 브랜드 `/check`는 브랜드 배지·공식몰 링크만, `/api/price` 브랜드명 즉시 반환) / 2026-12-26 **v4.1** — 홈 `오늘의 비교` 카드 썸네일 넘침 수정·위젯/둘러보기 카드 폴리싱 + 둘러보기 배너 배경 이미지 3장(`/banners/*.jpg`) + `/check` 잠정 코멘트 실제 측정 기준 분기 + OG 메타 `팩트쇼핑` 통일 / 2026-12-26 **v4.0** — 사용자 손그림 3장 그대로: 홈 · 검증 결과(`/check/{slug}`) · 둘러보기(`/explore`) 전면 리디자인 + 라이트/다크 테마 + `SERPER_API_KEY` 실연동)
 
 GenRank.com API v2가 매주 측정한 한국어 색인 AI 6곳(Claude Haiku 5.5 · Gemini 3.5 Flash-Lite · GPT-6 Luna · Google AI Overviews · Naver AI Tab · Naver AI Briefing)의 답변에서 합의 순위·인용 출처·대체 1위를 뽑고, 결과 맨 위에 **3초 결론 + 바로 할 일 3버튼 + 가격 슬롯**을 배치한 **웹 서비스 + 크롬 확장(MV3)** 세트입니다.
 
@@ -25,7 +25,7 @@ GenRank.com API v2가 매주 측정한 한국어 색인 AI 6곳(Claude Haiku 5.5
 # 요구 사항: Node.js 22+ · Cloudflare 계정(무료 플랜) · (선택) Serper.dev 무료 키
 npm install
 
-# 1) 단위·회귀 테스트 — 네트워크 0 (146/146)
+# 1) 단위·회귀 테스트 — 네트워크 0 (155/155)
 node scripts/test_unit.mjs
 
 # 2) 로컬 실행 — .dev.vars.example을 복사해 빈 값을 채운 뒤 (키 없이도 동작)
@@ -45,6 +45,25 @@ python3 scripts/e2e_v42.py
 - 전체 설명은 아래 **로컬 실행 · 테스트 · 배포** 절을 참고하세요.
 
 ---
+
+## v4.3에서 바뀐 것 (2026-12-26 — 실구매 평가 별점 스니펫 연동 + `별점 없음` 문구)
+
+### 1) `/search` 리치 스니펫 별점 → `ratingSummary` (`src/lib/reviews.js`)
+- `lookupReviews`가 기존 `POST /search`(`${q} 내돈내산 후기 단점`, num 6) · `POST /videos`와 함께 **`POST /search` 상품명 그대로**(`q`, num 10)를 병렬 호출합니다. 국내 쇼핑몰은 Google 검색 유기 결과에서 쿠팡·다나와·스마트스토어·공식몰 **상품 페이지에 리치 스니펫 `rating`·`ratingCount`**를 붙여 주기 때문입니다(기존 `/shopping` 응답은 대부분 비어 있음). 모두 `SERPER_API_KEY` 하나로 호출하며 72시간 캐시(`reviews:v3`)를 공유합니다.
+- **별점 추출** — `extractRatingSummary(organic, 상품명)`: 유기 결과 중 **제품명 토큰이 모두 일치**(브랜드 단어 생략 허용, `울트라↔Ultra` 같은 표기 별칭 허용)하는 **쇼핑몰·공식몰 상품 페이지**만 채택합니다. 목록/검색 페이지(`/list/`, `/search`, `search.*`) · 블로그·카페·커뮤니티·위키·영상·뉴스 도메인 · 액세서리(케이스·폼팁·필터·키트…) · 중고/렌탈 · 다른 모델명은 **오매칭 차단** 규칙으로 제외합니다. 리치 스니펫 필드가 없을 때는 같은 쇼핑몰 도메인의 스니펫 텍스트에서만 `평점 4.8`·`별점4.8`·`4.8/5`·`4.8점`·`★ 4.7` + `리뷰 157건`·`상품리뷰999+`를 파싱합니다(`parseRatingSnippet`).
+- **집계 규칙** — 일치한 출처 중 **리뷰 수가 가장 많은 출처**를 대표값으로 쓰고(`rating`·`ratingCount`·`domain`·`label`·`link`·`method`), 일치한 모든 출처(최대 3개)를 `sources`에 남겨 화면에 `쿠팡(coupang.com) 리치 스니펫 실측 기준 · 다른 출처: 다나와(prod.danawa.com) 4.8 · 2,158건`처럼 투명하게 표기합니다. 일치가 없으면 `ratingSummary:null`(가짜 별점 0건).
+- **API 응답**: `{ …, reviews, videos, counts, ratingSummary: { rating, ratingCount, domain, label, title, link, method:"rich-snippet"|"snippet", sourceCount, sources[3] } | null, failed: { search, videos, rating }, partial }`.
+
+### 2) `실구매 평가 (15점)` 연결 (`src/lib/score.js`)
+- `ratingPart(price, opts, ratingSummary)`: **Google Shopping `rating` 우선**, 없으면 **`ratingSummary`로 채점**(같은 산식: 평점 10 × (rating−3)/2 + 리뷰 수 신뢰 5 × log10(1+ratingCount)/log10(1001)). 둘 다 없으면 `별점 없음 / 15`.
+- `computeFactScore` / `factScoreForItem` / `factScoreForUnlisted`가 `{ ratingSummary, reviewCounts }`를 받아 `/check/{slug}` · `/check?q=` · 하이드레이션 조각(`/api/fragments`) 모두에서 동일하게 채점합니다. 가격 · 별점이 모두 측정되면 `잠정` 배지가 사라지고 `4개 항목 모두 측정` 확정 점수가 됩니다(기존 `verdictComment()` 분기 그대로).
+- v4.2 속도 모델 유지: **SSR은 캐시 hit만** 읽고(`peekReviews`), miss는 클라이언트가 `/api/reviews` → `/api/fragments`로 채웁니다. `price:v7` 캐시 버전은 손대지 않았고 `reviews` 캐시만 `v3`로 올렸습니다.
+
+### 3) `미연결` → `별점 없음 · 후기 N건` (`src/lib/render.js`)
+- `실구매 평가` 카드: 별점이 없으면 `미연결` 대신 **`별점 없음`**, 설명은 `별점 없음 · 실사용 후기 6건 · 영상 4건 확인 (15점)`(후기가 없으면 `별점 없음 — 실측 별점이 있는 쇼핑몰·상품 페이지를 찾지 못했어요. (15점)`).
+- 상세 패널: 별점이 있으면 `평점 4.8 · 리뷰 25,718건 · 쿠팡(coupang.com) 리치 스니펫 실측 기준` + 다른 출처 / 없으면 `별점 없음 — …` 안내. 후기 목록 위에 `실사용 후기 N건 · 영상 M건 확인`(`data-review-summary`)을 표시합니다.
+- **브랜드 항목(`isBrand`)은 v4.2 문구 그대로** `미연결` + `브랜드 항목은 실구매 평점을 표시하지 않아요.`를 유지합니다.
+- 카드에 `data-ck-rating-state="rated|none|brand"` · `data-ck-rating-source="shopping|search"` · `data-ck-rating-domain` 속성을 추가해 검증·QA에서 상태를 읽을 수 있습니다.
 
 ## v4.2에서 바뀐 것 (2026-12-26 — 전체 속도·렌더링 최적화 + 브랜드 항목 분리)
 
@@ -208,13 +227,13 @@ printf '%s' "<SERPER_API_KEY>" | ./node_modules/.bin/wrangler secret put SERPER_
 
 | 항목 | 내용 |
 | --- | --- |
-| 엔드포인트 | `GET /api/reviews?q=상품명` → Worker가 `POST https://google.serper.dev/search` (`${q} 내돈내산 후기 단점`, `gl=kr`, `hl=ko`, `num=6`)와 `POST https://google.serper.dev/videos` (`${q} 리뷰`, `gl=kr`, `hl=ko`, `num=4`) 조회 |
+| 엔드포인트 | `GET /api/reviews?q=상품명` → Worker가 `POST https://google.serper.dev/search` (`${q} 내돈내산 후기 단점`, `num=6`) · `POST https://google.serper.dev/videos` (`${q} 리뷰`, `num=4`) · **v4.3** `POST https://google.serper.dev/search` (상품명 그대로 `q`, `num=10`, 리치 스니펫 별점용) 3건을 병렬 조회 |
 | 시크릿 | 위와 같은 **`SERPER_API_KEY`** 하나 |
-| 캐시 | 72시간 Cache API + 보조 KV(`PRICE_CACHE`). 결과 0건 성공 응답 30분, 오류·미설정 캐시 안 함 |
-| 응답 | `{ ok, configured, query, reviews[{title, snippet, link, domain, kind, date, position}], videos[{title, link, channel, length, duration, thumbnail, date, position}], counts, links:{naverBlog,youtube,danawa}, fallbackLinks, source, provider:"serper-google-reviews", cached, cacheSource, cacheTtlSeconds, error, partial, failed, note }` |
+| 캐시 | 72시간 Cache API + 보조 KV(`PRICE_CACHE`) — 키 `reviews:v3:*`(v4.3). 결과 0건 성공 응답 30분, 오류·미설정 캐시 안 함 |
+| 응답 | `{ ok, configured, query, reviews[{title, snippet, link, domain, kind, date, position}], videos[{title, link, channel, length, duration, thumbnail, date, position}], counts, ratingSummary{rating, ratingCount, domain, label, title, link, method, sourceCount, sources[3]}\|null, links:{naverBlog,youtube,danawa}, fallbackLinks, source, provider:"serper-google-reviews", cached, cacheSource, cacheTtlSeconds, error, partial, failed:{search,videos,rating}, note }` |
 | 미연결 시 | `configured:false` + 정확한 검색어 `q` 그대로의 3종 직링크 — **네이버 블로그 후기 ↗** · **유튜브 실사용 리뷰 ↗** · **다나와 상품의견 ↗** (가짜 리뷰·가짜 별점·가짜 영상 0건) |
 | 저작권 원칙 | **`/images` 엔드포인트 미사용.** 상품 이미지는 `/shopping`의 Google Shopping 작은 썸네일 + 판매처명 표기만. 검색 결과의 제목·링크·출처 도메인·짧은 스니펫만 정규화해 보여 주고 리뷰 본문을 복사·저장하지 않습니다. 페이지에 영상 썸네일 `<img>`도 그리지 않습니다(응답 JSON에만 URL 포함). 배너·꾸미기 그래픽은 자체 SVG/UI 요소만 사용 |
-| 부분 실패 | `/search`만 실패하고 `/videos`가 성공하면 `partial:true`, `failed.search`에 오류만 기록하고 받은 결과는 표시 |
+| 부분 실패 | `/search` 하나만 실패해도 나머지 성공 결과는 표시하고 `partial:true`, 실패한 항목만 `failed.search`·`failed.videos`·`failed.rating`에 기록 (`rating` /search만 성공하면 `ratingSummary`는 살리고 리뷰·영상은 빈 목록) |
 
 ## 팩트 점수 (100점 만점) — `lib/score.js` (v1.0)
 
@@ -223,7 +242,7 @@ printf '%s' "<SERPER_API_KEY>" | ./node_modules/.bin/wrangler secret put SERPER_
 | AI 6곳 합의 | **50점** | 언급한 AI 수(0~6) × 30/6 (최대 30) + 평균 순위 20 × (1 − (평균 순위 − 1)/9) (최대 20). **AI 0/6이면 정확히 0점** | GenRank.com API v2 실측 (언급 수·평균 순위) |
 | 순위 안정성 | **15점** | 최근 4주 순위 변화 8 × (변화 + 4)/8 (최대 8, 4계단 상승 이상 만점) + 4주 평균 순위 수준 7 × (1 − (평균 − 1)/19) (최대 7). 4주 이력 2주 미만이면 채점하지 않고 ‘미확인’ | GenRank.com API v2 4주 추이 `trend` |
 | 가격 경쟁력 | **20점** | 같은 카테고리 가격 중앙값 대비 rel = (중앙값 − 최저가)/중앙값 → `10 + rel×50` (0~20). 같은 카테고리 가격 표본 3개 미만이면 채점 안 함 | Serper.dev Google Shopping 최저가 (`SERPER_API_KEY` 연결 후) |
-| 실구매 평가 | **15점** | 평점 `10 × (rating − 3)/2` (3.0 미만 0 · 5.0 만점) + 리뷰 수 신뢰 가중치 `5 × log10(1+ratingCount)/log10(1001)`. 평점 없으면 채점 안 함 | Google Shopping `rating`·`ratingCount` (`SERPER_API_KEY` 연결 후) |
+| 실구매 평가 | **15점** | 평점 `10 × (rating − 3)/2` (3.0 미만 0 · 5.0 만점) + 리뷰 수 신뢰 가중치 `5 × log10(1+ratingCount)/log10(1001)`. 평점 없으면 채점 안 함. **v4.3**: Google Shopping `rating` 우선 → 없으면 `/search` 리치 스니펫 `ratingSummary` | Google Shopping `rating`·`ratingCount` → 없으면 Google 검색(`/search` organic) 리치 스니펫 — 정확 제품명 일치 쇼핑몰·상품 페이지(`SERPER_API_KEY` 연결 후) |
 
 - **잠정 환산(정직 원칙)**: `SERPER_API_KEY` 미연결이거나 가격·평점·4주 이력이 없으면 없는 숫자를 지어내지 않고, 측정 가능한 항목만으로 100점 환산해 **`잠정`** 배지와 산출 근거를 함께 표시합니다. 예: `AI 6곳 합의 47.4/50 + 순위 안정성 11.8/15 · 가격·평점 미연결 → 측정 가능 65점 만점을 100점으로 환산(잠정) = 91.1`(애플 에어팟 프로 3).
 - **가격·평점이 연결되면 100점 풀 스코어**: `measuredMax: 100`, `provisional: false`, `missing: []`.

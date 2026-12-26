@@ -1221,14 +1221,15 @@ export function renderRanking({ snap, freshness, simQuery = "", prices = {}, cat
 
 // "순위에 없음" screen: the product is not in the GenRank snapshot. Never jump to another brand —
 // show the exact-query price/review slots and the same category's real AI 6/6 top 1-3 instead.
-function unlistedVerdictHtml(snap, p, prices) {
+function unlistedVerdictHtml(snap, p, prices, reviews = null) {
   const m = snap.meta;
   const q = p.query || "";
   const total = Number((m.counts && m.counts.products) || 0);
   const price = priceEntry(prices, q);
   const rec = unlistedRecommendations(snap, q, 3);
   const liveAmount = !!(price.configured && price.matched && price.amount);
-  const fsUnlisted = factScoreForUnlisted(liveAmount ? price : null, priceAmountsForCategory(rec.items || [], prices));
+  const reviewOpts = reviews ? { ratingSummary: reviewRatingSummary(reviews), reviewCounts: reviewCountsOf(reviews) } : null;
+  const fsUnlisted = factScoreForUnlisted(liveAmount ? price : null, priceAmountsForCategory(rec.items || [], prices), reviewOpts);
   return `<section class="conclusion tone-none" data-unlisted-verdict data-frag="ul-verdict" aria-label="순위에 없음 판정">
       <div class="conclusion-top">
         <div class="conclusion-main">
@@ -1248,9 +1249,8 @@ function unlistedReviewsHtml(snap, p, prices, reviews) {
   const liveAmount = !!(price.configured && price.matched && price.amount);
   const liveRating = liveAmount && !!price.rating;
   const revLive = !!(reviews && reviews.configured && (((reviews.reviews || []).length) || ((reviews.videos || []).length)));
-  const ratingBlock = liveRating
-    ? `<p class="ul-rating" data-review-live data-review-rating="${esc(price.rating)}"><strong>평점 ${esc(Number(price.rating).toFixed(1))}</strong>${price.ratingCount ? ` · 리뷰 ${esc(Number(price.ratingCount).toLocaleString("ko-KR"))}건` : ""}<span>${esc(price.mall || "판매처")} 기준 · Serper.dev Google Shopping 실측 응답${price.delivery ? ` · ${esc(price.delivery)}` : ""}</span></p>`
-    : `<p class="ul-rating-note">아직 실측 평점이 없어요. 가짜 별점·가짜 리뷰는 만들지 않습니다. 입력한 검색어 그대로 실제 후기를 확인하세요.</p>`;
+  const ratingBlock = ratingLineHtml(price, reviews, { liveRating }) || ratingNoneHtml(reviews);
+  const sumTxt = reviewCountsText(reviews);
   const reviewRows = revLive
     ? `<ul class="ul-revs" data-reviews-live data-review-count="${esc((reviews.reviews || []).length)}">
         ${(reviews.reviews || []).map((r) => `<li class="ul-rev" data-review-item>
@@ -1277,8 +1277,8 @@ function unlistedReviewsHtml(snap, p, prices, reviews) {
   return `<section class="sec-tight" data-unlisted-reviews data-frag="ul-reviews">
       <div class="sec-head"><p class="eyebrow">리뷰 · 평가</p><h2>‘${esc(q)}’ 리뷰와 평가</h2></div>
       <div class="panel">
-        ${ratingBlock}${reviewNote}${reviewRows}${linksBlock}
-        <p class="h-note">Serper.dev Google Shopping 응답에 <code>rating</code>·<code>ratingCount</code>가 있으면 실제 평점·리뷰 수·판매처를 표시합니다. 실사용 후기·영상은 <code>/api/reviews</code>(Serper.dev <code>/search</code>·<code>/videos</code>, 72시간 캐시, <code>/images</code> 미사용)가 연결되면 제목·출처·링크만 보여 주고, 키 연결 전이거나 평점·결과가 없으면 입력한 검색어 그대로 여는 외부 후기 바로가기만 안내합니다.</p>
+        ${ratingBlock}${sumTxt ? `<p class="ul-rating-note" data-review-summary>${esc(sumTxt)}</p>` : ""}${reviewNote}${reviewRows}${linksBlock}
+        <p class="h-note">Serper.dev Google Shopping 응답에 <code>rating</code>·<code>ratingCount</code>가 있으면 실제 평점·리뷰 수·판매처를 표시하고, 비어 있으면 상품명 그대로의 Google 검색(<code>/search</code>) 유기 결과 중 해당 제품과 일치하는 쇼핑몰·상품 페이지의 리치 스니펫 <code>rating</code>·<code>ratingCount</code>를 사용합니다. 둘 다 없으면 ‘별점 없음’으로 표시하며 가짜 별점·가짜 리뷰는 만들지 않습니다. 실사용 후기·영상은 <code>/api/reviews</code>(Serper.dev <code>/search</code>·<code>/videos</code>, 72시간 캐시, <code>/images</code> 미사용)가 연결되면 제목·출처·링크만 보여 주고, 키 연결 전이거나 결과가 없으면 입력한 검색어 그대로 여는 외부 후기 바로가기만 안내합니다.</p>
       </div>
     </section>`;
 }
@@ -1596,6 +1596,63 @@ function ckPanelPrice(p, fs, prices) {
   </div>`;
 }
 
+// ---------- v4.3: 실구매 평가 별점 스니펫 연동 헬퍼 ----------
+
+/** ratingSummary from /api/reviews (store-page rich snippet rating); null when unusable. */
+function reviewRatingSummary(reviews) {
+  const rs = reviews && reviews.ratingSummary;
+  if (!rs) return null;
+  const r = Number(rs.rating);
+  if (!Number.isFinite(r) || r <= 0) return null;
+  return rs;
+}
+
+function reviewCountsOf(reviews) {
+  const c = reviews && reviews.counts;
+  if (!c) return null;
+  const rv = Number(c.reviews) || 0;
+  const vd = Number(c.videos) || 0;
+  if (!rv && !vd) return null;
+  return { reviews: rv, videos: vd };
+}
+
+/** "실사용 후기 6건 · 영상 4건 확인" — only when /api/reviews actually returned items. */
+function reviewCountsText(reviews) {
+  const c = reviewCountsOf(reviews);
+  if (!c) return null;
+  return [c.reviews ? `실사용 후기 ${c.reviews}건` : null, c.videos ? `영상 ${c.videos}건` : null].filter(Boolean).join(" · ") + " 확인";
+}
+
+function ratingMissingCardText(fr, reviews) {
+  const sum = reviewCountsText(reviews);
+  if (sum) return `별점 없음 · ${sum} (${fr.max}점)`;
+  return `별점 없음 — 실측 별점이 있는 쇼핑몰·상품 페이지를 찾지 못했어요. (${fr.max}점)`;
+}
+
+/** The single big rating line (shopping rating 우선, 없으면 /search rich snippet rating). */
+function ratingLineHtml(price, reviews, { liveRating = false } = {}) {
+  const rs = reviewRatingSummary(reviews);
+  if (liveRating) {
+    return `<p class="ul-rating" data-review-live data-review-rating="${esc(price.rating)}" data-rating-source="google-shopping"><strong>평점 ${esc(Number(price.rating).toFixed(1))}</strong>${price.ratingCount ? ` · 리뷰 ${esc(Number(price.ratingCount).toLocaleString("ko-KR"))}건` : ""}<span>${esc(price.mall || "판매처")} 기준 · Serper.dev Google Shopping 실측 응답${price.delivery ? ` · ${esc(price.delivery)}` : ""}</span></p>`;
+  }
+  if (rs) {
+    const label = String(rs.label || rs.domain || "검색 결과");
+    const domain = String(rs.domain || "");
+    const methodTxt = rs.method === "snippet" ? "검색 스니펫" : "검색 리치 스니펫";
+    const others = Array.isArray(rs.sources) ? rs.sources.filter((s) => s && s.domain !== domain) : [];
+    const otherTxt = others.length
+      ? `<span class="ul-rating-src" data-rating-other>다른 출처: ${esc(others.slice(0, 2).map((s) => `${s.label || s.domain}(${s.domain}) ${Number(s.rating).toFixed(1)}${s.ratingCount ? ` · 리뷰 ${Number(s.ratingCount).toLocaleString("ko-KR")}건` : ""}`).join(" / "))}</span>`
+      : "";
+    return `<p class="ul-rating" data-review-live data-review-rating="${esc(rs.rating)}" data-rating-source="${esc(domain)}" data-rating-method="${esc(rs.method || "rich-snippet")}"><strong>평점 ${esc(Number(rs.rating).toFixed(1))}</strong>${rs.ratingCount ? ` · 리뷰 ${esc(Number(rs.ratingCount).toLocaleString("ko-KR"))}건` : ""}<span>${esc(label)}${domain ? `(${esc(domain)})` : ""} · Google ${methodTxt} 실측 기준</span>${otherTxt}</p>`;
+  }
+  return null;
+}
+
+function ratingNoneHtml(reviews) {
+  const sum = reviewCountsText(reviews);
+  return `<p class="ul-rating-note" data-rating-none>별점 없음 — 실측 별점이 있는 쇼핑몰·상품 페이지를 찾지 못했어요. 가짜 별점·가짜 리뷰는 만들지 않아요.${sum ? ` ${esc(sum)}.` : ""} 아래 직링크와 실사용 후기에서 확인하세요.</p>`;
+}
+
 function ckPanelRating(p, fs, prices, reviews) {
   const rv = reviews || {};
   const links = rv.links || reviewLinks(p.name);
@@ -1615,9 +1672,8 @@ function ckPanelRating(p, fs, prices, reviews) {
   const price = priceEntry(prices, p.name);
   const liveRating = !!(price.configured && price.matched && price.amount && price.rating);
   const revLive = !!(rv.configured && (((rv.reviews || []).length) || ((rv.videos || []).length)));
-  const ratingBlock = liveRating
-    ? `<p class="ul-rating" data-review-live data-review-rating="${esc(price.rating)}"><strong>평점 ${esc(Number(price.rating).toFixed(1))}</strong>${price.ratingCount ? ` · 리뷰 ${esc(Number(price.ratingCount).toLocaleString("ko-KR"))}건` : ""}<span>${esc(price.mall || "판매처")} 기준 · Serper.dev Google Shopping 실측 응답${price.delivery ? ` · ${esc(price.delivery)}` : ""}</span></p>`
-    : `<p class="ul-rating-note">아직 실측 평점이 없어요. 가짜 별점·가짜 리뷰는 만들지 않아요. 아래 직링크에서 실제 후기를 확인하세요.</p>`;
+  const ratingBlock = ratingLineHtml(price, reviews, { liveRating }) || ratingNoneHtml(reviews);
+  const sumTxt = reviewCountsText(reviews);
   const rows = revLive
     ? `<ul class="ul-revs" data-reviews-live data-review-count="${esc((rv.reviews || []).length)}">
         ${(rv.reviews || []).map((r) => `<li class="ul-rev" data-review-item><a class="ul-rev-title" href="${esc(r.link)}" target="_blank" rel="noopener">${esc(r.title)} ${icon("arrowUpRight", "", 12)}</a><span class="ul-rev-meta">${esc(r.kind || "웹")} · ${esc(r.domain || "")}${r.date ? ` · ${esc(r.date)}` : ""}</span>${r.snippet ? `<p class="ul-rev-snip">${esc(r.snippet)}</p>` : ""}</li>`).join("")}
@@ -1629,9 +1685,10 @@ function ckPanelRating(p, fs, prices, reviews) {
   const note = rv.error
     ? `<p class="ul-rating-note">리뷰 서비스가 지금 응답하지 않아요(${esc(String(rv.error))}). 아래 직링크로 대신 확인해 주세요.</p>`
     : (rv.configured && !revLive ? `<p class="ul-rating-note">Serper.dev에서 리뷰·영상을 찾지 못했어요. 아래 직링크로 확인해 주세요.</p>` : "");
-  return `<div class="ck-panel-body">
-    <p class="ck-panel-lead">${esc(part.detail)}</p>
+  return `<div class="ck-panel-body" data-ck-rating-panel>
+    <p class="ck-panel-lead" data-ck-rating-lead>${esc(part.detail)}</p>
     ${ratingBlock}
+    ${sumTxt ? `<p class="ul-rating-note" data-review-summary>${esc(sumTxt)}</p>` : ""}
     ${note}
     ${rows}
     <div class="ul-links" data-review-links>
@@ -1690,10 +1747,10 @@ function ckAnalysis({ p, fs, prices, reviews }) {
       <span class="ck-rank${fp.measured ? "" : " is-off"}"><strong>${fp.measured ? esc(String(fp.score)) : "미연결"}</strong>${fp.measured ? `<span>/${esc(String(fp.max))}점</span>` : ""}</span>
       <span class="ck-card-t">${esc(fp.measured ? fp.detail : (fs.brand ? `브랜드 항목은 단일 최저가를 조회하지 않아요. (${fp.max}점)` : `같은 카테고리 실제 최저가 표본이 3개 이상일 때 채점해요. (${fp.max}점)`))}</span>
     </button>`);
-  cards.push(`<button type="button" class="ck-card" data-ck-card="rating" aria-expanded="false" aria-controls="ck-panel-rating">
+  cards.push(`<button type="button" class="ck-card" data-ck-card="rating" data-ck-rating-state="${fr.measured ? "rated" : (fs.brand ? "brand" : "none")}"${fr.ratingSourceType ? ` data-ck-rating-source="${esc(fr.ratingSourceType)}"` : ""}${fr.ratingSource && fr.ratingSource.domain ? ` data-ck-rating-domain="${esc(fr.ratingSource.domain)}"` : ""} aria-expanded="false" aria-controls="ck-panel-rating">
       <span class="ck-card-head"><span class="ck-card-h">실구매 평가</span>${chev}</span>
-      <span class="ck-rank${fr.measured ? "" : " is-off"}"><strong>${fr.measured ? esc(Number(fr.rating).toFixed(1)) : "미연결"}</strong>${fr.measured ? `<span>점</span>` : ""}</span>
-      <span class="ck-card-t">${esc(fr.measured ? fr.detail : (fs.brand ? `브랜드 항목은 실구매 평점을 표시하지 않아요. (${fr.max}점)` : `실측 평점·리뷰 수가 연결되면 채점해요. (${fr.max}점)`))}</span>
+      <span class="ck-rank${fr.measured ? "" : " is-off"}"><strong>${fr.measured ? esc(Number(fr.rating).toFixed(1)) : (fs.brand ? "미연결" : "별점 없음")}</strong>${fr.measured ? `<span>점</span>` : ""}</span>
+      <span class="ck-card-t">${esc(fr.measured ? fr.detail : (fs.brand ? `브랜드 항목은 실구매 평점을 표시하지 않아요. (${fr.max}점)` : ratingMissingCardText(fr, reviews)))}</span>
     </button>`);
   if (hasCite) {
     cards.push(`<button type="button" class="ck-card" data-ck-card="citation" aria-expanded="false" aria-controls="ck-panel-citation">
@@ -1778,7 +1835,8 @@ export function renderCheck({ snap, payload: p, freshness, simQuery = "", canoni
   const scorePeers = p.matched
     ? [...(p.alternatives || []).map((a) => findAltItem(snap, a)).filter(Boolean), ...related]
     : [];
-  const factScore = p.matched ? factScoreForItem(p, prices, scorePeers) : null;
+  const reviewOpts = reviews ? { ratingSummary: reviewRatingSummary(reviews), reviewCounts: reviewCountsOf(reviews) } : null;
+  const factScore = p.matched ? factScoreForItem(p, prices, scorePeers, reviewOpts) : null;
   const title = p.matched
     ? `${p.name} — ${p.category.name} AI 6곳 합의 ${p.category.rank}위 | 팩트쇼핑`
     : `‘${p.query}’ — 순위에 없음 | 팩트쇼핑`;
@@ -2000,9 +2058,10 @@ export function renderAbout({ snap, freshness, simQuery = "" }) {
         <tr><td>AI 6곳 합의</td><td><strong>${W.ai}점</strong></td><td>언급한 AI 수(0~6) × 30/6 (최대 30) + 평균 순위 점수 20 × (1 − (평균 순위 − 1)/9) (최대 20). AI 0/6 언급이면 정확히 0점.</td><td>GenRank.com API v2 실측 (언급 수·평균 순위)</td></tr>
         <tr><td>순위 안정성</td><td><strong>${W.stability}점</strong></td><td>최근 4주 순위 변화 8 × (변화 + 4)/8 (최대 8, 4계단 상승 이상 만점) + 4주 평균 순위 수준 7 × (1 − (평균 − 1)/19) (최대 7). 4주 이력이 2주 미만이면 채점하지 않고 ‘미확인’.</td><td>GenRank.com API v2 4주 추이(trend)</td></tr>
         <tr><td>가격 경쟁력</td><td><strong>${W.price}점</strong></td><td>같은 카테고리 가격 중앙값 대비 저렴한 비율 rel = (중앙값 − 최저가) / 중앙값 → 10 + rel×50, 0~20으로 제한. 같은 카테고리 가격 표본이 3개 미만이면 채점하지 않음.</td><td>Serper.dev Google Shopping 최저가 (<code>SERPER_API_KEY</code> 연결 후)</td></tr>
-        <tr><td>실구매 평가</td><td><strong>${W.rating}점</strong></td><td>평점 10 × (rating − 3)/2 (0~10, 3.0 미만은 0·5.0 만점) + 리뷰 수 신뢰 가중치 5 × log10(1+ratingCount)/log10(1001). 평점이 없으면 채점하지 않음.</td><td>Serper.dev Google Shopping rating·ratingCount (<code>SERPER_API_KEY</code> 연결 후)</td></tr>
+        <tr><td>실구매 평가</td><td><strong>${W.rating}점</strong></td><td>평점 10 × (rating − 3)/2 (0~10, 3.0 미만은 0·5.0 만점) + 리뷰 수 신뢰 가중치 5 × log10(1+ratingCount)/log10(1001). Google Shopping <code>rating</code>이 비어 있으면 상품명 그대로의 Google 검색(<code>/search</code>) 유기 결과 중 해당 제품과 일치하는 쇼핑몰·상품 페이지의 리치 스니펫 <code>rating</code>·<code>ratingCount</code> 사용. 둘 다 없으면 채점하지 않고 ‘별점 없음’ 표시.</td><td>Serper.dev Google Shopping rating·ratingCount → 없으면 Google 검색 리치 스니펫(<code>/search</code> organic) · <code>SERPER_API_KEY</code> 연결 후</td></tr>
       </tbody></table></div>
       <ul class="bullets">
+        <li><strong>실구매 평가 별점 출처</strong>: ① Google Shopping 응답의 <code>rating</code>·<code>ratingCount</code>가 우선, ② 비어 있으면 상품명 그대로의 Google 검색(<code>/search</code>) 유기 결과에서 제목이 이 제품과 일치하는 쇼핑몰·상품 페이지(쿠팡·다나와·스마트스토어·공식몰 등)의 리치 스니펫 <code>rating</code>·<code>ratingCount</code>를 사용합니다. 목록·검색 페이지, 블로그·카페·커뮤니티·위키, 액세서리·중고·다른 모델은 제외하며, 둘 다 없으면 점수를 만들지 않고 ‘별점 없음’으로 표시합니다.</li>
         <li><strong>잠정 환산</strong>: <code>SERPER_API_KEY</code> 미연결이거나 가격·평점·4주 이력이 없으면 없는 숫자를 지어내지 않고, 측정 가능한 항목(예: AI 합의 50 + 순위 안정성 15 = 65점)만으로 100점 환산해 <strong>잠정</strong>으로 표시합니다. 예: AI 6곳 중 6곳 · 47.4/50 + 안정성 11.8/15 · 가격·평점 미연결 → 측정 가능 65점 만점 기준 91.1점(잠정).</li>
         <li><strong>AI 0/6 · 순위에 없음</strong>: AI 6곳이 한 번도 언급하지 않았거나 GenRank 983개 목록에 없는 제품은 AI 합의 <strong>0/50</strong>으로 처리합니다. 가짜 점수는 만들지 않습니다.</li>
         <li><strong>밴드</strong>: 80점 이상 ‘매우 높음’ · 65점 이상 ‘높음’ · 50점 이상 ‘보통’ · 35점 이상 ‘낮음’ · 그 미만 ‘매우 낮음’. 단, 순위에 없는 제품(AI 0/50)은 나쁜 제품으로 단정하지 않고 ‘매우 낮음’ 대신 ‘AI 미언급 (신제품·미수집 가능)’으로 표시합니다.</li>
@@ -2161,7 +2220,8 @@ export function renderFragments({ snap, kind, params = {}, payload: p = null, pr
   } else if (kind === "check-product" && p) {
     const related = relatedChecks(snap, p, 4);
     const scorePeers = [...(p.alternatives || []).map((a) => findAltItem(snap, a)).filter(Boolean), ...related];
-    const fs = factScoreForItem(p, prices, scorePeers);
+    const reviewOpts = reviews ? { ratingSummary: reviewRatingSummary(reviews), reviewCounts: reviewCountsOf(reviews) } : null;
+    const fs = factScoreForItem(p, prices, scorePeers, reviewOpts);
     fragments["ck-hero"] = ckHeroHtml(fs, p);
     fragments["ck-price"] = ckPriceBar(p, prices);
     fragments["ck-analyze"] = ckAnalyzeFragment({ p, fs, prices, reviews });
@@ -2175,7 +2235,7 @@ export function renderFragments({ snap, kind, params = {}, payload: p = null, pr
       fragments.related = `<div class="item-grid item-grid-4" data-frag="related">${related.map((it) => itemCard(it, prices)).join("")}</div>`;
       fragments.alts = `<ol class="alts" data-frag="alts">${altsListHtml(snap, p, prices) || `<li class="alt-empty">대안 후보를 찾지 못했어요.</li>`}</ol>`;
     } else {
-      fragments["ul-verdict"] = unlistedVerdictHtml(snap, p, prices);
+      fragments["ul-verdict"] = unlistedVerdictHtml(snap, p, prices, reviews);
       fragments["ul-reviews"] = unlistedReviewsHtml(snap, p, prices, reviews);
       fragments["ul-price"] = unlistedPriceHtml(snap, p, prices);
       fragments["ul-category"] = unlistedCategoryHtml(snap, p, prices);
