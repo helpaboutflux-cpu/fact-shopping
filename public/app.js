@@ -153,13 +153,15 @@
       return ok;
     } catch (e) { return false; }
   }
-  document.querySelectorAll("[data-share]").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      var url = shareUrl();
-      copyText(url).then(function (ok) {
-        if (ok) toast("공유 링크를 복사했어요");
-        else toast("복사하지 못했어요. 주소창의 주소를 복사해 주세요.");
-      });
+  // v4.6: delegated share handler — also works for buttons swapped in by /api/fragments hydration.
+  document.addEventListener("click", function (ev) {
+    var btn = ev.target.closest ? ev.target.closest("[data-share]") : null;
+    if (!btn) return;
+    ev.preventDefault();
+    var url = shareUrl();
+    copyText(url).then(function (ok) {
+      if (ok) toast("공유 링크를 복사했어요");
+      else toast("복사하지 못했어요. 주소창의 주소를 복사해 주세요.");
     });
   });
 

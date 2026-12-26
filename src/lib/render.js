@@ -447,20 +447,105 @@ export function verdictCard(p) {
   </article>`;
 }
 
-function trendPanel(p) {
-  const t = p.trend || [];
-  if (t.length < 2) return "";
-  const max = Math.max(...t.map((x) => x.rank || 1));
-  const cells = t.map((x, i) => {
-    const last = i === t.length - 1;
-    const h = Math.max(8, Math.round(46 - ((x.rank || max) / Math.max(1, max)) * 34));
-    return `<li class="trend-cell${last ? " is-now" : ""}"><span class="trend-bar" style="height:${last ? 46 : h}px" aria-hidden="true"></span><span class="trend-rank">${esc(x.rank)}위</span><span class="trend-week">${esc(String(x.week || "").slice(5).replace("-", "."))}</span></li>`;
+// ---------- v4.6: SVG line/area chart (real GenRank rank history · observed price trend) ----------
+let _pdpChartSeq = 0;
+
+// Smooth cubic path through [x, y] points (Catmull-Rom → Bézier). 2 points → straight line.
+function pdpSmoothPath(pts) {
+  if (!pts || !pts.length) return "";
+  if (pts.length === 1) return `M ${pts[0][0]} ${pts[0][1]}`;
+  if (pts.length === 2) return `M ${pts[0][0]} ${pts[0][1]} L ${pts[1][0]} ${pts[1][1]}`;
+  let d = `M ${pts[0][0]} ${pts[0][1]}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+    const c1x = p1[0] + (p2[0] - p0[0]) / 6, c1y = p1[1] + (p2[1] - p0[1]) / 6;
+    const c2x = p2[0] - (p3[0] - p1[0]) / 6, c2y = p2[1] - (p3[1] - p1[1]) / 6;
+    d += ` C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${p2[0]} ${p2[1]}`;
+  }
+  return d;
+}
+
+// Crisp editorial line/area graph. Geometry lives in a stretched SVG (vector-effect keeps the stroke
+// crisp); dots and axis labels are HTML so they never distort on mobile. Honesty: one real point only →
+// flat baseline marker + "관측 시작 · 추후 누적 시 추이 표시" note (never invented history).
+function pdpLineChart({ points = [], kind = "rank", ariaLabel = "", note = "", baselineNote = "", emptyText = "" } = {}) {
+  const list = (points || [])
+    .map((q) => ({ x: q && q.x != null ? String(q.x) : "", y: Number(q && q.y), yText: q && q.yText ? String(q.yText) : "" }))
+    .filter((q) => Number.isFinite(q.y));
+  if (!list.length) {
+    return `<div class="pdp-chart is-empty" data-pdp-chart="${esc(kind)}"><p class="pdp-chart-empty">${esc(emptyText || "표시할 추이 데이터가 아직 없어요.")}</p></div>`;
+  }
+  _pdpChartSeq += 1;
+  const gid = `pdpArea${_pdpChartSeq}`;
+  const VB_W = 600, VB_H = 200, TOP = 18, BOTTOM = 182;
+  const ys = list.map((q) => q.y);
+  const lo = Math.min(...ys), hi = Math.max(...ys);
+  const flat = lo === hi;
+  const fmtY = (v) => (kind === "price" ? (formatWon(v) || String(v)) : `${v}위`);
+  let coords = [];
+  let isBaseline = false;
+  if (list.length === 1) {
+    isBaseline = true;
+    const y0 = (TOP + BOTTOM) / 2;
+    coords = [{ x: 14, y: y0 }, { x: VB_W - 12, y: y0 }];
+  } else if (flat) {
+    const y0 = (TOP + BOTTOM) / 2;
+    coords = list.map((q, i) => ({ x: Number((16 + (i * (VB_W - 32)) / (list.length - 1)).toFixed(1)), y: y0 }));
+  } else {
+    const span = hi - lo || 1;
+    coords = list.map((q, i) => {
+      const x = 16 + (i * (VB_W - 32)) / (list.length - 1);
+      const ratio = kind === "rank" ? (q.y - lo) / span : (hi - q.y) / span;
+      const y = TOP + ratio * (BOTTOM - TOP);
+      return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)) };
+    });
+  }
+  const lineD = pdpSmoothPath(coords.map((c) => [c.x, c.y]));
+  const first = coords[0], last = coords[coords.length - 1];
+  const areaD = isBaseline ? "" : `${lineD} L ${last.x} ${BOTTOM} L ${first.x} ${BOTTOM} Z`;
+  const dots = coords.map((c, i) => {
+    const isNow = i === coords.length - 1;
+    const meta = list[Math.min(i, list.length - 1)];
+    return `<span class="pdp-dot${isNow ? " is-now" : ""}" style="left:${((c.x / VB_W) * 100).toFixed(2)}%;top:${((c.y / VB_H) * 100).toFixed(2)}%"${meta && meta.yText ? ` title="${esc(meta.yText)}"` : ""}></span>`;
   }).join("");
+  const yTop = kind === "price" ? fmtY(hi) : fmtY(lo);
+  const yBottom = kind === "price" ? fmtY(lo) : fmtY(hi);
+  const xLabels = (isBaseline ? [list[0].x] : list.map((q) => q.x)).map((l) => `<span>${esc(l)}</span>`).join("");
+  const midY = (TOP + BOTTOM) / 2;
+  const grid = `<line class="pdp-grid" x1="0" x2="${VB_W}" y1="${TOP}" y2="${TOP}"/><line class="pdp-grid" x1="0" x2="${VB_W}" y1="${midY}" y2="${midY}"/><line class="pdp-grid pdp-grid-base" x1="0" x2="${VB_W}" y1="${BOTTOM}" y2="${BOTTOM}"/>`;
+  const footNote = isBaseline ? baselineNote : note;
+  return `<div class="pdp-chart${isBaseline ? " is-baseline" : ""}" data-pdp-chart="${esc(kind)}" data-pdp-chart-points="${isBaseline ? 1 : list.length}" role="img" aria-label="${esc(ariaLabel || "")}">
+    <div class="pdp-chart-frame">
+      <div class="pdp-chart-y" aria-hidden="true"><span>${esc(yTop)}</span><span>${esc(yBottom)}</span></div>
+      <div class="pdp-chart-canvas">
+        <svg class="pdp-chart-svg" viewBox="0 0 ${VB_W} ${VB_H}" preserveAspectRatio="none" focusable="false" aria-hidden="true">
+          <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop class="pdp-chart-stop-a" offset="0"/><stop class="pdp-chart-stop-b" offset="1"/></linearGradient></defs>
+          ${grid}
+          ${areaD ? `<path class="pdp-chart-area" d="${areaD}" fill="url(#${gid})"/>` : ""}
+          <path class="pdp-chart-line${isBaseline ? " is-baseline" : ""}" d="${lineD}"/>
+        </svg>
+        ${dots}
+      </div>
+    </div>
+    <div class="pdp-chart-x" aria-hidden="true">${xLabels}</div>
+    ${footNote ? `<p class="pdp-chart-note">${icon(isBaseline ? "clock" : "chart", "", 14)}<span>${esc(footNote)}</span></p>` : ""}
+  </div>`;
+}
+
+function trendPanel(p) {
+  const t = (p.trend || []).filter((x) => x && Number.isFinite(Number(x.rank)) && Number(x.rank) > 0).slice(-4);
+  if (t.length < 2) return "";
+  const points = t.map((x) => ({ x: String(x.week || "").slice(5).replace("-", "."), y: Number(x.rank), yText: `${x.rank}위` }));
+  const ranks = t.map((x) => Number(x.rank));
   const span = t.length >= 4 ? "최근 4주" : t.length === 3 ? "최근 3주" : "지난 에디션";
-  return `<section class="panel panel-trend" aria-label="최근 순위 변화">
-    <h3>${esc(p.category?.name || "")} 순위 변화 <span class="h-note">${esc(span)}</span></h3>
-    <ol class="trend">${cells}</ol>
-    <p class="h-note">주간 에디션마다 다시 측정된 GenRank 카테고리 순위입니다(전체 ${esc(p.category?.total)}개 중).</p>
+  const first = ranks[0], last = ranks[ranks.length - 1];
+  const moveTxt = last < first ? `최근 ${t.length}주 ${first}위 → ${last}위로 올라왔어요` : last > first ? `최근 ${t.length}주 ${first}위 → ${last}위로 내려왔어요` : `최근 ${t.length}주 ${first}위를 유지하고 있어요`;
+  return `<section class="panel panel-trend pdp-rank-trend" id="pdp-rank-trend" aria-label="최근 순위 변화" data-pdp-rank-trend>
+    <div class="pdp-sub-head">
+      <h3>${esc(p.category?.name || "")} 순위 변화</h3>
+      <span class="pdp-sub-meta">${esc(span)} · 전체 ${esc(String(p.category?.total ?? ""))}개 중</span>
+    </div>
+    ${pdpLineChart({ points, kind: "rank", ariaLabel: `최근 ${ranks.length}주 순위 추이 ${ranks.join(" → ")}위`, note: `주간 에디션마다 다시 측정된 GenRank 카테고리 순위예요. ${moveTxt}.` })}
   </section>`;
 }
 
@@ -1297,9 +1382,15 @@ function unlistedVerdictHtml(snap, p, prices, reviews = null) {
   const liveAmount = !!(price.configured && price.matched && price.amount);
   const reviewOpts = reviews ? { ratingSummary: reviewRatingSummary(reviews), reviewCounts: reviewCountsOf(reviews) } : null;
   const fsUnlisted = factScoreForUnlisted(liveAmount ? price : null, priceAmountsForCategory(rec.items || [], prices), reviewOpts);
-  return `<section class="conclusion tone-none" data-unlisted-verdict data-frag="ul-verdict" aria-label="순위에 없음 판정">
-      <div class="conclusion-top">
-        <div class="conclusion-main">
+  const raw = fsUnlisted.score === null || fsUnlisted.score === undefined ? 0 : Number(fsUnlisted.score);
+  const pctVal = Math.max(0, Math.min(100, raw)) / 100;
+  return `<section class="conclusion tone-none pdp-ul-verdict" data-unlisted-verdict data-frag="ul-verdict" aria-label="순위에 없음 판정">
+      <div class="pdp-ul-score">
+        <span class="pdp-gauge" role="img" aria-label="팩트 점수 ${esc(String(raw))}점 / 100점">
+          <svg class="pdp-gauge-svg" viewBox="0 0 100 100" focusable="false" aria-hidden="true"><circle class="pdp-gauge-track" cx="50" cy="50" r="44"></circle><circle class="pdp-gauge-fill" cx="50" cy="50" r="44" style="--p:${pctVal.toFixed(3)}"></circle></svg>
+          <span class="pdp-gauge-num"><span class="ck-score"><strong class="ck-score-n">${esc(String(raw))}</strong><span class="ck-score-of">/100</span></span></span>
+        </span>
+        <div class="pdp-ul-score-copy">
           <p class="kicker">판정</p>
           <p class="conclusion-badge"><span class="cb-ic">${icon("alert", "", 20)}</span><strong class="cb-label">순위에 없음</strong><span class="cb-sub">AI 6곳 상위 추천 목록에 없거나 아직 미수집된 제품</span></p>
           <p class="conclusion-reason">GenRank.com ${esc(m.edition_label)} 기준 ${esc(total)}개 쇼핑 제품 목록에서 ‘${esc(q)}’${josaKo(q, "을를")} 찾지 못했어요. 다른 브랜드 제품으로 대신 연결하지 않습니다.</p>
@@ -1390,23 +1481,30 @@ function unlistedCategoryHtml(snap, p, prices) {
 function unlistedSubject(snap, p, prices, reviews = null) {
   const m = snap.meta;
   const q = p.query || "";
+  const crumbTail = `<span class="pdp-crumb-sep" aria-hidden="true">${icon("chevronRight", "", 12)}</span><a href="/explore">둘러보기</a><span class="pdp-crumb-sep" aria-hidden="true">${icon("chevronRight", "", 12)}</span>`;
   if (!q) {
-    return `<p class="crumb"><a href="/">홈</a>${icon("arrowRight", "", 12)}<a href="/verify">제품 검증</a>${icon("arrowRight", "", 12)}<span>검색 결과</span></p>
+    return `<header class="ck-top">
+      <a class="ck-back" href="/verify" aria-label="제품 검증으로 돌아가기" data-ck-back>${icon("chevronLeft", "", 22)}</a>
+      <nav class="pdp-crumb" aria-label="breadcrumb"><a href="/">홈</a>${crumbTail}<span class="pdp-crumb-now" aria-current="page">검색 결과</span></nav>
+    </header>
     <header class="page-head"><p class="eyebrow">검증 결과 없음</p><h1>검색어가 비어 있어요.</h1><p class="lede">${esc(p.message || "상품명·브랜드명·장소명을 입력해 주세요.")}</p></header>
     <div class="empty-box"><p class="kicker">직접 다시 검색</p>${searchForm(snap, { id: "q2", value: "", quick: false, placeholder: "제품명 또는 스토어 링크 입력" })}</div>`;
   }
   const total = Number((m.counts && m.counts.products) || 0);
-  return `<p class="crumb"><a href="/">홈</a>${icon("arrowRight", "", 12)}<a href="/verify">제품 검증</a>${icon("arrowRight", "", 12)}<span>${esc(q)}</span></p>
-    <header class="page-head page-head-unlisted">
-      <p class="eyebrow"><span class="kind-tag kind-unlisted" data-verdict="unlisted">순위에 없음</span> · GenRank ${esc(m.edition_label)} 기준 ${esc(total)}개 제품 목록</p>
-      <h1>‘${esc(q)}’${josaKo(q, "은는")} 아직 GenRank ${esc(total)}개 검증 목록에 없는 제품이에요.</h1>
+  return `<header class="ck-top">
+      <a class="ck-back" href="/verify" aria-label="제품 검증으로 돌아가기" data-ck-back>${icon("chevronLeft", "", 22)}</a>
+      <nav class="pdp-crumb" aria-label="breadcrumb"><a href="/">홈</a>${crumbTail}<span class="pdp-crumb-now" aria-current="page">${esc(q)}</span></nav>
+    </header>
+    <header class="page-head page-head-unlisted pdp-ul-head">
+      <p class="pdp-eyebrow"><span class="kind-tag kind-unlisted" data-verdict="unlisted">순위에 없음</span><span class="pdp-eyebrow-sep" aria-hidden="true">·</span><span class="pdp-status is-unlisted" data-pdp-status="AI 미언급">AI 미언급</span><span class="pdp-eyebrow-sep" aria-hidden="true">·</span><span>GenRank ${esc(m.edition_label)} 기준 ${esc(total)}개 제품 목록</span></p>
+      <h1 class="ck-title">‘${esc(q)}’${josaKo(q, "은는")} 아직 GenRank ${esc(total)}개 검증 목록에 없는 제품이에요.</h1>
       <p class="lede"><strong>순위에 없음</strong> — AI 6곳 상위 추천 목록에 없거나 아직 미수집된 제품입니다. 비슷한 이름의 다른 브랜드 제품으로 보내지 않고 여기서 멈췄어요.</p>
     </header>
-    ${unlistedVerdictHtml(snap, p, prices)}
-
-    ${unlistedReviewsHtml(snap, p, prices, reviews)}
+    ${unlistedVerdictHtml(snap, p, prices, reviews)}
 
     ${unlistedPriceHtml(snap, p, prices)}
+
+    ${unlistedReviewsHtml(snap, p, prices, reviews)}
 
     ${unlistedCategoryHtml(snap, p, prices)}
 
@@ -1422,14 +1520,11 @@ function sparkSvg(ranks) {
   const w = 120, h = 36, pad = 4;
   const lo = Math.min(...ranks), hi = Math.max(...ranks);
   const span = Math.max(1, hi - lo);
-  const pts = ranks.map((r, i) => {
-    const x = pad + (i * (w - pad * 2)) / (ranks.length - 1);
-    const y = pad + ((r - lo) / span) * (h - pad * 2);
-    return [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
-  });
-  const line = pts.map((p) => p.join(",")).join(" ");
+  const pts = ranks.map((r, i) => [Math.round((pad + (i * (w - pad * 2)) / (ranks.length - 1)) * 10) / 10, Math.round((pad + ((r - lo) / span) * (h - pad * 2)) * 10) / 10]);
+  const d = pdpSmoothPath(pts);
+  const area = `${d} L ${pts[pts.length - 1][0]} ${h} L ${pts[0][0]} ${h} Z`;
   const dots = pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="${i === pts.length - 1 ? 2.8 : 1.9}"/>`).join("");
-  return `<svg class="ck-spark" viewBox="0 0 ${w} ${h}" role="img" aria-label="최근 ${ranks.length}주 순위 추이 ${ranks.join(" → ")}위" preserveAspectRatio="none"><polyline points="${line}"/><g>${dots}</g></svg>`;
+  return `<svg class="ck-spark" viewBox="0 0 ${w} ${h}" role="img" aria-label="최근 ${ranks.length}주 순위 추이 ${ranks.join(" → ")}위" preserveAspectRatio="none"><path class="ck-spark-area" d="${area}"/><path class="ck-spark-line" d="${d}"/><g>${dots}</g></svg>`;
 }
 
 function stabilityInfo(p) {
@@ -1518,20 +1613,21 @@ function verdictComment(p, fs) {
   return [head, aiTxt, catTxt, trendTxt, checkTxt, provTxt].filter(Boolean).join(" ");
 }
 
-function ckPriceBar(p, prices) {
-  // v4.2: brand entries → honest brand bar (no single-product lowest price, no Serper lookup).
+function ckPriceBar(p, prices = {}, reviews = null) {
+  // v4.2: brand entries → honest brand buy box (no single-product lowest price, no Serper lookup).
   if (p.isBrand || isBrandName(p.name)) {
     const bLinks = brandLinks(p.name);
-    return `<section class="ck-price ck-price-brand" data-ck-price data-frag="ck-price" data-slot="price" data-price="brand" data-brand-q="${esc(p.name)}">
-    <div class="ck-price-main">
-      <span class="ck-price-lbl">브랜드</span>
-      <p class="ck-price-val">브랜드 항목 — 공식몰 · 대표 제품</p>
-    </div>
-    <div class="ck-price-side">
+    return `<section class="ck-price" data-ck-price data-frag="ck-price" data-slot="price" data-price="brand" data-brand-q="${esc(p.name)}">
+    <div class="pdp-buy-head">
+      <span class="pdp-buy-lbl">${icon("store", "", 15)}브랜드</span>
       <button class="ck-info" type="button" data-ck-info aria-expanded="false" aria-controls="ck-info-pop" aria-label="브랜드 항목 안내">${icon("info", "", 18)}</button>
-      <a class="ck-go" href="${esc(bLinks.naver)}" target="_blank" rel="noopener">대표 제품 보기 ${icon("chevronRight", "", 16)}</a>
-      <p class="ck-price-src"><a href="${esc(bLinks.naver)}" target="_blank" rel="noopener">네이버 쇼핑</a> · <a href="${esc(bLinks.danawa)}" target="_blank" rel="noopener">다나와</a>에서 브랜드 검색</p>
     </div>
+    <p class="ck-price-val">브랜드 항목 — 공식몰 · 대표 제품</p>
+    <p class="pdp-buy-meta">단일 제품이 아니라 공식몰과 대표 제품을 안내합니다.</p>
+    <div class="pdp-buy-actions">
+      <a class="ck-go" href="${esc(bLinks.naver)}" target="_blank" rel="noopener">대표 제품 보기 ${icon("chevronRight", "", 16)}</a>
+    </div>
+    <p class="ck-price-src"><a href="${esc(bLinks.naver)}" target="_blank" rel="noopener">네이버 쇼핑</a> · <a href="${esc(bLinks.danawa)}" target="_blank" rel="noopener">다나와</a>에서 브랜드 검색</p>
     <p class="ck-info-pop" id="ck-info-pop" data-ck-info-pop hidden>${esc(`브랜드 항목은 단일 제품이 아니어서 최저가를 조회하지 않아요. ‘${p.name}’ 공식몰이나 대표 제품을 네이버 쇼핑·다나와에서 검색해 보세요.`)}</p>
   </section>`;
   }
@@ -1541,24 +1637,36 @@ function ckPriceBar(p, prices) {
   const amountRaw = live ? (formatWon(price.amount) || price.amountText || "") : "";
   const amount = amountRaw ? amountRaw.replace(/원$/, " 원") : "";
   const goHref = live ? (price.link || links.naver) : links.naver;
-  const src = live
-    ? `<p class="ck-price-src">${esc(price.mall || "Google Shopping")}에서${price.rating ? ` · 평점 ${esc(Number(price.rating).toFixed(1))}` : ""}</p>`
-    : `<p class="ck-price-src"><a href="${esc(links.naver)}" target="_blank" rel="noopener">네이버 쇼핑</a> · <a href="${esc(links.danawa)}" target="_blank" rel="noopener">다나와</a>에서</p>`;
+  const liveRating = !!(live && price.rating && Number(price.rating) > 0);
+  const rs = reviewRatingSummary(reviews);
+  let rateHtml = "";
+  if (liveRating) {
+    rateHtml = `<p class="pdp-buy-rate" data-pdp-rate="shopping"><span class="pdp-star" aria-hidden="true">★</span><strong>${esc(Number(price.rating).toFixed(1))}</strong>${price.ratingCount ? `<span>리뷰 ${esc(Number(price.ratingCount).toLocaleString("ko-KR"))}건</span>` : ""}<em>${esc(price.mall || "Google Shopping")} 기준</em></p>`;
+  } else if (live && rs) {
+    rateHtml = `<p class="pdp-buy-rate" data-pdp-rate="search"><span class="pdp-star" aria-hidden="true">★</span><strong>${esc(Number(rs.rating).toFixed(1))}</strong>${rs.ratingCount ? `<span>리뷰 ${esc(Number(rs.ratingCount).toLocaleString("ko-KR"))}건</span>` : ""}<em>${esc(rs.label || rs.domain || "")}${rs.domain ? `(${esc(rs.domain)})` : ""} 리치 스니펫 기준</em></p>`;
+  }
+  const delivery = live && price.delivery ? `<span class="pdp-buy-delivery">${esc(price.delivery)}</span>` : "";
+  const alts = live ? (price.alternates || []).filter((a) => a && a.mall && a.price).length : 0;
   const infoTxt = live
     ? "Serper.dev Google Shopping에서 받은 실제 최저가·판매처예요(72시간 캐시). 구매 전 판매처와 옵션을 한 번 더 확인하세요."
     : price.configured
       ? "이 제품은 일치하는 최저가를 찾지 못했어요. 가짜 가격은 표시하지 않고 네이버 쇼핑·다나와 바로가기만 보여 드려요."
       : "가짜 가격은 표시하지 않아요. Serper.dev Google Shopping(SERPER_API_KEY)이 연결되면 실제 최저가·판매처가 여기에 표시되고, 지금은 네이버 쇼핑·다나와에서 바로 확인할 수 있어요.";
   return `<section class="ck-price" data-ck-price data-frag="ck-price" data-slot="price" data-price="${live ? "live" : "compare"}" data-price-q="${esc(p.name)}">
-    <div class="ck-price-main">
-      <span class="ck-price-lbl">최저가</span>
-      <p class="ck-price-val">${live ? esc(amount) : "가격 비교"}</p>
-    </div>
-    <div class="ck-price-side">
+    <div class="pdp-buy-head">
+      <span class="pdp-buy-lbl">${icon("tag", "", 15)}최저가</span>
+      ${delivery}
       <button class="ck-info" type="button" data-ck-info aria-expanded="false" aria-controls="ck-info-pop" aria-label="가격 안내">${icon("info", "", 18)}</button>
-      <a class="ck-go" href="${esc(goHref)}" target="_blank" rel="noopener">바로가기 ${icon("chevronRight", "", 16)}</a>
-      ${src}
     </div>
+    <div class="pdp-buy-main">
+      <p class="ck-price-val">${live ? esc(amount) : "가격 비교"}</p>
+      ${rateHtml}
+    </div>
+    <div class="pdp-buy-actions">
+      <a class="ck-go" href="${esc(goHref)}" target="_blank" rel="noopener">${live ? "최저가 바로가기" : "가격 비교 바로가기"} ${icon("chevronRight", "", 16)}</a>
+      ${live ? `<p class="pdp-buy-seller"><strong>${esc(price.mall || "Google Shopping")}</strong>${alts ? `<span> · 다른 판매처 ${alts}곳</span>` : ""}</p>` : ""}
+    </div>
+    <p class="ck-price-src">${live ? `${esc(price.mall || "Google Shopping")} · ` : ""}<a href="${esc(links.naver)}" target="_blank" rel="noopener">네이버 쇼핑</a> · <a href="${esc(links.danawa)}" target="_blank" rel="noopener">다나와</a>에서 비교</p>
     <p class="ck-info-pop" id="ck-info-pop" data-ck-info-pop hidden>${esc(infoTxt)}</p>
   </section>`;
 }
@@ -1838,11 +1946,229 @@ function ckAnalysis({ p, fs, prices, reviews }) {
 }
 
 function ckHeroHtml(factScore, p) {
+  const brand = !!(p.isBrand || isBrandName(p.name) || (factScore && factScore.brand));
+  const prov = !!(factScore && factScore.provisional);
+  const statusLabel = brand ? "브랜드" : (prov ? "잠정" : "확정");
+  const statusKey = brand ? "brand" : (prov ? "prov" : "final");
   const scoreStr = factScore.score === null || factScore.score === undefined ? "-" : String(factScore.score);
-  return `<section class="ck-hero" data-ck-hero data-frag="ck-hero">
-      <div class="ck-score"><strong class="ck-score-n">${esc(scoreStr)}</strong><span class="ck-score-of">/100</span>${factScore.provisional ? `<span class="ck-prov" title="측정 가능한 항목만으로 100점 환산한 잠정 점수">잠정</span>` : ""}</div>
+  const num = scoreStr === "-" ? null : Number(scoreStr);
+  const pctVal = num === null || !Number.isFinite(num) ? 0 : Math.max(0, Math.min(100, num)) / 100;
+  const bandLabel = factScore.band && factScore.band.label ? factScore.band.label : "";
+  const basis = factScore.basisShort || factScore.basis || "";
+  return `<section class="ck-hero" data-ck-hero data-frag="ck-hero" data-pdp-score-state="${statusKey}">
+      <div class="pdp-score-row">
+        <span class="pdp-gauge" role="img" aria-label="팩트 점수 ${esc(scoreStr)}점 / 100점">
+          <svg class="pdp-gauge-svg" viewBox="0 0 100 100" focusable="false" aria-hidden="true"><circle class="pdp-gauge-track" cx="50" cy="50" r="44"></circle><circle class="pdp-gauge-fill" cx="50" cy="50" r="44" style="--p:${pctVal.toFixed(3)}"></circle></svg>
+          <span class="pdp-gauge-num"><span class="ck-score"><strong class="ck-score-n">${esc(scoreStr)}</strong><span class="ck-score-of">/100</span></span></span>
+        </span>
+        <div class="pdp-score-copy">
+          <p class="pdp-score-kicker"><span class="pdp-score-lbl">팩트 점수</span><span class="pdp-status is-${statusKey}${prov && !brand ? " ck-prov" : ""}" data-pdp-status="${esc(statusLabel)}"${brand ? " data-ck-brand-badge" : ""}${prov ? ` title="측정 가능한 항목만으로 100점 환산한 잠정 점수"` : ""}>${esc(statusLabel)}</span>${prov && brand ? `<span class="pdp-prov-note">잠정 환산</span>` : ""}</p>
+          <p class="pdp-score-band">${esc(bandLabel)}${factScore.version ? ` · 점수 v${esc(factScore.version)}` : ""}</p>
+          <p class="pdp-score-basis">${esc(basis)}</p>
+        </div>
+      </div>
       <p class="ck-verdict" data-ck-verdict>${esc(verdictComment(p, factScore))}</p>
     </section>`;
+}
+
+function pdpMedia(p, price, cat, scoreStr) {
+  const brand = !!(p.isBrand || isBrandName(p.name));
+  const img = !brand ? priceImage(price) : null;
+  const live = !!img;
+  const ch = Array.from(String(p.name || "?").trim())[0] || "?";
+  const srcNote = live
+    ? `상품 사진 · Google Shopping${price.imageSource && price.imageSource.mall ? ` · ${price.imageSource.mall}` : ""}`
+    : brand ? "브랜드 항목 · 단일 제품 사진 없음" : "상품 사진 없음 · 일치하는 상품 사진을 찾지 못했어요";
+  return `<div class="pdp-media" data-frag="ck-media">
+    <figure class="pdp-photo${live ? " is-live" : " is-empty"}" data-pdp-photo="${live ? "live" : "placeholder"}">
+      ${live
+        ? `<img class="pdp-photo-img" src="${esc(img)}" alt="${esc(p.name)} 상품 사진" decoding="async" referrerpolicy="no-referrer" fetchpriority="high">`
+        : `<span class="pdp-mono" aria-hidden="true">${esc(ch)}</span><span class="pdp-ph-ic" aria-hidden="true">${icon(GROUP_ICON[p.group] || "bagCheck", "", 44)}</span>`}
+      <button class="bm-toggle bm-icon" type="button" data-bookmark-toggle data-bm-slug="${esc(p.slug)}" data-bm-name="${esc(p.name)}" data-bm-cat="${esc(cat.name || "")}" data-bm-score="${esc(scoreStr)}" aria-pressed="false" aria-label="${esc(p.name)} 찜하기"><span class="bm-ic-off">${icon("heart", "", 19)}</span><span class="bm-ic-on">${icon("heart", "", 19)}</span><span class="sr-only" data-bm-label>저장</span></button>
+    </figure>
+    <div class="pdp-media-bar">
+      <p class="pdp-media-src">${esc(srcNote)}</p>
+      <button class="pdp-share" type="button" data-share data-share-title="${esc(p.name)}" aria-label="공유 링크 복사">${icon("link", "", 15)}<span>공유</span></button>
+    </div>
+  </div>`;
+}
+
+// 판매처 최저가 비교 — real Serper Google Shopping offers only; honest external search links otherwise.
+function pdpSellersSection(p, prices) {
+  if (p.isBrand || isBrandName(p.name)) {
+    const bLinks = brandLinks(p.name);
+    return `<section class="pdp-sec pdp-sec-sellers" id="pdp-sellers" data-pdp-sellers="brand" data-frag="ck-sellers">
+      <div class="pdp-sec-head"><p class="eyebrow">판매처 최저가 비교</p><h2>‘${esc(p.name)}’ 공식몰과 대표 제품</h2></div>
+      <div class="pdp-panel">
+        <p class="pdp-panel-note">브랜드 항목은 단일 제품이 아니어서 최저가를 조회하지 않아요. 공식몰이나 대표 제품을 검색해 보세요.</p>
+        <div class="pdp-link-row">
+          <a class="btn btn-ghost" href="${esc(bLinks.naver)}" target="_blank" rel="noopener">네이버 쇼핑에서 브랜드 보기 ${icon("arrowUpRight", "", 13)}</a>
+          <a class="btn btn-ghost" href="${esc(bLinks.danawa)}" target="_blank" rel="noopener">다나와에서 브랜드 보기 ${icon("arrowUpRight", "", 13)}</a>
+          <a class="btn btn-ghost" href="${esc(bLinks.coupang)}" target="_blank" rel="noopener">쿠팡에서 브랜드 보기 ${icon("arrowUpRight", "", 13)}</a>
+        </div>
+      </div>
+    </section>`;
+  }
+  const price = priceEntry(prices, p.name);
+  const link = price.links || priceLinks(p.name);
+  const live = !!(price.configured && price.matched && price.amount);
+  const coupang = link.coupang || `https://www.coupang.com/np/search?q=${encodeURIComponent(p.name)}`;
+  if (!live) {
+    const note = price.configured
+      ? "이 제품은 일치하는 최저가를 찾지 못했어요. 가격 숫자를 지어내지 않고, 정확한 상품명으로 바로 검색할 수 있는 링크만 안내합니다."
+      : "Serper.dev Google Shopping(SERPER_API_KEY)이 연결되면 판매처별 실제 최저가가 여기에 표시됩니다. 지금은 정확한 상품명으로 바로 검색하세요.";
+    return `<section class="pdp-sec pdp-sec-sellers" id="pdp-sellers" data-pdp-sellers="compare" data-frag="ck-sellers">
+      <div class="pdp-sec-head"><p class="eyebrow">판매처 최저가 비교</p><h2>판매처별 가격</h2></div>
+      <div class="pdp-panel">
+        <p class="pdp-panel-note">${esc(note)}</p>
+        <div class="pdp-link-row">
+          <a class="btn btn-ghost" href="${esc(link.naver)}" target="_blank" rel="noopener" data-price-link="naver">네이버 쇼핑 최저가 ${icon("arrowUpRight", "", 13)}</a>
+          <a class="btn btn-ghost" href="${esc(link.danawa)}" target="_blank" rel="noopener" data-price-link="danawa">다나와 최저가 ${icon("arrowUpRight", "", 13)}</a>
+          <a class="btn btn-ghost" href="${esc(coupang)}" target="_blank" rel="noopener" data-price-link="coupang">쿠팡에서 보기 ${icon("arrowUpRight", "", 13)}</a>
+        </div>
+      </div>
+    </section>`;
+  }
+  const offers = [];
+  const seenMall = new Set();
+  const push = (o) => {
+    if (!o || !o.mall || !(Number(o.price) > 0)) return;
+    const k = String(o.mall).trim().toLowerCase();
+    if (seenMall.has(k)) return;
+    seenMall.add(k);
+    offers.push(o);
+  };
+  push({ mall: price.mall, price: price.amount, priceText: price.amountText, link: price.link, rating: price.rating, ratingCount: price.ratingCount, title: price.title, delivery: price.delivery });
+  for (const o of price.alternates || []) push(o);
+  for (const o of price.offers || []) push(o);
+  const rows = offers.slice(0, 4).map((o, i) => `<li class="pdp-seller${i === 0 ? " is-best" : ""}">
+      <span class="pdp-seller-rank">${String(i + 1).padStart(2, "0")}</span>
+      <span class="pdp-seller-body">
+        <span class="pdp-seller-mall">${esc(o.mall)}${i === 0 ? `<em class="pdp-seller-best">최저가</em>` : ""}</span>
+        ${o.title ? `<span class="pdp-seller-title">${esc(o.title)}</span>` : ""}
+        ${o.rating && Number(o.rating) > 0 ? `<span class="pdp-seller-rate">★ ${esc(Number(o.rating).toFixed(1))}${o.ratingCount ? ` · 리뷰 ${esc(Number(o.ratingCount).toLocaleString("ko-KR"))}건` : ""}</span>` : ""}
+      </span>
+      <span class="pdp-seller-side"><strong>${esc(formatWon(o.price) || o.priceText || "")}</strong><a href="${esc(o.link || price.link || link.naver)}" target="_blank" rel="noopener">보기 ${icon("arrowUpRight", "", 12)}</a></span>
+    </li>`).join("");
+  return `<section class="pdp-sec pdp-sec-sellers" id="pdp-sellers" data-pdp-sellers="live" data-frag="ck-sellers">
+    <div class="pdp-sec-head"><p class="eyebrow">판매처 최저가 비교</p><h2>판매처별 가격</h2></div>
+    <div class="pdp-panel">
+      <ol class="pdp-seller-list">${rows}</ol>
+      <div class="pdp-link-row">
+        <a class="btn btn-ghost" href="${esc(link.naver)}" target="_blank" rel="noopener">네이버 쇼핑에서 더 비교 ${icon("arrowUpRight", "", 13)}</a>
+        <a class="btn btn-ghost" href="${esc(link.danawa)}" target="_blank" rel="noopener">다나와에서 더 비교 ${icon("arrowUpRight", "", 13)}</a>
+      </div>
+      <p class="h-note">Serper.dev Google Shopping 실측 응답(72시간 캐시)입니다. 구매 전 판매처와 옵션을 한 번 더 확인하세요.</p>
+    </div>
+  </section>`;
+}
+
+// 가격 변동 추이 — line/area graph from real recorded snapshots only; one snapshot → honest baseline.
+function pdpPriceTrendSection(p, prices) {
+  if (p.isBrand || isBrandName(p.name)) return "";
+  const price = priceEntry(prices, p.name);
+  const live = !!(price.configured && price.matched && price.amount);
+  const rawHist = Array.isArray(price.history) ? price.history : [];
+  const hist = rawHist
+    .map((h) => ({ x: String(h && (h.date || h.at || "")).slice(0, 10).slice(5).replace("-", "."), y: Number(h && (h.amount ?? h.price)) }))
+    .filter((h) => h.x && Number.isFinite(h.y) && h.y > 0);
+  if (hist.length >= 2) {
+    const pts = hist.slice(-8);
+    return `<section class="pdp-sec pdp-sec-price-trend" id="pdp-price-trend" data-pdp-price-trend="history" data-frag="ck-price-trend">
+      <div class="pdp-sec-head"><p class="eyebrow">가격 변동 추이</p><h2>최저가 흐름</h2></div>
+      <div class="pdp-panel">${pdpLineChart({ points: pts, kind: "price", ariaLabel: `최저가 추이 ${pts.map((x) => x.y).join(" → ")}원`, note: `실제로 기록된 최저가 ${pts.length}건을 이어 그린 그래프예요.` })}</div>
+    </section>`;
+  }
+  if (live) {
+    const amount = formatWon(price.amount) || price.amountText || "";
+    const today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(5, 10).replace("-", ".");
+    return `<section class="pdp-sec pdp-sec-price-trend" id="pdp-price-trend" data-pdp-price-trend="baseline" data-frag="ck-price-trend">
+      <div class="pdp-sec-head"><p class="eyebrow">가격 변동 추이</p><h2>최저가 흐름</h2></div>
+      <div class="pdp-panel">${pdpLineChart({ points: [{ x: today, y: Number(price.amount), yText: `${amount} · 지금` }], kind: "price", ariaLabel: `관측 시작 · 현재 최저가 ${amount}`, baselineNote: "관측 시작 · 추후 누적 시 추이 표시" })}</div>
+    </section>`;
+  }
+  return `<section class="pdp-sec pdp-sec-price-trend" id="pdp-price-trend" data-pdp-price-trend="none" data-frag="ck-price-trend">
+    <div class="pdp-sec-head"><p class="eyebrow">가격 변동 추이</p><h2>최저가 흐름</h2></div>
+    <div class="pdp-panel"><p class="pdp-chart-empty">최저가가 확인되면 이곳에 실제 관측된 가격 추이가 그래프로 표시됩니다.</p></div>
+  </section>`;
+}
+
+// 실사용 후기 · 영상 링크 — visible PDP section (the score card panel keeps its full list too).
+function pdpReviewsSection(p, prices, reviews) {
+  const rv = reviews || {};
+  const links = rv.links || reviewLinks(p.name);
+  const linkRow = `<div class="pdp-link-row">
+      <a class="btn btn-ghost" href="${esc(links.naverBlog)}" target="_blank" rel="noopener">${icon("quote", "", 15)} 네이버 블로그 후기 ${icon("arrowUpRight", "", 13)}</a>
+      <a class="btn btn-ghost" href="${esc(links.youtube)}" target="_blank" rel="noopener">${icon("search", "", 15)} 유튜브 실사용 리뷰 ${icon("arrowUpRight", "", 13)}</a>
+      <a class="btn btn-ghost" href="${esc(links.danawa)}" target="_blank" rel="noopener">${icon("list", "", 15)} 다나와 상품의견 ${icon("arrowUpRight", "", 13)}</a>
+    </div>`;
+  if (p.isBrand || isBrandName(p.name)) {
+    return `<section class="pdp-sec pdp-sec-reviews" id="pdp-reviews" data-pdp-reviews="brand" data-frag="ck-reviews">
+      <div class="pdp-sec-head"><p class="eyebrow">실사용 후기 · 영상</p><h2>‘${esc(p.name)}’ 후기와 영상</h2></div>
+      <div class="pdp-panel">
+        <p class="pdp-panel-note">브랜드 항목은 단일 제품이 아니어서 실구매 평점·리뷰를 조회하지 않아요. 아래에서 실제 후기를 찾아보세요.</p>
+        ${linkRow}
+      </div>
+    </section>`;
+  }
+  const price = priceEntry(prices, p.name);
+  const liveRating = !!(price.configured && price.matched && price.amount && price.rating && Number(price.rating) > 0);
+  const rs = reviewRatingSummary(reviews);
+  const revLive = !!(rv.configured && (((rv.reviews || []).length) || ((rv.videos || []).length)));
+  const sumTxt = reviewCountsText(reviews);
+  let ratingHtml;
+  if (liveRating) {
+    ratingHtml = `<p class="pdp-rev-rating" data-pdp-reviews-rating="google-shopping"><span class="pdp-star" aria-hidden="true">★</span><strong>${esc(Number(price.rating).toFixed(1))}</strong>${price.ratingCount ? `<span>리뷰 ${esc(Number(price.ratingCount).toLocaleString("ko-KR"))}건</span>` : ""}<em>${esc(price.mall || "Google Shopping")} 기준 · Serper.dev Google Shopping 실측${price.delivery ? ` · ${esc(price.delivery)}` : ""}</em></p>`;
+  } else if (rs) {
+    const label = String(rs.label || rs.domain || "검색 결과");
+    const domain = String(rs.domain || "");
+    ratingHtml = `<p class="pdp-rev-rating" data-pdp-reviews-rating="search"><span class="pdp-star" aria-hidden="true">★</span><strong>${esc(Number(rs.rating).toFixed(1))}</strong>${rs.ratingCount ? `<span>리뷰 ${esc(Number(rs.ratingCount).toLocaleString("ko-KR"))}건</span>` : ""}<em>${esc(label)}${domain ? `(${esc(domain)})` : ""} · Google ${rs.method === "snippet" ? "검색 스니펫" : "리치 스니펫"} 실측 기준</em></p>`;
+  } else {
+    ratingHtml = `<p class="pdp-rev-note" data-pdp-reviews-none>별점 없음 — 실측 별점이 있는 쇼핑몰·상품 페이지를 찾지 못했어요. 가짜 별점·가짜 리뷰는 만들지 않아요.${sumTxt ? ` ${esc(sumTxt)}.` : ""}</p>`;
+  }
+  const note = rv.error
+    ? `<p class="pdp-rev-note">리뷰 서비스가 지금 응답하지 않아요(${esc(String(rv.error))}). 아래 직링크로 대신 확인해 주세요.</p>`
+    : (rv.configured && !revLive ? `<p class="pdp-rev-note">Serper.dev에서 리뷰·영상을 찾지 못했어요. 아래 직링크로 확인해 주세요.</p>` : "");
+  const rows = revLive
+    ? `<ul class="pdp-rev-list" data-pdp-review-list>
+        ${(rv.reviews || []).slice(0, 4).map((r) => `<li class="pdp-rev-item"><a class="pdp-rev-title" href="${esc(r.link)}" target="_blank" rel="noopener">${esc(r.title)} ${icon("arrowUpRight", "", 13)}</a><span class="pdp-rev-meta">${esc(r.kind || "웹")} · ${esc(r.domain || "")}${r.date ? ` · ${esc(r.date)}` : ""}</span>${r.snippet ? `<p class="pdp-rev-snip">${esc(r.snippet)}</p>` : ""}</li>`).join("")}
+      </ul>
+      ${(rv.videos || []).length ? `<div class="pdp-vid-block"><p class="pdp-sub-kicker">${icon("search", "", 14)} 실사용 리뷰 영상</p><ul class="pdp-vid-list" data-pdp-video-list>
+        ${(rv.videos || []).slice(0, 3).map((v) => `<li class="pdp-vid-item"><a class="pdp-rev-title" href="${esc(v.link)}" target="_blank" rel="noopener">${esc(v.title)} ${icon("arrowUpRight", "", 13)}</a><span class="pdp-rev-meta">${esc(v.channel || v.source || "YouTube")}${v.length ? ` · ${esc(v.length)}` : ""}${v.date ? ` · ${esc(v.date)}` : ""}</span></li>`).join("")}
+      </ul></div>` : ""}`
+    : "";
+  return `<section class="pdp-sec pdp-sec-reviews" id="pdp-reviews" data-pdp-reviews="${revLive ? "live" : "links"}" data-frag="ck-reviews">
+    <div class="pdp-sec-head"><p class="eyebrow">실사용 후기 · 영상</p><h2>실사용 후기와 영상</h2></div>
+    <div class="pdp-panel">
+      ${ratingHtml}
+      ${sumTxt ? `<p class="pdp-rev-sum" data-pdp-review-summary>${esc(sumTxt)}</p>` : ""}
+      ${note}
+      ${rows}
+      ${linkRow}
+    </div>
+  </section>`;
+}
+
+// 인용 출처 — real GenRank citation URLs only.
+function pdpCitationsSection(p) {
+  const cits = ((p.citations && p.citations.length) ? p.citations : (p.citation ? [p.citation] : [])).filter((c) => c && c.url);
+  const sources = p.sources || [];
+  if (!cits.length && !sources.length) return "";
+  const rows = cits.map((c, i) => `<li class="pdp-cite-item">
+      <span class="pdp-cite-n" aria-hidden="true">${String(i + 1).padStart(2, "0")}</span>
+      <a class="pdp-cite-link" href="${esc(c.url)}" target="_blank" rel="noopener"><span class="pdp-cite-domain">${esc(c.domain)}</span><span class="pdp-cite-title">${esc(c.title || c.domain)}</span>${icon("external", "", 14)}</a>
+      <span class="pdp-cite-by">${esc(c.model || "")}${c.modelRank ? ` · ${c.modelRank}위` : ""}</span>
+    </li>`).join("");
+  const extra = sources.length
+    ? `<div class="sources"><p class="kicker">AI 답변들이 많이 인용한 도메인</p><div class="src-chips">${sources.map((s) => `<span class="src-chip"><span>${esc(s.domain)}</span><em>${s.answers || 0}건</em></span>`).join("")}</div></div>`
+    : "";
+  return `<section class="pdp-sec pdp-sec-citations" id="pdp-citations" data-pdp-citations>
+    <div class="pdp-sec-head"><p class="eyebrow">인용 출처</p><h2>AI 답변이 근거로 인용한 페이지</h2></div>
+    <div class="pdp-panel">
+      ${rows ? `<ol class="pdp-cite-list">${rows}</ol>` : `<p class="pdp-panel-note">인용 URL을 찾지 못했어요.</p>`}
+      ${extra}
+    </div>
+  </section>`;
 }
 
 function ckCmpCardsHtml({ snap, p, prices }) {
@@ -1852,11 +2178,23 @@ function ckCmpCardsHtml({ snap, p, prices }) {
   const extra = relatedChecks(snap, p, 3).filter((it) => it.kind === "product" && !cmp.some((c) => c.slug === it.slug));
   const cmpItems = [...cmp, ...extra].slice(0, 3);
   return cmpItems.map((it) => {
-    const sc = scoreShown(factScoreForItem(it, prices, peersAll));
-    return `<a class="cmp-card" href="${esc(checkPath(it.slug))}" data-compare-item="${esc(it.slug)}">
-      <span class="cmp-left"><span class="cmp-score"><strong>${sc.text === null ? "-" : esc(sc.text)}</strong>점</span><span class="cmp-name">${esc(it.name)}</span></span>
-      ${v4Thumb(it, priceEntry(prices, it.name), 40)}
-    </a>`;
+    const price = priceEntry(prices, it.name);
+    const live = !!priceImage(price);
+    const fs = factScoreForItem(it, prices, peersAll);
+    const sc = scoreShown(fs);
+    const catName = it.categoryLabel || (it.category && it.category.name) || "";
+    const href = checkPath(it.slug);
+    return `<article class="cmp-card" data-compare-item="${esc(it.slug)}" data-thumb="${live ? "live" : "placeholder"}">
+      <div class="sc-media">
+        <a class="sc-thumb" href="${esc(href)}" aria-label="${esc(it.name)} 검증 결과 보기" tabindex="-1">${shopThumb(it, price)}</a>
+      </div>
+      <div class="sc-body">
+        <div class="sc-top"><span class="sc-cat">${esc(catName)}</span><span class="fs-chip${fs.provisional ? " is-prov" : ""}" title="${esc(fs.basis || "")}">팩트 <strong>${sc.text === null ? "-" : esc(sc.text)}</strong></span></div>
+        <h3 class="sc-name"><a href="${esc(href)}">${esc(it.name)}</a></h3>
+        <div class="sc-foot">${shopPriceBlock(it, price)}</div>
+        ${shopMeta(it, price)}
+      </div>
+    </article>`;
   }).join("") || `<p class="empty-note">비교할 다른 제품이 아직 없어요.</p>`;
 }
 
@@ -1879,19 +2217,56 @@ function factScoreFragment(factScore) {
 
 function productDetailV4({ snap, p, factScore, prices, reviews }) {
   const cat = p.category || {};
+  const brand = !!(p.isBrand || isBrandName(p.name));
+  const price = priceEntry(prices, p.name);
+  const cs = p.consensus || {};
+  const of = cs.of || 6, mentioned = cs.mentioned ?? 0;
   const scoreStr = factScore.score === null || factScore.score === undefined ? "-" : String(factScore.score);
-  return `<div class="ck-wrap">
+  const catHref = cat.key ? `/explore?cat=${encodeURIComponent(cat.key)}` : "/explore";
+  const eyebrowBits = [cat.name || null, cat.rank ? `GenRank ${cat.rank}위 / ${cat.total}` : null].filter(Boolean);
+  return `<div class="ck-wrap pdp-wrap">
     <header class="ck-top">
       <a class="ck-back" href="/verify" aria-label="뒤로 가기" data-ck-back>${icon("chevronLeft", "", 22)}</a>
-      <h1 class="ck-title">${esc(p.name)}${p.isBrand ? ` <span class="ck-brand-badge" data-ck-brand-badge>브랜드</span>` : ""}</h1>
-      <button class="bm-toggle bm-icon" type="button" data-bookmark-toggle data-bm-slug="${esc(p.slug)}" data-bm-name="${esc(p.name)}" data-bm-cat="${esc(cat.name || "")}" data-bm-score="${esc(scoreStr)}" aria-pressed="false" aria-label="${esc(p.name)} 저장"><span class="bm-ic-off">${icon("bookmarks", "", 20)}</span><span class="bm-ic-on">${icon("bookmarkCheck", "", 20)}</span><span class="sr-only" data-bm-label>저장</span></button>
+      <nav class="pdp-crumb" aria-label="breadcrumb">
+        <a href="/">홈</a><span class="pdp-crumb-sep" aria-hidden="true">${icon("chevronRight", "", 12)}</span><a href="/explore">둘러보기</a><span class="pdp-crumb-sep" aria-hidden="true">${icon("chevronRight", "", 12)}</span>${cat.name ? `<a href="${esc(catHref)}">${esc(cat.name)}</a><span class="pdp-crumb-sep" aria-hidden="true">${icon("chevronRight", "", 12)}</span>` : ""}<span class="pdp-crumb-now" aria-current="page">${esc(p.name)}</span>
+      </nav>
     </header>
     <div hidden data-recent-product data-slug="${esc(p.slug)}" data-name="${esc(p.name)}" data-cat="${esc(cat.key || "")}" data-cat-name="${esc(cat.name || "")}"></div>
-    ${ckHeroHtml(factScore, p)}
-    ${ckPriceBar(p, prices)}
+    <div class="pdp-hero">
+      ${pdpMedia(p, price, cat, scoreStr)}
+      <div class="pdp-info">
+        <p class="pdp-eyebrow">${icon("trophy", "", 13)}<span>${esc(eyebrowBits.join(" · ") || (brand ? "브랜드 항목" : "제품"))}</span></p>
+        <h1 class="ck-title">${esc(p.name)}</h1>
+        <div class="pdp-meta-row">
+          <span class="pdp-meta-item">${icon("shieldCheck", "", 14)} AI ${of}곳 중 ${mentioned}곳 언급</span>
+          ${p.editionLabel ? `<span class="pdp-meta-item">${esc(p.editionLabel)}</span>` : ""}
+        </div>
+        ${ckHeroHtml(factScore, p)}
+        ${ckPriceBar(p, prices, reviews)}
+      </div>
+    </div>
     ${ckAnalyzeFragment({ p, fs: factScore, prices, reviews })}
-    <section class="ck-compare">
-      <div class="ck-sec-head"><h2>함께 비교하면 좋은 항목</h2></div>
+    <div class="pdp-detail">
+      <section class="pdp-sec pdp-sec-consensus" data-pdp-consensus>
+        <div class="pdp-sec-head"><p class="eyebrow">AI 6곳 합의</p><h2 class="result-h2" id="consensus">AI 6곳 합의 순위</h2></div>
+        ${verdictCard(p)}
+        ${trendPanel(p)}
+      </section>
+      ${pdpSellersSection(p, prices)}
+      ${pdpPriceTrendSection(p, prices)}
+      ${pdpReviewsSection(p, prices, reviews)}
+      ${pdpCitationsSection(p)}
+      <section class="ck-detail" id="score-detail">
+        ${factScoreFragment(factScore)}
+        <p class="h-note">팩트 점수 산정 방식 전체는 <a href="/about#fact-score">소개 페이지</a>에서 공개합니다.</p>
+      </section>
+      ${actionSections(snap, p, prices)}
+    </div>
+    <section class="ck-compare pdp-reco">
+      <div class="pdp-sec-head">
+        <p class="eyebrow">같은 카테고리 추천 제품</p>
+        <h2>함께 비교하면 좋은 항목</h2>
+      </div>
       ${ckCmpGridFragment({ snap, p, prices })}
     </section>
   </div>`;
@@ -1922,14 +2297,6 @@ export function renderCheck({ snap, payload: p, freshness, simQuery = "", canoni
     body = `<div class="ck-shell">
     ${banner(freshness, simQuery)}
     ${productDetailV4({ snap, p, factScore, prices, reviews })}
-    <section class="ck-detail" id="score-detail">
-      ${factScoreFragment(factScore)}
-      <p class="h-note">팩트 점수 산정 방식 전체는 <a href="/about#fact-score">소개 페이지</a>에서 공개합니다.</p>
-    </section>
-    <h2 class="result-h2" id="consensus">AI 6곳 합의 순위</h2>
-    ${verdictCard(p)}
-    ${trendPanel(p)}
-    ${actionSections(snap, p, prices)}
   </div>`;
   } else {
     const subject = p.matched ? `<p class="crumb"><a href="/">홈</a>${icon("arrowRight", "", 12)}<a href="/verify">제품 검증</a>${icon("arrowRight", "", 12)}<span>${esc(p.name)}</span></p>
@@ -1947,17 +2314,24 @@ export function renderCheck({ snap, payload: p, freshness, simQuery = "", canoni
     ${conclusionCard(p, prices, factScore)}
     <h2 class="result-h2">AI 6곳 합의 순위</h2>
     ${verdictCard(p)}` : unlistedSubject(snap, p, prices, reviews);
-    body = `<div class="wrap page-wrap">
+    if (!p.matched) {
+      body = `<div class="ck-shell pdp-ul-shell">
     ${banner(freshness, simQuery)}
     ${subject}
-    ${p.matched ? trendPanel(p) : ""}
-    ${p.matched ? actionSections(snap, p, prices) : ""}
+  </div>`;
+    } else {
+      body = `<div class="wrap page-wrap">
+    ${banner(freshness, simQuery)}
+    ${subject}
+    ${trendPanel(p)}
+    ${actionSections(snap, p, prices)}
   </div>
-  ${p.matched ? `<section class="band sec-related"><div class="wrap">
+  <section class="band sec-related"><div class="wrap">
     <div class="sec-head"><p class="eyebrow">다른 제품</p><h2>함께 비교하면 좋은 항목</h2></div>
     <div class="item-grid item-grid-4" data-frag="related">${related.map((it) => itemCard(it, prices)).join("")}</div>
     <div class="related-cta"><a class="btn btn-ghost" href="/verify">다른 제품 검증하기</a><a class="btn btn-ghost" href="/explore">둘러보기</a><a class="btn btn-ghost" href="/ranking">순위 보기</a></div>
-  </div></section>` : ""}`;
+  </div></section>`;
+    }
   }
   body += hydrateScript(hydrate);
   const jsonLd = {
@@ -1966,7 +2340,7 @@ export function renderCheck({ snap, payload: p, freshness, simQuery = "", canoni
     about: p.matched ? { "@type": "Thing", name: p.name, description: `${p.category.name} GenRank 순위 ${p.category.rank}위 / ${p.category.total}` } : undefined,
     publisher: { "@type": "Organization", name: "FACT shopping" },
   };
-  return layout({ snap, title, description, canonical, ogImage: og, ogType: "article", active: p.matched ? "verify" : "", body, jsonLd, bodyClass: "page-check" });
+  return layout({ snap, title, description, canonical, ogImage: og, ogType: "article", active: p.matched ? "verify" : "", body, jsonLd, bodyClass: "page-check page-check-v46" });
 }
 
 const URL_FAIL_REASON = {
@@ -2292,8 +2666,12 @@ export function renderFragments({ snap, kind, params = {}, payload: p = null, pr
     const reviewOpts = reviews ? { ratingSummary: reviewRatingSummary(reviews), reviewCounts: reviewCountsOf(reviews) } : null;
     const fs = factScoreForItem(p, prices, scorePeers, reviewOpts);
     fragments["ck-hero"] = ckHeroHtml(fs, p);
-    fragments["ck-price"] = ckPriceBar(p, prices);
+    fragments["ck-media"] = pdpMedia(p, priceEntry(prices, p.name), p.category || {}, fs && fs.score !== null && fs.score !== undefined ? String(fs.score) : "");
+    fragments["ck-price"] = ckPriceBar(p, prices, reviews);
     fragments["ck-analyze"] = ckAnalyzeFragment({ p, fs, prices, reviews });
+    fragments["ck-sellers"] = pdpSellersSection(p, prices);
+    fragments["ck-price-trend"] = pdpPriceTrendSection(p, prices);
+    fragments["ck-reviews"] = pdpReviewsSection(p, prices, reviews);
     fragments["ck-cmp"] = ckCmpGridFragment({ snap, p, prices });
     fragments.factscore = factScoreFragment(fs);
     fragments.alts = `<ol class="alts" data-frag="alts">${altsListHtml(snap, p, prices) || `<li class="alt-empty">대안 후보를 찾지 못했어요.</li>`}</ol>`;

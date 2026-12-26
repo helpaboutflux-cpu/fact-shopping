@@ -1,0 +1,191 @@
+{
+  "passed": 37,
+  "total": 37,
+  "results": [
+    {
+      "name": "desktop 1440: body class page-check page-check-v46",
+      "ok": true,
+      "detail": "page-check page-check-v46"
+    },
+    {
+      "name": "breadcrumb: 홈(/) › 둘러보기(/explore) › 카테고리(/explore?cat=…) › 제품명",
+      "ok": true,
+      "detail": "['/', '/explore', '/explore?cat=products-electronics-audio']"
+    },
+    {
+      "name": "hero: 2-column grid + sticky photo column",
+      "ok": true,
+      "detail": "(2, 'sticky')"
+    },
+    {
+      "name": "hero: live product photo loaded (Google Shopping thumbnail)",
+      "ok": true,
+      "detail": "https://encrypted-tbn3.gstatic.com/shopping?q=tbn:ANd9GcTQhUfvup"
+    },
+    {
+      "name": "hero: wishlist heart + share button",
+      "ok": true,
+      "detail": "(True, True)"
+    },
+    {
+      "name": "score card: status badge (확정/잠정) + SVG circular gauge + score + verdict",
+      "ok": true,
+      "detail": "('확정', '93.2')"
+    },
+    {
+      "name": "buy box: price + rich-snippet rating + CTA",
+      "ok": true,
+      "detail": "('259,190 원', '★4.8리뷰 25,718건쿠팡(coupang.com) 리치 스니펫 기준', '최저가 바로가기 ')"
+    },
+    {
+      "name": "점수 분석: 6 cards · 3 columns desktop · 6 hidden inline panels · no popup",
+      "ok": true,
+      "detail": "(6, 3, True)"
+    },
+    {
+      "name": "rank trend: SVG line/area graph (4 dots, smooth C path, gradient area, 3 gridlines)",
+      "ok": true,
+      "detail": "(4, True, True, 3)"
+    },
+    {
+      "name": "price trend: honest baseline (1 real snapshot) + '관측 시작 · 추후 누적 시 추이 표시'",
+      "ok": true,
+      "detail": "('baseline', '관측 시작 · 추후 누적 시 추이 표시')"
+    },
+    {
+      "name": "sellers: distinct malls listed (판매처별 가격)",
+      "ok": true,
+      "detail": "['G마켓최저가', '크로켓', 'ssg.com', '11번가']"
+    },
+    {
+      "name": "reviews visible section + citations list",
+      "ok": true,
+      "detail": "(4, 5)"
+    },
+    {
+      "name": "bottom reco: 3 shop-card styled cards with /explore v4.5 card parts",
+      "ok": true,
+      "detail": "(3, 3)"
+    },
+    {
+      "name": "desktop 1440: no horizontal overflow",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "desktop 1440: no broken images",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "desktop 1440: no console errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "buy box info: inline popover opens & closes (data-ck-info)",
+      "ok": true,
+      "detail": "(True, True)"
+    },
+    {
+      "name": "점수 분석 card expands its breakdown inline (aria-expanded · panel visible · no modal)",
+      "ok": true,
+      "detail": "{'exp': 'true', 'open': True, 'hidden': False, 'visible': True, 'panelsShown': True}"
+    },
+    {
+      "name": "panel close button collapses the breakdown",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "wishlist heart toggles + persists to factbadge.v1.bookmarks (same key as /explore)",
+      "ok": true,
+      "detail": "({'pressed': 'true', 'on': True, 'saved': True}, {'pressed': 'false', 'saved': False})"
+    },
+    {
+      "name": "share button copies link → toast",
+      "ok": true,
+      "detail": "공유 링크를 복사했어요"
+    },
+    {
+      "name": "desktop full: no broken images after lazy load",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "dark mode: obsidian #0F1115 canvas + darker card surface + emerald chart line",
+      "ok": true,
+      "detail": "{'theme': 'dark', 'bg': 'rgb(15, 17, 21)', 'card': 'rgb(22, 26, 33)', 'chartLine': 'rgb(52, 211, 153)', 'cards': 6}"
+    },
+    {
+      "name": "dark mode: no console errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile 390: hero single column · score cards 2 columns · 6 cards",
+      "ok": true,
+      "detail": "{'heroCols': 1, 'cardCols': 2, 'cards': 6, 'dots': 4, 'chartH': 158, 'recoCols': 2, 'hScroll': 0}"
+    },
+    {
+      "name": "mobile 390: line chart renders (4 dots, readable height)",
+      "ok": true,
+      "detail": "(4, 158)"
+    },
+    {
+      "name": "mobile 390: reco grid 2 columns, no horizontal overflow",
+      "ok": true,
+      "detail": "(2, 0)"
+    },
+    {
+      "name": "mobile 390: no console errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "brand /check/이케아: 브랜드 badge · placeholder photo · brand price box · no price trend",
+      "ok": true,
+      "detail": "{'status': '브랜드', 'brandBadge': True, 'photo': 'placeholder', 'priceAttr': 'brand', 'val': '브랜드 항목 — 공식몰 · 대표 제품', 'priceTrend': False, 'sellers': 'brand', 'charts': 1, 'hScroll': 0}"
+    },
+    {
+      "name": "brand /check/이케아: sellers=brand · official mall links · only the real rank chart",
+      "ok": true,
+      "detail": "('brand', 1)"
+    },
+    {
+      "name": "brand /check/이케아: no console errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "unlisted: 순위에 없음 + AI 미언급 badge · honest score (no AI points) · category top 3 · no brand mismatch",
+      "ok": true,
+      "detail": "{'status': 'AI 미언급', 'verdict': '순위에 없음', 'score': '14.9', 'cats': 3, 'hasAI': False, 'hScroll': 0}"
+    },
+    {
+      "name": "unlisted: no console errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "home /: unchanged (no v4.6 PDP elements, v4 hero intact)",
+      "ok": true,
+      "detail": "{'bodyClass': 'page-home page-home-v4', 'v46': 0, 'v4': True, 'duel': True, 'overflow': 0}"
+    },
+    {
+      "name": "explore /explore: unchanged (page-explore-v4 · 24 shop cards · 6 columns · no v4.6 PDP elements)",
+      "ok": true,
+      "detail": "{'bodyClass': 'page-explore page-explore-v4', 'cards': 24, 'cols': 6, 'v46': 0, 'overflow': 0}"
+    },
+    {
+      "name": "regression pages: no console errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "GET /api/fragments?path=/check/airpods-pro-3: v4.6 fragments present (cache-only)",
+      "ok": true,
+      "detail": "['alts', 'ck-analyze', 'ck-cmp', 'ck-hero', 'ck-media', 'ck-price', 'ck-price-trend', 'ck-reviews', 'ck-sellers', 'factscore']"
+    }
+  ]
+}

@@ -2009,7 +2009,7 @@ t("v4.2 /check brand entry: 브랜드 badge + honest brand bar + '자주 추천�
 t("v4.2 hydration manifest + /api/fragments builders use the same markup as SSR", () => {
   const home = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z"), hydrate: { page: "home", price: ["테스트"], reviews: [] } });
   assert.ok(home.includes('id="fb-hydrate"') && home.includes('"p":"home"'));
-  assert.ok(home.includes('/styles.css?v=45') && home.includes('/app.js?v=45'), "versioned static assets for immutable caching");
+  assert.ok(home.includes('/styles.css?v=46') && home.includes('/app.js?v=46'), "versioned static assets for immutable caching");
   const off = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
   assert.ok(!off.includes('id="fb-hydrate"'), "no hydrate manifest when nothing is pending");
   const f = renderFragments({ snap, kind: "home", prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
@@ -2174,6 +2174,198 @@ await ta("v4.5 cached-entry healing: a KV entry whose title fails today's guard 
   const p2 = await lookupPrice(env, "갤럭시탭 S10 FE");
   assert.equal(p2.cached, true);
   assert.equal(calls, 1);
+});
+
+
+// ---------- v4.6: /check 제품 상세 페이지(PDP) 리디자인 · SVG 선 그래프 ----------
+
+t("v4.6 /check PDP: breadcrumb + 2열 히어로(사진 프레임 · 찜 하트 · 공유) + 상태 배지 + SVG 원형 게이지 점수 카드 + 최저가 구매 박스", () => {
+  const item = snap.items["airpods-pro-3"];
+  const price = {
+    configured: true, matched: true, amount: 259190, amountText: "259,190원", mall: "G마켓", link: "https://example.com/g",
+    image: "https://img.example/airpods.jpg", rating: null, ratingCount: null, links: priceLinks(item.name),
+    offers: [{ mall: "G마켓", price: 259190, priceText: "259,190원", link: "https://example.com/g", title: "애플 에어팟 프로3 MFHP4" }],
+    alternates: [{ mall: "크로켓", price: 261240, priceText: "261,240원", link: "https://example.com/c", title: "애플 에어팟 프로 3세대" }],
+  };
+  const prices = {
+    [item.name]: price,
+    "Samsung Galaxy Buds 4 Pro": { configured: true, matched: true, amount: 250000 },
+    "소니 WH-1000XM6": { configured: true, matched: true, amount: 450000 },
+    "Sony WF-1000XM6": { configured: true, matched: true, amount: 300000 },
+    "Bose QuietComfort Ultra Headphones (2nd Gen)": { configured: true, matched: true, amount: 550000 },
+  };
+  const reviews = {
+    configured: true,
+    reviews: [{ title: "에어팟 프로 3 후기", link: "https://blog.example.com/1", domain: "blog.example.com", kind: "블로그", snippet: "좋아요" }],
+    videos: [{ title: "에어팟 프로 3 리뷰", link: "https://youtu.be/abc", channel: "테크채널", length: "10:20" }],
+    counts: { reviews: 6, videos: 4 },
+    ratingSummary: { rating: 4.8, ratingCount: 25718, domain: "coupang.com", label: "쿠팡", method: "rich-snippet", sources: [] },
+    links: reviewLinks(item.name),
+  };
+  const html = renderCheck({ snap, payload: snapshotPayload(snap, item, { query: "애플 에어팟 프로 3" }), freshness: null, canonical: "https://factbadge.helpaboutflux.workers.dev/check/airpods-pro-3", prices, reviews });
+  assert.ok(html.includes('<body class="page-check page-check-v46">'));
+  // 1) breadcrumb — real internal links
+  assert.ok(html.includes('class="pdp-crumb"'));
+  assert.ok(html.includes('<a href="/">홈</a>') && html.includes('<a href="/explore">둘러보기</a>'));
+  assert.ok(html.includes(`<a href="/explore?cat=${encodeURIComponent(item.category.key)}">${item.category.name}</a>`));
+  assert.ok(html.includes('aria-current="page">애플 에어팟 프로 3</span>'));
+  // 2) hero — photo frame (price:v7 thumbnail only), wishlist heart (reuses /explore localStorage key), share
+  assert.ok(html.includes('class="pdp-hero"') && html.includes('class="pdp-media" data-frag="ck-media"'));
+  assert.ok(html.includes('data-pdp-photo="live"') && html.includes('src="https://img.example/airpods.jpg"'));
+  assert.ok(html.includes('class="bm-toggle bm-icon"') && html.includes('data-bookmark-toggle') && html.includes('data-bm-slug="airpods-pro-3"'));
+  assert.ok(html.includes('data-share') && html.includes('pdp-share'));
+  // 3) status badge (확정: price + rich-snippet rating measured) + SVG circular gauge + XX.X / 100 + verdict comment
+  assert.ok(html.includes('class="pdp-status is-final"') && html.includes('data-pdp-status="확정"'));
+  assert.ok(html.includes('class="pdp-gauge"') && html.includes('class="pdp-gauge-track"') && html.includes('class="pdp-gauge-fill"'));
+  const shown = (html.match(/class="ck-score-n">([^<]+)<\/strong>/) || [])[1];
+  assert.ok(shown && /^\d+(\.\d+)?$/.test(shown), "score number " + shown);
+  assert.equal(shown, (html.match(/data-fact-score-value="([^"]+)"/) || [])[1], "gauge score = fact score");
+  assert.ok(html.includes(`style="--p:${(Number(shown) / 100).toFixed(3)}"`), "gauge fill is proportional to the score");
+  assert.ok(html.includes('>/100<') && html.includes('data-ck-verdict') && html.includes("좋은 제품이에요."));
+  assert.ok(!html.includes('data-pdp-score-state="prov"'), "no provisional state when 4 parts measured");
+  // 4) purchase box — lowest price, seller, rich-snippet star rating + review count, CTA link, no fake discount %
+  const buy = (html.match(/<section class="ck-price"[\s\S]*?<\/section>/) || [""])[0];
+  assert.ok(buy.includes('data-price="live"') && buy.includes("259,190 원") && buy.includes("G마켓"));
+  assert.ok(buy.includes('data-pdp-rate="search"') && buy.includes("4.8") && buy.includes("리뷰 25,718건") && buy.includes("쿠팡(coupang.com)"));
+  assert.ok(buy.includes("최저가 바로가기") && buy.includes('target="_blank"') && buy.includes("data-ck-info-pop"));
+  assert.ok(!/%\s*할인/.test(html) && !html.includes("할인율"), "no fake discount percentage");
+  // 5) below hero: 6 score cards + inline panels (no popup/modal)
+  assert.ok(html.includes("점수 분석") && html.includes('class="ck-cards" data-ck-cards'));
+  assert.equal((html.match(/data-ck-card="/g) || []).length, 6);
+  assert.equal((html.match(/data-ck-panel="/g) || []).length, 6);
+  assert.ok(html.includes('data-ck-panels hidden'));
+  assert.ok(!html.includes('role="dialog"') && !html.includes("<dialog"));
+  // 6) shopping detail sections
+  assert.ok(html.includes("AI 6곳 합의 순위") && html.includes("data-result"));
+  assert.ok(html.includes('id="pdp-sellers"') && html.includes('data-pdp-sellers="live"'));
+  assert.ok(html.includes("판매처별 가격") && html.includes("크로켓") && html.includes("261,240원"));
+  assert.ok(html.includes('id="pdp-price-trend"') && html.includes('data-pdp-price-trend="baseline"'));
+  assert.ok(html.includes('id="pdp-reviews"') && html.includes('data-pdp-reviews="live"') && html.includes("에어팟 프로 3 리뷰"));
+  assert.ok(html.includes('id="pdp-citations"') && html.includes("AI 답변이 근거로 인용한 페이지"));
+  // 7) bottom: same-category recommendation grid reuses /explore v4.5 shop-card markup
+  assert.ok(html.includes("같은 카테고리 추천 제품") && html.includes("함께 비교하면 좋은 항목"));
+  const recos = html.match(/<article class="cmp-card"[\s\S]*?<\/article>/g) || [];
+  assert.equal(recos.length, 3);
+  assert.ok(recos.every((c) => c.includes('class="sc-thumb"') && c.includes('class="sc-name"') && c.includes('class="sc-price ') && c.includes('class="sc-meta"')));
+  assert.ok(!html.includes('data-compare-item="airpods-pro-3"'), "self is not in the recommendation grid");
+});
+
+t("v4.6 inline expandable score cards: each card is a button controlling one inline panel (aria-expanded/controls, hidden by default, close button) — no popup", () => {
+  const item = snap.items["airpods-pro-3"];
+  const html = renderCheck({ snap, payload: snapshotPayload(snap, item, { query: item.name }), freshness: null, canonical: "x", prices: {}, reviews: null });
+  for (const k of ["ai", "genrank", "stability", "price", "rating", "citation"]) {
+    const btn = (html.match(new RegExp(`<button[^>]*data-ck-card="${k}"[^>]*>`)) || [""])[0];
+    assert.ok(btn.includes('class="ck-card"') && btn.includes('aria-expanded="false"') && btn.includes(`aria-controls="ck-panel-${k}"`), "button " + k + ": " + btn.slice(0, 160));
+    assert.ok(html.includes(`<section class="ck-panel" id="ck-panel-${k}" data-ck-panel="${k}" hidden>`), "panel " + k);
+  }
+  assert.ok(html.includes('class="ck-panel-close"') && html.includes("data-ck-panel-close"));
+  const app = fs.readFileSync(path.join(ROOT, "public", "app.js"), "utf8");
+  assert.ok(app.includes("function initCkAnalysis") && app.includes("data-ck-card") && app.includes("data-ck-panel"));
+  assert.ok(app.includes('closest("[data-share]")'), "share handler is delegated (works after fragment swaps)");
+});
+
+t("v4.6 SVG line/area graph: rank trend is a smooth line/area chart (no bars) · price trend = honest baseline on 1 snapshot · real history plots a line", () => {
+  const item = snap.items["airpods-pro-3"];
+  const payload = snapshotPayload(snap, item, { query: item.name });
+  const html = renderCheck({ snap, payload, freshness: null, canonical: "x", prices: {}, reviews: null });
+  // real 4-week GenRank ranks → SVG line + area + dots + gridlines + axis labels
+  const trend = (html.match(/<section class="panel panel-trend pdp-rank-trend"[\s\S]*?<\/section>/) || [""])[0];
+  assert.ok(trend.includes('data-pdp-chart="rank"') && trend.includes('data-pdp-chart-points="4"'));
+  assert.ok(/<path class="pdp-chart-line" d="M [^"]+ C /.test(trend), "smooth cubic line path");
+  assert.ok(trend.includes('class="pdp-chart-area"') && trend.includes("linearGradient") && trend.includes("pdp-chart-stop-a"), "vertical gradient area fill");
+  assert.ok((trend.match(/class="pdp-grid/g) || []).length === 3, "thin horizontal gridlines");
+  assert.equal((trend.match(/class="pdp-dot/g) || []).length, 4, "clear data point dots");
+  assert.ok(trend.includes(">11.29<") && trend.includes(">12.20<") && trend.includes(">1위<") && trend.includes(">2위<"));
+  assert.ok(trend.includes("pdp-chart-note") && trend.includes("최근 4주 2위 → 1위로 올라왔어요"));
+  assert.ok(!html.includes("trend-bar"), "no bar chart");
+  // price: no cached price → honest empty state (no invented points)
+  assert.ok(html.includes('data-pdp-price-trend="none"'));
+  assert.ok(html.includes("최저가가 확인되면 이곳에 실제 관측된 가격 추이가 그래프로 표시됩니다."));
+  // price: 1 real snapshot → flat baseline + note (never fake history)
+  const live = { configured: true, matched: true, amount: 259190, mall: "G마켓", link: "https://example.com/g", links: priceLinks(item.name) };
+  const h1 = renderCheck({ snap, payload, freshness: null, canonical: "x", prices: { [item.name]: live }, reviews: null });
+  const p1 = (h1.match(/<section[^>]*id="pdp-price-trend"[\s\S]*?<\/section>/) || [""])[0];
+  assert.ok(p1.includes('data-pdp-price-trend="baseline"') && p1.includes('data-pdp-chart="price"') && p1.includes('data-pdp-chart-points="1"'));
+  assert.ok(p1.includes("관측 시작 · 추후 누적 시 추이 표시"));
+  assert.ok(p1.includes("pdp-chart-line is-baseline") && p1.includes(">259,190원<"));
+  assert.ok(!p1.includes("pdp-chart-area"), "no filled area for a single observation");
+  // price: 2+ real recorded snapshots → line/area graph
+  const hist = { ...live, history: [{ date: "2026-12-20", amount: 269190 }, { date: "2026-12-24", amount: 259190 }, { date: "2026-12-27", amount: 255000 }] };
+  const h2 = renderCheck({ snap, payload, freshness: null, canonical: "x", prices: { [item.name]: hist }, reviews: null });
+  const p2 = (h2.match(/<section[^>]*id="pdp-price-trend"[\s\S]*?<\/section>/) || [""])[0];
+  assert.ok(p2.includes('data-pdp-price-trend="history"') && p2.includes('data-pdp-chart-points="3"'));
+  assert.ok(p2.includes("pdp-chart-area") && p2.includes(">12.20<") && p2.includes(">12.27<") && p2.includes(">255,000원<"));
+  assert.ok(!p2.includes("관측 시작"), "history chart has no baseline note");
+});
+
+t("v4.6 brand PDP guard: 브랜드 badge + '브랜드 항목 — 공식몰 · 대표 제품' + no photo/price lookup · official mall links · no price trend", () => {
+  const item = snap.items["이케아"];
+  const payload = snapshotPayload(snap, item, { query: "이케아" });
+  const live = { configured: true, matched: true, amount: 2500, mall: "IKEA", link: "https://example.com/colander", image: "https://img.example/ikea.jpg", links: priceLinks("이케아") };
+  const html = renderCheck({ snap, payload, freshness: null, canonical: "https://factbadge.helpaboutflux.workers.dev/check/이케아", prices: { "이케아": live }, reviews: null });
+  assert.ok(html.includes('data-pdp-status="브랜드"') && html.includes("data-ck-brand-badge") && html.includes(">브랜드</span>"));
+  assert.ok(html.includes('data-pdp-photo="placeholder"') && !html.includes("img.example/ikea.jpg"), "brand never shows a single product photo");
+  assert.ok(html.includes('data-price="brand"') && html.includes("브랜드 항목 — 공식몰 · 대표 제품"));
+  assert.ok(!html.includes("2,500") && !html.includes('data-price-q="이케아"'), "stray cached price never shown for a brand");
+  assert.ok(html.includes('data-pdp-sellers="brand"') && html.includes("네이버 쇼핑에서 브랜드 보기") && html.includes("다나와에서 브랜드 보기"));
+  assert.ok(html.includes('data-pdp-reviews="brand"'));
+  assert.ok(!html.includes('id="pdp-price-trend"'), "no price trend chart for a brand");
+  assert.ok(html.includes("자주 추천되는 브랜드예요.") && !html.includes("좋은 제품이에요."));
+});
+
+t("v4.6 unlisted PDP: 순위에 없음 + AI 미언급 badge, honest gauge 0/100, real price/review links, no invented rating", () => {
+  const payload = emptyPayload(snap, "샤오미 18 프로 맥스");
+  const html = renderCheck({ snap, payload, freshness: null, canonical: "https://factbadge.helpaboutflux.workers.dev/check?q=x", prices: {} });
+  assert.ok(html.includes('<body class="page-check page-check-v46">'));
+  assert.ok(html.includes('class="ck-shell pdp-ul-shell"'));
+  assert.ok(html.includes('data-pdp-status="AI 미언급"') && html.includes('data-verdict="unlisted"'));
+  assert.ok(html.includes('class="pdp-gauge"') && html.includes('class="ck-score-n">0</strong>'));
+  assert.ok(html.includes("data-unlisted-reviews") && html.includes("data-unlisted-price") && html.includes("data-unlisted-category"));
+  assert.ok(html.includes("data-review-links") && html.includes('data-price="compare"'));
+  assert.ok(!/평점 \d/.test(html), "no numeric rating without real data");
+  assert.ok(!html.includes("AI 6곳 합의 순위"));
+  assert.ok(!html.includes("data-pdp-price-trend"));
+  assert.ok(html.includes("스마트폰 및 태블릿 · AI 6곳 합의 1~3위"));
+});
+
+t("v4.6 check hydration fragments: ck-media · ck-sellers · ck-price-trend · ck-reviews swap with the same builders (price arrives → photo + baseline chart)", () => {
+  const item = snap.items["airpods-pro-3"];
+  const payload = snapshotPayload(snap, item, { query: item.name });
+  const live = { configured: true, matched: true, amount: 259190, mall: "G마켓", link: "https://example.com/g", image: "https://img.example/airpods.jpg", offers: [], alternates: [], links: priceLinks(item.name) };
+  const frag = renderFragments({ snap, kind: "check-product", payload, prices: { [item.name]: live }, reviews: null });
+  for (const k of ["ck-media", "ck-sellers", "ck-price-trend", "ck-reviews", "ck-hero", "ck-price", "ck-analyze", "ck-cmp", "factscore", "alts"]) {
+    assert.ok(typeof frag.fragments[k] === "string" && frag.fragments[k].length > 20, `fragment ${k}`);
+  }
+  assert.ok(frag.fragments["ck-media"].includes('data-frag="ck-media"') && frag.fragments["ck-media"].includes("img.example/airpods.jpg"));
+  assert.ok(frag.fragments["ck-media"].includes('class="bm-toggle bm-icon"'), "wishlist heart travels with the photo frame");
+  assert.ok(frag.fragments["ck-price-trend"].includes('data-frag="ck-price-trend"') && frag.fragments["ck-price-trend"].includes('data-pdp-price-trend="baseline"'));
+  assert.ok(frag.fragments["ck-sellers"].includes('data-frag="ck-sellers"') && frag.fragments["ck-sellers"].includes('data-pdp-sellers="live"'));
+  assert.ok(frag.fragments["ck-reviews"].includes('data-frag="ck-reviews"'));
+  const ssr = renderCheck({ snap, payload, freshness: null, canonical: "x", prices: {}, reviews: null });
+  assert.ok(ssr.includes('data-price-q="애플 에어팟 프로 3"'), "hydration anchor present in SSR markup");
+  assert.ok(ssr.includes('data-frag="ck-media"') && ssr.includes('data-frag="ck-sellers"') && ssr.includes('data-frag="ck-price-trend"') && ssr.includes('data-frag="ck-reviews"'));
+});
+
+t("v4.6 CSS scoping: every PDP rule is body.page-check-v46 scoped (warm paper #FAF9F6 / obsidian #0F1115, 3-col/2-col cards, sticky photo, line-chart stroke)", () => {
+  const css = fs.readFileSync(path.join(ROOT, "public", "styles.css"), "utf8");
+  assert.ok(css.includes("body.page-check-v46 {") && css.includes("--ex-paper: #FAF9F6") && css.includes("--ex-paper: #0F1115"));
+  assert.ok(/body\.page-check-v46 \.ck-cards \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/.test(css), "2-col mobile score cards");
+  assert.ok(/@media \(min-width: 820px\) \{ body\.page-check-v46 \.ck-cards \{ grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/.test(css), "3-col desktop score cards");
+  assert.ok(/body\.page-check-v46 \.pdp-media \{[^}]*position: sticky; top: 78px/.test(css), "sticky photo on desktop");
+  assert.ok(css.includes("@keyframes pdpGauge") && css.includes("body.page-check-v46 .pdp-chart-line") && css.includes("vector-effect: non-scaling-stroke"));
+  assert.ok(css.includes("body.page-check-v46 .pdp-chart-stop-a") && css.includes("stop-opacity: 0.26"), "gradient area fill");
+  const start = css.indexOf("v4.6 /check — editorial shopping-mall PDP");
+  assert.ok(start > 0);
+  const block = css.slice(start).replace(/\/\*[\s\S]*?\*\//g, "");
+  const selectors = [...block.matchAll(/(^|\n|})\s*([^{}@\n][^{}\n]*)\{/g)].map((m) => m[2].trim()).filter((s) => s && s !== "from" && s !== "to");
+  assert.ok(selectors.length > 60, "v4.6 block has " + selectors.length + " selector groups");
+  for (const sel of selectors) {
+    for (const part of sel.split(",")) {
+      const s = part.trim();
+      if (!s) continue;
+      assert.ok(s.startsWith("body.page-check-v46") || s.startsWith('html[data-theme="dark"] body.page-check-v46'), "unscoped selector: " + s);
+    }
+  }
 });
 
 console.log(`\nUNIT ${passed}/${passed + fails.length} passed`);if (fails.length) { console.log(fails.join("\n")); process.exit(1); }
