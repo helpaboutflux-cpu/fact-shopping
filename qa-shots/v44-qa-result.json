@@ -1,0 +1,377 @@
+{
+ "base": "https://factbadge.helpaboutflux.workers.dev",
+ "total": 74,
+ "failed": 0,
+ "results": [
+  {
+   "name": "desktop-1440: grep 4-part skeleton (ex-head · ex-top · ex-cats · ex-rank · explore-catalog)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop-1440: headline + search pill",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop-1440: carousel 3 slides + indicator 1 / 3",
+   "ok": true,
+   "detail": "1 / 3"
+  },
+  {
+   "name": "desktop-1440: reco card gauge score",
+   "ok": true,
+   "detail": "89.8"
+  },
+  {
+   "name": "desktop-1440: gauge animated to score arc (dashoffset < 60 of 276.46)",
+   "ok": true,
+   "detail": "28.1989"
+  },
+  {
+   "name": "desktop-1440: 8 circular category icons + 4 rank cards",
+   "ok": true,
+   "detail": "(8, 4)"
+  },
+  {
+   "name": "desktop-1440: rank cards use editorial index 01–04",
+   "ok": true,
+   "detail": "['01', '02', '03', '04']"
+  },
+  {
+   "name": "desktop-1440: catalog grid 24 cards with index 01..24 + 4-col desktop / 2-col mobile",
+   "ok": true,
+   "detail": "24"
+  },
+  {
+   "name": "desktop-1440: shop grid columns = 4 (got 4)",
+   "ok": true,
+   "detail": "4"
+  },
+  {
+   "name": "desktop-1440: rank grid columns = 4 (got 4)",
+   "ok": true,
+   "detail": "4"
+  },
+  {
+   "name": "desktop-1440: editorial canvas paper #FAF9F6",
+   "ok": true,
+   "detail": "rgb(250, 249, 246)"
+  },
+  {
+   "name": "desktop-1440: no console errors",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop-1440: no horizontal overflow (0px)",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "desktop-1440: no broken images",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "dex-1124: grep 4-part skeleton (ex-head · ex-top · ex-cats · ex-rank · explore-catalog)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "dex-1124: headline + search pill",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "dex-1124: carousel 3 slides + indicator 1 / 3",
+   "ok": true,
+   "detail": "1 / 3"
+  },
+  {
+   "name": "dex-1124: reco card gauge score",
+   "ok": true,
+   "detail": "89.8"
+  },
+  {
+   "name": "dex-1124: gauge animated to score arc (dashoffset < 60 of 276.46)",
+   "ok": true,
+   "detail": "28.1989"
+  },
+  {
+   "name": "dex-1124: 8 circular category icons + 4 rank cards",
+   "ok": true,
+   "detail": "(8, 4)"
+  },
+  {
+   "name": "dex-1124: rank cards use editorial index 01–04",
+   "ok": true,
+   "detail": "['01', '02', '03', '04']"
+  },
+  {
+   "name": "dex-1124: catalog grid 24 cards with index 01..24 + 4-col desktop / 2-col mobile",
+   "ok": true,
+   "detail": "24"
+  },
+  {
+   "name": "dex-1124: shop grid columns = 4 (got 4)",
+   "ok": true,
+   "detail": "4"
+  },
+  {
+   "name": "dex-1124: rank grid columns = 4 (got 4)",
+   "ok": true,
+   "detail": "4"
+  },
+  {
+   "name": "dex-1124: editorial canvas paper #FAF9F6",
+   "ok": true,
+   "detail": "rgb(250, 249, 246)"
+  },
+  {
+   "name": "dex-1124: no console errors",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "dex-1124: no horizontal overflow (0px)",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "dex-1124: no broken images",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "mobile-390: grep 4-part skeleton (ex-head · ex-top · ex-cats · ex-rank · explore-catalog)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "mobile-390: headline + search pill",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "mobile-390: carousel 3 slides + indicator 1 / 3",
+   "ok": true,
+   "detail": "1 / 3"
+  },
+  {
+   "name": "mobile-390: reco card gauge score",
+   "ok": true,
+   "detail": "89.8"
+  },
+  {
+   "name": "mobile-390: gauge animated to score arc (dashoffset < 60 of 276.46)",
+   "ok": true,
+   "detail": "28.1989"
+  },
+  {
+   "name": "mobile-390: 8 circular category icons + 4 rank cards",
+   "ok": true,
+   "detail": "(8, 4)"
+  },
+  {
+   "name": "mobile-390: rank cards use editorial index 01–04",
+   "ok": true,
+   "detail": "['01', '02', '03', '04']"
+  },
+  {
+   "name": "mobile-390: catalog grid 24 cards with index 01..24 + 4-col desktop / 2-col mobile",
+   "ok": true,
+   "detail": "24"
+  },
+  {
+   "name": "mobile-390: shop grid columns = 2 (got 2)",
+   "ok": true,
+   "detail": "2"
+  },
+  {
+   "name": "mobile-390: rank grid columns = 2 (got 2)",
+   "ok": true,
+   "detail": "2"
+  },
+  {
+   "name": "mobile-390: editorial canvas paper #FAF9F6",
+   "ok": true,
+   "detail": "rgb(250, 249, 246)"
+  },
+  {
+   "name": "mobile-390: no console errors",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "mobile-390: no horizontal overflow (0px)",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "mobile-390: no broken images",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "desktop-dark-1440: grep 4-part skeleton (ex-head · ex-top · ex-cats · ex-rank · explore-catalog)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop-dark-1440: headline + search pill",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop-dark-1440: carousel 3 slides + indicator 1 / 3",
+   "ok": true,
+   "detail": "1 / 3"
+  },
+  {
+   "name": "desktop-dark-1440: reco card gauge score",
+   "ok": true,
+   "detail": "89.8"
+  },
+  {
+   "name": "desktop-dark-1440: gauge animated to score arc (dashoffset < 60 of 276.46)",
+   "ok": true,
+   "detail": "28.1989"
+  },
+  {
+   "name": "desktop-dark-1440: 8 circular category icons + 4 rank cards",
+   "ok": true,
+   "detail": "(8, 4)"
+  },
+  {
+   "name": "desktop-dark-1440: rank cards use editorial index 01–04",
+   "ok": true,
+   "detail": "['01', '02', '03', '04']"
+  },
+  {
+   "name": "desktop-dark-1440: catalog grid 24 cards with index 01..24 + 4-col desktop / 2-col mobile",
+   "ok": true,
+   "detail": "24"
+  },
+  {
+   "name": "desktop-dark-1440: shop grid columns = 4 (got 4)",
+   "ok": true,
+   "detail": "4"
+  },
+  {
+   "name": "desktop-dark-1440: rank grid columns = 4 (got 4)",
+   "ok": true,
+   "detail": "4"
+  },
+  {
+   "name": "desktop-dark-1440: editorial canvas obsidian #0F1115",
+   "ok": true,
+   "detail": "rgb(15, 17, 21)"
+  },
+  {
+   "name": "desktop-dark-1440: no console errors",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop-dark-1440: no horizontal overflow (0px)",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "desktop-dark-1440: no broken images",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "carousel next → slide 2 · indicator 2 / 3",
+   "ok": true,
+   "detail": "('1', '2 / 3')"
+  },
+  {
+   "name": "slide 2 메시지 'AI 6곳이 모두 꼽은 만장일치 1위' + coral banner image",
+   "ok": true,
+   "detail": "elpaboutflux.workers.dev/banners/banner-consensus.jpg?v=42\")"
+  },
+  {
+   "name": "slide 2 snapped into view",
+   "ok": true,
+   "detail": "0.078125"
+  },
+  {
+   "name": "carousel next → slide 3 · indicator 3 / 3",
+   "ok": true,
+   "detail": "3 / 3"
+  },
+  {
+   "name": "slide 3 '지난주보다 순위가 오른 제품' + rising banner image",
+   "ok": true,
+   "detail": "e.helpaboutflux.workers.dev/banners/banner-rising.jpg?v=42\")"
+  },
+  {
+   "name": "carousel prev ×2 → back to slide 1",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "category click → 전자기기 active icon inverted to ink #111318",
+   "ok": true,
+   "detail": "('https://factbadge.helpaboutflux.workers.dev/explore?cat=group%3Aelectronics#rank', 'rgb(17, 19, 24)')"
+  },
+  {
+   "name": "category click → group ranking first = canon-eos-r50-2 · heading 전자기기",
+   "ok": true,
+   "detail": "canon-eos-r50-2"
+  },
+  {
+   "name": "category click → console errors 0 · overflow 0",
+   "ok": true,
+   "detail": "([], 0)"
+  },
+  {
+   "name": "rank dropdown → ?cat=products-beauty-suncare + selected option + heading",
+   "ok": true,
+   "detail": "선케어 및 자외선 차단제\n10개"
+  },
+  {
+   "name": "sort → AI 합의 높은 순: first card = canon-eos-r50-2",
+   "ok": true,
+   "detail": "('https://factbadge.helpaboutflux.workers.dev/explore?cat=all&sort=consensus#catalog', 'canon-eos-r50-2')"
+  },
+  {
+   "name": "sort → first index stays 01 · 24 cards",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "search submit → ‘갤럭시’ 검색 결과 + filtered cards < 24",
+   "ok": true,
+   "detail": "9"
+  },
+  {
+   "name": "page 2 → cards 25..48 (first index 25) · pager 2 / 41",
+   "ok": true,
+   "detail": "('25', '2 / 41')"
+  },
+  {
+   "name": "hydration fragments intact: ex-reco · ex-rank · shop-grid present",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "interactions: no console errors overall",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "home unaffected: body has no page-explore-v4 · canvas stays white",
+   "ok": true,
+   "detail": "('page-home page-home-v4', 'rgb(255, 255, 255)')"
+  },
+  {
+   "name": "ranking unaffected: no explore editorial canvas · overflow 0",
+   "ok": true,
+   "detail": "rgb(255, 255, 255)"
+  }
+ ]
+}

@@ -968,17 +968,18 @@ function shopThumb(it, price) {
   return `<span class="sc-ph" aria-hidden="true"><span class="sc-mono">${esc(ch)}</span>${icon(GROUP_ICON[it.group] || "bagCheck", "sc-ph-ic", 26)}</span>`;
 }
 
-function shopCard(it, prices, peers = []) {
+function shopCard(it, prices, peers = [], index = null) {
   const price = priceEntry(prices, it.name);
   const live = !!(price.configured && price.matched && price.image);
   const cs = it.consensus || {};
   const of = cs.of || 6;
   const mentioned = cs.mentioned ?? 0;
   const href = checkPath(it.slug);
+  const idx = index === null || index === undefined ? "" : `<span class="sc-idx" aria-hidden="true">${String(index).padStart(2, "0")}</span>`;
   return `<article class="shop-card" data-item="${esc(it.slug)}" data-kind="product" data-cat="${esc(it.category?.key || "")}" data-thumb="${live ? "live" : "placeholder"}">
     <a class="sc-thumb" href="${esc(href)}" aria-label="${esc(it.name)} 검증 결과 보기" tabindex="-1">${shopThumb(it, price)}</a>
     <div class="sc-body">
-      <span class="sc-cat">${esc(it.categoryLabel || it.category?.name || "")}</span>
+      <div class="sc-top">${idx}<span class="sc-cat">${esc(it.categoryLabel || it.category?.name || "")}</span></div>
       <h3 class="sc-name"><a href="${esc(href)}">${esc(it.name)}</a></h3>
       <span class="sc-badge${mentioned === 0 ? " is-zero" : ""}">${icon("shieldCheck", "", 12)}<span>AI ${mentioned}/${of} 추천 · 광고 없음</span></span>
       ${factScoreChip(factScoreForItem(it, prices, peers))}
@@ -989,25 +990,34 @@ function shopCard(it, prices, peers = []) {
 
 // ---------- v4 explore (hand-drawn sketch 2026-12-26) ----------
 
+// v4.4 editorial reco — magazine “이번 주 추천” card with an SVG score gauge that fills on load.
 function exploreReco(snap, prices) {
   const def = v4RecoDefault(snap, prices);
   if (!def) return "";
   const sc = scoreShown(def.fs);
   const price = priceEntry(prices, def.it.name);
   const catName = (def.it.category && def.it.category.name) || def.label;
+  const pct = sc.exact === null ? 0 : Math.max(0, Math.min(100, sc.exact)) / 100;
   return `<section class="ex-reco" data-widget="reco" data-frag="ex-reco" data-reco-mode="popular" data-reco-slug="${esc(def.it.slug)}" data-reco-cat="${esc(def.key)}">
     <div class="ex-reco-head">
-      <p class="vw-sub"><span class="vw-sub-pre" data-reco-pre>지금 많이 찾는</span><a class="vw-pill" href="/ranking?cat=${encodeURIComponent(def.key)}" data-reco-pill>${esc(catName)}</a><span class="vw-sub-post" data-reco-post>1위 제품</span></p>
-      <a class="vw-arrow" href="${esc(checkPath(def.it.slug))}" data-reco-arrow aria-label="추천 제품 보기">${icon("chevronRight", "", 18)}</a>
+      <p class="ex-reco-kicker">이번 주 추천</p>
+      <a class="ex-reco-arrow" href="${esc(checkPath(def.it.slug))}" data-reco-arrow aria-label="추천 제품 보기">${icon("arrowRight", "", 16)}</a>
     </div>
+    <p class="ex-reco-sub"><span data-reco-pre>지금 많이 찾는</span><a class="ex-reco-catlink" href="/ranking?cat=${encodeURIComponent(def.key)}" data-reco-pill>${esc(catName)}</a><span data-reco-post>1위 제품</span></p>
     <div class="ex-reco-card" data-reco-card>
-      <span class="ex-reco-badge"><strong data-reco-score>${sc.text === null ? "-" : esc(sc.text)}</strong></span>
+      <span class="ex-reco-thumb" data-reco-thumb>${v4Thumb(def.it, price, 40)}</span>
       <span class="ex-reco-info">
+        <span class="ex-reco-label">팩트 점수</span>
         <a class="ex-reco-name" href="${esc(checkPath(def.it.slug))}" data-reco-name>${esc(def.it.name)}</a>
-        <span class="ex-reco-price" data-reco-price>${v4RecoPrice(def.it, price)}</span>
         <span class="ex-reco-trend" data-reco-basis>${esc(def.basis)}</span>
+        <span class="ex-reco-price" data-reco-price>${v4RecoPrice(def.it, price)}</span>
+      </span>
+      <span class="ex-reco-badge" aria-hidden="true">
+        <svg class="ex-gauge" viewBox="0 0 100 100" focusable="false"><circle class="ex-gauge-track" cx="50" cy="50" r="44"></circle><circle class="ex-gauge-fill" cx="50" cy="50" r="44" style="--p:${pct.toFixed(3)}"></circle></svg>
+        <span class="ex-gauge-num"><strong data-reco-score>${sc.text === null ? "-" : esc(sc.text)}</strong></span>
       </span>
     </div>
+    <p class="ex-reco-foot"><span>AI 6곳 합의 순위</span><span aria-hidden="true">·</span><span>GenRank ${esc(snap.meta.week_label || snap.meta.edition_label || "")} 실측</span></p>
   </section>`;
 }
 
@@ -1034,9 +1044,10 @@ function exploreTop4Html(snap, tab, prices) {
   const top4 = exploreTop4Items(snap, tab);
   return top4.map((it, i) => {
     const sc = scoreShown(factScoreForItem(it, prices, top4));
+    const cat = it.categoryLabel || (it.category && it.category.name) || "";
     return `<li class="rk-card" data-rank-item="${esc(it.slug)}" data-rank="${i + 1}">
-      <div class="rk-head"><span class="rk-n">${i + 1}위</span><span class="rk-score"><strong>${sc.text === null ? "-" : esc(sc.text)}</strong>점</span></div>
-      <a class="rk-body" href="${esc(checkPath(it.slug))}">${v4Thumb(it, priceEntry(prices, it.name), 40)}<span class="rk-name">${esc(it.name)}</span></a>
+      <div class="rk-head"><span class="rk-n"><span class="rk-idx">${String(i + 1).padStart(2, "0")}</span><span class="sr-only">${i + 1}위</span></span><span class="rk-score"><strong>${sc.text === null ? "-" : esc(sc.text)}</strong>점</span></div>
+      <a class="rk-body" href="${esc(checkPath(it.slug))}">${v4Thumb(it, priceEntry(prices, it.name), 40)}<span class="rk-info"><span class="rk-name">${esc(it.name)}</span>${cat ? `<span class="rk-cat">${esc(cat)}</span>` : ""}</span></a>
     </li>`;
   }).join("");
 }
@@ -1062,6 +1073,7 @@ export function renderExplore({ snap, freshness, simQuery = "", prices = {}, cat
     <div class="ex-sl-copy">
       <p class="ex-sl-kicker">2027 새해 준비</p>
       <h2 class="ex-sl-title">새해는<br>새로운 마음으로.</h2>
+      <p class="ex-sl-lede">광고가 아니라 AI 6곳의 합의로 고른 새해 쇼핑 셀렉션.</p>
       <a class="ex-sl-btn" href="/explore?cat=all&amp;sort=popular#catalog">제품 둘러보기 ${icon("arrowRight", "", 14)}</a>
     </div>
     <div class="ex-sl-art" aria-hidden="true">
@@ -1074,7 +1086,7 @@ export function renderExplore({ snap, freshness, simQuery = "", prices = {}, cat
       <h2 class="ex-sl-title">AI 6곳이 모두 꼽은<br>만장일치 1위</h2>
       <a class="ex-sl-btn" href="${unanimous[0] ? esc(checkPath(unanimous[0].slug)) : "/ranking"}">${unanimous[0] ? `${esc(unanimous[0].name)} 보기` : "순위 보기"} ${icon("arrowRight", "", 14)}</a>
     </div>
-    <ol class="ex-sl-list">${unanimous.map((it, i) => `<li data-slide-item="${esc(it.slug)}"><span class="ex-sl-n">${i + 1}</span><div><a href="${esc(checkPath(it.slug))}">${esc(it.name)}</a><span>${esc(it.categoryLabel || (it.category && it.category.name) || "")} · AI 6/6</span></div></li>`).join("")}</ol>
+    <ol class="ex-sl-list">${unanimous.map((it, i) => `<li data-slide-item="${esc(it.slug)}"><span class="ex-sl-n">${String(i + 1).padStart(2, "0")}</span><div><a href="${esc(checkPath(it.slug))}">${esc(it.name)}</a><span>${esc(it.categoryLabel || (it.category && it.category.name) || "")} · AI 6/6</span></div></li>`).join("")}</ol>
   </article>`;
   const slide3 = `<article class="ex-slide ex-slide-royal" data-slide="2" aria-label="기획전 3: 급상승 주목">
     <div class="ex-sl-copy">
@@ -1082,7 +1094,7 @@ export function renderExplore({ snap, freshness, simQuery = "", prices = {}, cat
       <h2 class="ex-sl-title">지난주보다 순위가<br>오른 제품</h2>
       <a class="ex-sl-btn" href="/explore?cat=all&amp;sort=trending#catalog">급상승 제품 보기 ${icon("arrowRight", "", 14)}</a>
     </div>
-    <ol class="ex-sl-list">${rising.length ? rising.map((it, i) => `<li data-slide-item="${esc(it.slug)}"><span class="ex-sl-n">${i + 1}</span><div><a href="${esc(checkPath(it.slug))}">${esc(it.name)}</a><span>${esc(it.categoryLabel || (it.category && it.category.name) || "")} · ▲ ${esc(it.delta)}계단</span></div></li>`).join("") : `<li class="ex-sl-empty">이번 주 상승 폭이 큰 제품을 모으고 있어요.</li>`}</ol>
+    <ol class="ex-sl-list">${rising.length ? rising.map((it, i) => `<li data-slide-item="${esc(it.slug)}"><span class="ex-sl-n">${String(i + 1).padStart(2, "0")}</span><div><a href="${esc(checkPath(it.slug))}">${esc(it.name)}</a><span>${esc(it.categoryLabel || (it.category && it.category.name) || "")} · ▲ ${esc(it.delta)}계단</span></div></li>`).join("") : `<li class="ex-sl-empty">이번 주 상승 폭이 큰 제품을 모으고 있어요.</li>`}</ol>
   </article>`;
   const slides = [slide1, slide2, slide3];
   const carousel = `<section class="ex-carousel" data-carousel aria-roledescription="carousel" aria-label="기획전 배너">
@@ -1100,7 +1112,7 @@ export function renderExplore({ snap, freshness, simQuery = "", prices = {}, cat
 
   const catRow = EXPLORE_CATS.map((c) => {
     const on = tab.id === c.cat;
-    return `<a class="ex-cat${on ? " is-on" : ""}" href="/explore?cat=${encodeURIComponent(c.cat)}#rank" data-ex-cat="${esc(c.cat)}"><span class="ex-cat-ic tone-${esc(c.tone)}">${illustration(c.thumb, 26)}</span><span class="ex-cat-lbl">${esc(c.label)}</span></a>`;
+    return `<a class="ex-cat${on ? " is-on" : ""}" href="/explore?cat=${encodeURIComponent(c.cat)}#rank" data-ex-cat="${esc(c.cat)}"${on ? ' aria-current="page"' : ""}><span class="ex-cat-ic tone-${esc(c.tone)}">${illustration(c.thumb, 27)}</span><span class="ex-cat-lbl">${esc(c.label)}</span></a>`;
   }).join("");
 
   // Top 4 of the current tab (shared builder with /api/fragments hydration).
@@ -1113,8 +1125,8 @@ export function renderExplore({ snap, freshness, simQuery = "", prices = {}, cat
 
   const qs = (id, sId, p) => `/explore?cat=${encodeURIComponent(id)}&amp;sort=${encodeURIComponent(sId)}${p && p > 1 ? `&amp;page=${p}` : ""}${query ? `&amp;q=${encodeURIComponent(query)}` : ""}#catalog`;
   const chips = tabs.map((t) => `<a class="cat-chip${t.id === tab.id ? " is-on" : ""}" href="${qs(t.id, sortId, 1)}"${t.id === tab.id ? ' aria-current="page"' : ""}>${esc(t.label)}<span class="cc-n">${esc(t.count)}</span></a>`).join("");
-  const cards = items.map((it) => shopCard(it, prices, items)).join("");
   const start = (curPage - 1) * pageSize;
+  const cards = items.map((it, i) => shopCard(it, prices, items, start + i + 1)).join("");
   const range = total ? `${start + 1}–${start + items.length} / 전체 ${total}개` : "0개";
   const pager = pages > 1 ? `<nav class="pager" aria-label="상품 페이지">
     ${curPage > 1 ? `<a class="btn btn-ghost btn-sm" href="${qs(tab.id, sortId, curPage - 1)}" data-page="prev">이전</a>` : `<span class="pager-ghost">이전</span>`}
@@ -1130,7 +1142,10 @@ export function renderExplore({ snap, freshness, simQuery = "", prices = {}, cat
   const body = `<div class="ex-shell">
     ${banner(freshness, simQuery)}
     <header class="ex-head">
-      <h1 class="ex-title">환영해요. 같이 새해를 준비해 볼까요?</h1>
+      <div class="ex-head-copy">
+        <p class="ex-eyebrow"><span class="ex-eyebrow-rule" aria-hidden="true"></span>이번 주 셀렉션<span class="ex-eyebrow-sep" aria-hidden="true">·</span>GenRank ${esc(m.week_label || m.edition_label)} 실측</p>
+        <h1 class="ex-title">환영해요. 같이 새해를 준비해 볼까요?</h1>
+      </div>
       <form class="ex-search" action="/explore" method="get" role="search" data-explore-search>
         <label class="sr-only" for="ex-q">둘러보기 검색</label>
         <span class="ex-search-ic" aria-hidden="true">${icon("search", "", 17)}</span>
@@ -1142,8 +1157,8 @@ export function renderExplore({ snap, freshness, simQuery = "", prices = {}, cat
       ${exploreReco(snap, prices)}
     </section>
     <section class="ex-cats" aria-label="카테고리">
-      <div class="ex-cats-head"><h2>카테고리</h2></div>
-      <div class="ex-cat-row">${catRow}<a class="ex-all ex-all-cat" href="#catalog">모두 보기 ${icon("chevronRight", "", 15)}</a></div>
+      <div class="ex-cats-head"><h2>카테고리</h2><a class="ex-all" href="#catalog">모두 보기 ${icon("chevronRight", "", 15)}</a></div>
+      <div class="ex-cat-row">${catRow}</div>
     </section>
     <section class="ex-rank" id="rank" aria-label="인기 순위">
       <div class="ex-rank-head">
@@ -1159,11 +1174,11 @@ export function renderExplore({ snap, freshness, simQuery = "", prices = {}, cat
     </section>
     <section class="explore-catalog" id="catalog" aria-label="쇼핑 상품">
       <div class="cat-head">
-        <div><p class="eyebrow">상품 둘러보기 · ${esc(sortObj.label)}</p><h2>${esc(catalogHead)} <span class="cat-count" data-total-count>${esc(total)}개</span></h2></div>
+        <div class="cat-head-copy"><p class="eyebrow">상품 둘러보기 · ${esc(sortObj.label)}</p><h2>${esc(catalogHead)} <span class="cat-count" data-total-count>${esc(total)}개</span></h2></div>
         <form class="sort-form" method="get" action="/explore" data-sort-form>
           <input type="hidden" name="cat" value="${esc(tab.id)}">${query ? `<input type="hidden" name="q" value="${esc(query)}">` : ""}
           <label class="sr-only" for="sort">정렬</label>
-          <select id="sort" name="sort" data-sort-select aria-label="정렬 방식">${SORTS.map((s) => `<option value="${s.id}"${s.id === sortId ? " selected" : ""}>${esc(s.label)}</option>`).join("")}</select>
+          <span class="sort-wrap"><select id="sort" name="sort" data-sort-select aria-label="정렬 방식">${SORTS.map((s) => `<option value="${s.id}"${s.id === sortId ? " selected" : ""}>${esc(s.label)}</option>`).join("")}</select><span class="sort-caret" aria-hidden="true">${icon("chevronDown", "", 14)}</span></span>
           <button class="btn btn-ghost btn-sm" type="submit">적용</button>
         </form>
       </div>
@@ -2206,8 +2221,10 @@ export function renderFragments({ snap, kind, params = {}, payload: p = null, pr
     fragments["verify-popular"] = `<ol class="rank-list" data-frag="verify-popular">${top5.map((it, i) => rankRow(it, prices, i + 1)).join("")}</ol>`;
   } else if (kind === "explore") {
     const { cat = "all", sort = "popular", page = 1, q = "" } = params;
-    const { tab, items, q: query } = exploreItems(snap, cat, sort, page, q);
-    const cards = items.map((it) => shopCard(it, prices, items)).join("");
+    const ex = exploreItems(snap, cat, sort, page, q);
+    const { tab, items, q: query } = ex;
+    const startIdx = (Number(ex.page) - 1) * ex.pageSize;
+    const cards = items.map((it, i) => shopCard(it, prices, items, startIdx + i + 1)).join("");
     const rankCards = exploreTop4Html(snap, tab, prices);
     fragments["ex-reco"] = exploreReco(snap, prices);
     fragments["ex-rank"] = `<ol class="ex-rank-grid" data-rank-grid data-frag="ex-rank">${rankCards || `<li class="ex-rank-empty">이 카테고리의 순위가 아직 없어요.</li>`}</ol>`;
