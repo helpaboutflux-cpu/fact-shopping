@@ -7,9 +7,17 @@ GenRank.com API v2가 매주 측정한 한국어 색인 AI 6곳(Claude Haiku 5.5
 - **라이브 웹**: https://factbadge.helpaboutflux.workers.dev (Worker 이름·URL 유지)
 - **4탭**: `팩트쇼핑` `/` · `제품 검증` `/verify` · `둘러보기` `/explore` · `순위` `/ranking`
 - **크롬 확장 내려받기**: https://factbadge.helpaboutflux.workers.dev/downloads/factbadge-extension-v1.0.0.zip (`29,272 bytes`, v1.0.0 — 기존 zip 그대로 유지)
-- **데이터 기준**: GenRank API v2 · 방법론 v7.2 · `2026-52 주 · 2026-12-20 에디션`
+- **데이터 기준**: GenRank API v2 · 방법론 v7.2 · `2026-52 주 · 2026-12-20 에디션` · **출처: GenRank.com · 2026-52 주**
 - **수집 규모**: **쇼핑 카테고리 102개 · 제품 983개**(구 14개 + 신규 968개) · 인용 1,449건 · 항목 997개(구 `/check` SEO용 플랫폼·장소 14개 포함)
 - **스택**: Cloudflare Worker(SSR + 정적 자산 + Cache API) + 바닐라 JS · 빌드 도구 없음 · 비용 0원
+- **GitHub 저장소**: https://github.com/helpaboutflux-cpu/fact-shopping (공개 · MIT 라이선스)
+
+## 누가, 언제, 왜 여나 (사용 순간)
+
+- **누가**: 쿠팡·네이버 쇼핑·무신사 같은 검색 상단의 **광고 상품을 보고 "정말 괜찮은 제품인지" 망설이는 소비자** — 특히 모델명이 비슷한 전자기기(에어팟 프로 3 등), 향·피부 타입이 갈리는 뷰티, 가격대가 넓은 가전을 살 때.
+- **언제**: 쇼핑몰에서 결제를 누르기 직전(상품 링크를 복사해 `/verify`에 붙이거나 크롬 확장 배지를 클릭), 또는 "지금 많이 찾는 것"을 훑을 때(`/explore`).
+- **무엇을 해결하나**: 광고·판매량순 목록과 달리 **AI 6곳이 실제로 같은 결론에 도달했는지(합의 수·평균 순위)와 그 근거 인용 출처 1줄**, **최저가·실사용 후기**를 한 화면에 보여 줍니다. 결과 맨 위 `3초 결론`과 `팩트 점수 /100`으로 "믿고 볼 후보 / 대체 1위와 비교 추천 / AI 언급 적음"을 바로 판단하고, `최저가 보기 · 후기 보기 · 대체 1위와 비교` 3가지 다음 행동으로 이어집니다.
+- **없는 것은 지어내지 않습니다**: AI 6곳이 언급하지 않은 제품은 `순위에 없음 — AI 미언급 (신제품·미수집 가능)`으로, 브랜드명 항목은 `[브랜드]`로, 가격 미일치는 `가격 비교 ↗`로 정직하게 표시합니다.
 
 ---
 
@@ -167,7 +175,7 @@ GenRank 쇼핑 카테고리에는 "가성비 좋은 가구 브랜드는?" 같은
 cd /workspace/work/factbadge
 printf '%s' "<SERPER_API_KEY>" | ./node_modules/.bin/wrangler secret put SERPER_API_KEY
 ```
-현재 라이브: `configured:false` — 가격 비교 링크 + 플레이스홀더 표시. `SERPER_API_KEY`만 등록하면 최저가·판매처·이미지·평점·대체 판매처·실사용 리뷰가 즉시 켜집니다.
+현재 라이브(2026-12-26 v4.2): **`configured:true`** — Serper.dev Google Shopping 실연동으로 최저가·판매처·대체 판매처·평점·실사용 후기·영상이 켜져 있습니다(`/api/health`의 `price.configured`·`reviews.configured`). 키가 없거나 응답이 실패하면 가격 비교 링크 + 플레이스홀더로 정직하게 폴백합니다.
 
 ---
 
@@ -270,7 +278,7 @@ export PATH=/workspace/node22/bin:$PATH
 cd /workspace/work/factbadge
 
 # 1) 단위·회귀 테스트 (네트워크 0)
-node scripts/test_unit.mjs                         # UNIT 135/135
+node scripts/test_unit.mjs                         # UNIT 146/146
 
 # 2) 로컬 실행 (선택) — .dev.vars.example을 복사해 빈 값을 채운 뒤
 cp .dev.vars.example .dev.vars
@@ -309,6 +317,10 @@ python3 scripts/collect_catalog.py --build && python3 scripts/merge_snapshot.py
 - **라이브 E2E**: **271 / 271 통과** (`qa-shots/e2e-results.json`, `qa-shots/e2e-run.log`) — HTTP/SSR 138 + Playwright 데스크톱 1440×900 · 모바일 390×844 133. 라이트/다크 모드 토글·지속, `검증 | 검색` 스위치 → `/explore?q=`, 히어로 카테고리 칩 자동/클릭 전환, 오늘의 비교 숨김→클릭 공개→승자→당일 유지, 추천 카드 `지금 많이 찾는`↔`최근 찾아본` 동적 전환, 점수 분석 6카드 클릭 → 인라인 패널 열기/닫기(모달 0), 최저가 `(i)` 안내, 북마크 아이콘 → `/saved` 목록/삭제, 둘러보기 캐러셀(자동·일시정지·이전/다음·도트·스와이프), 카테고리 아이콘 그룹 필터, 인기 순위 드롭다운, 검색 pill, 교차 브랜드 6케이스·정상 검색 3종, 순위에 없음(실측 최저가 2,198,800원·평점 4.8·리뷰 157건·후기 6건), 데스크톱/모바일 가로 오버플로 0, 콘솔 오류 0.
 - **Serper 실연동 확인** — `/api/health`: `price.configured true` · `reviews.configured true` · 72h 캐시. `/api/price?q=삼성 갤럭시 S26 울트라` → `450,185원` · `싼올레폰 …` · 이미지 있음 · 2회째 `cached:true, cacheSource:kv`, `Cache-Control: s-maxage=259200`. `/api/price?q=애플 에어팟 프로 3` → `259,190원` · `G마켓` · `애플 에어팟 프로3 MFHP4 Airpods Pro 3 화이트`. `/api/reviews?q=삼성 갤럭시 S26 울트라` → 후기 6건 · 영상 4건. 화면 반영: 홈 추천 `450,185 원 부터`, 검증 결과 `최저가 259,190 원 · G마켓에서`, `가격 경쟁력 20/20 (중앙값 369,615원 대비 30% 저렴, 표본 4개)`, 실사용 후기 6건·영상 4건, Google Shopping 실측 썸네일.
 - **스크린샷**: `qa-shots/v4-desktop-home.png` · `v4-desktop-home-dark.png` · `v4-desktop-home-revealed.png` · `v4-desktop-home-recent.png` · `v4-mobile-home.png` · `v4-mobile-home-revealed.png` · `v4-desktop-check.png` · `v4-mobile-check.png` · `v4-mobile-check-full.png` · `v4-desktop-check-panel-ai.png` · `v4-desktop-check-panel-citation.png` · `v4-desktop-explore.png` · `v4-mobile-explore.png` · `v4-mobile-explore-full.png` · `v4-desktop-unlisted-top.png` · `v4-desktop-unlisted.png` · `v4-mobile-unlisted.png` · `v4-desktop-saved.png` · `v4-desktop-verify.png` · `v4-mobile-verify.png`.
-- **배포**: Worker `factbadge` · https://factbadge.helpaboutflux.workers.dev · Version ID `dc2fff96-9631-4cd7-9a34-dc0fcd534924` · KV `PRICE_CACHE` = `factbadge_price_cache` (`6f2c822a288946d8b81280987e5f748e`) · 시크릿 `SERPER_API_KEY`(vault 주입, 값 비공개).
+- **배포**: Worker `factbadge` v4.2.0 · https://factbadge.helpaboutflux.workers.dev · Version ID `47f5cab1-8b45-4f2a-96d8-47e618f885ae` (v4.0 `dc2fff96-9631-4cd7-9a34-dc0fcd534924`) · KV `PRICE_CACHE` = `factbadge_price_cache` (`6f2c822a288946d8b81280987e5f748e`) · 시크릿 `SERPER_API_KEY`·`GENRANK_API_KEY`(Worker 시크릿, 값 비공개).
 - **한계**: Google Shopping 응답은 가격 매칭을 `제목에 검색어의 모든 토큰 포함 + 액세서리/중고/렌탈 제외`로 엄격히 걸러도 일부 카테고리(브랜드명만 있는 제품, 단일 모델명만 다른 변형)에서 오매칭이나 미일치가 남습니다 — 미일치는 정직하게 `가격 비교` 폴백, 최저가 옆 판매처명을 항상 표기합니다. 평점이 없는 상품은 실구매 평가가 `미연결`로 남고 잠정 환산됩니다. `/explore` 전체 탭은 41페이지(24개씩)이며, 첫 방문 시 보이는 카드부터 최대 4개씩 비동기 조회 후 72시간 캐시됩니다(SSR에서 Serper를 기다리지 않음).
 - **v4.2 검증 (2026-12-26)**: 단위·회귀 **146 / 146** (`node scripts/test_unit.mjs` — 브랜드 분류 385개·실제 제품 유지 9종, 브랜드 `/api/price` 0호출, `peekPrices` 캐시 전용, 홈/둘러보기 실제 제품 전용, `/check/이케아` 브랜드 배지·브랜드 바·`자주 추천되는 브랜드예요.`, 하이드레이션 매니페스트·조각 빌더, `?v=42`, 배너 버전 쿼리) · 라이브 Playwright **31 / 31** (`scripts/e2e_v42.py` · 1440·1124·390 · 콘솔 오류 0 · 오버플로 0 · 하이드레이션 `/api/price` 2건 `/api/fragments` 스왑 확인). 스크린샷: `qa-shots/v42-desktop-home.png` · `v42-mobile-ikea-brand.png` · `v42-mobile-ikea-brand-full.png` · `v42-dex-explore.png` · `v42-desktop-check.png` · `v42-mobile-explore.png` · `v42-mobile-home.png` · `v42-desktop-hydration-notebooks.png`.
+
+## 라이선스
+
+**MIT License** — Copyright (c) 2026 FACT shopping contributors. 전체 전문은 [`LICENSE`](LICENSE) 파일에 있습니다. 저장소의 코드·문서·자체 그래픽은 자유롭게 사용·수정·배포할 수 있으며, GenRank.com 데이터와 Serper.dev 검색 결과는 각 서비스 약관과 출처 표기(`출처: GenRank.com · 2026-52 주`)를 따릅니다.
