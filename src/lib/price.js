@@ -508,7 +508,7 @@ export async function lookupPriceFast(env, rawName, opts = {}) {
   if (!name) return lookupPrice(env, rawName, opts);
   if (!opts.noCache) {
     const m = memGet(name);
-    if (m) return { ...m, cached: true, cacheSource: "mem" };
+    if (m && cachedEntryValid(name, m)) return { ...m, cached: true, cacheSource: "mem" };
   }
   const res = await lookupPrice(env, rawName, opts);
   if (res && res.configured && !res.error) memSet(name, res, res.cacheTtlSeconds || (res.matched ? PRICE_TTL : PRICE_NOT_FOUND_TTL));
