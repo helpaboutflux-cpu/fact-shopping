@@ -44,6 +44,13 @@
   --wrap: 1080px;
   --font: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* v4.7 motion tokens — one editorial ease-out (fast start, long gentle tail) + snappy durations */
+  --ease-flow: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dur-fast: 240ms;
+  --dur-med: 420ms;
+  --dur-draw: 650ms;
+  --stagger: 55ms;
 }
 
 /* 다크 모드 — "" 클릭( data-theme=dark ) + localStorage factbadge.theme */
@@ -1453,7 +1460,7 @@ body.page-explore-v4 .ex-reco-badge { position: relative; display: grid; place-i
 body.page-explore-v4 .ex-gauge { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 body.page-explore-v4 .ex-gauge circle { fill: none; stroke-width: 6.5; }
 body.page-explore-v4 .ex-gauge-track { stroke: var(--ex-line); }
-body.page-explore-v4 .ex-gauge-fill { stroke: var(--ex-forest); stroke-linecap: round; stroke-dasharray: 276.46; stroke-dashoffset: calc(276.46 * (1 - var(--p, 0))); transform: rotate(-90deg); transform-origin: 50% 50%; transform-box: view-box; animation: ex-gauge-fill 1.2s var(--ex-ease) both; }
+body.page-explore-v4 .ex-gauge-fill { stroke: var(--ex-forest); stroke-linecap: round; stroke-dasharray: 276.46; stroke-dashoffset: calc(276.46 * (1 - var(--p, 0))); transform: rotate(-90deg); transform-origin: 50% 50%; transform-box: view-box; animation: ex-gauge-fill var(--dur-draw) var(--ease-flow) both; }
 @keyframes ex-gauge-fill { from { stroke-dashoffset: 276.46; } }
 body.page-explore-v4 .ex-gauge-num { position: relative; z-index: 1; display: inline-flex; align-items: baseline; gap: 1px; }
 body.page-explore-v4 .ex-gauge-num strong { font-size: clamp(24px, 2.2vw, 29px); font-weight: 800; letter-spacing: -0.055em; line-height: 1; color: var(--ex-ink); font-variant-numeric: tabular-nums; }
@@ -1475,7 +1482,7 @@ body.page-explore-v4 .ex-cat { flex: 0 0 auto; display: flex; flex-direction: co
 body.page-explore-v4 .ex-cat-ic { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; border: 0; background: var(--ex-wash); color: var(--ex-ink); box-shadow: none; transition: transform 0.5s var(--ex-spring), background-color 0.3s ease, color 0.3s ease, box-shadow 0.4s var(--ex-ease); }
 body.page-explore-v4 .ex-cat-ic .ill { stroke-width: 1.6; }
 body.page-explore-v4 .ex-cat:hover .ex-cat-ic { transform: translateY(-3px); border-color: transparent; background: var(--ex-card); color: var(--ex-ink); box-shadow: 0 1px 2px rgba(17, 19, 24, 0.05), 0 18px 28px -18px rgba(17, 19, 24, 0.38); }
-body.page-explore-v4 .ex-cat.is-on .ex-cat-ic { background: var(--ex-ink); color: var(--ex-paper); border-color: transparent; box-shadow: 0 16px 28px -18px rgba(17, 19, 24, 0.6); animation: ex-cat-pop 0.55s var(--ex-spring); }
+body.page-explore-v4 .ex-cat.is-on .ex-cat-ic { background: var(--ex-ink); color: var(--ex-paper); border-color: transparent; box-shadow: 0 16px 28px -18px rgba(17, 19, 24, 0.6); animation: ex-cat-pop var(--dur-med) var(--ease-spring); }
 body.page-explore-v4 .ex-cat-lbl { font-size: 12.5px; font-weight: 700; letter-spacing: -0.01em; color: var(--ex-sub); white-space: nowrap; transition: color 0.2s ease; }
 body.page-explore-v4 .ex-cat:hover .ex-cat-lbl { color: var(--ex-ink); }
 body.page-explore-v4 .ex-cat.is-on .ex-cat-lbl { color: var(--ex-ink); font-weight: 800; }
@@ -1773,6 +1780,74 @@ body.page-explore-v4 .ex-reco-foot { flex: 0 0 auto; margin: 10px 0 0; padding-t
 }
 
 /* ==========================================================================
+   v4.7 smooth motion layer (shared · home · explore)
+   One editorial ease-out (fast start, long gentle tail) · snappy 240–650ms durations ·
+   motion only on scroll-reveal, interaction and data draws — never idle icons.
+   ========================================================================== */
+
+/* ---- scroll reveal (progressive enhancement: hidden only while html.fb-anim) ---- */
+html.fb-anim [data-fb-reveal]:not([data-fb-done]) { opacity: 0; transform: translateY(14px); }
+html.fb-anim [data-fb-reveal].is-in:not([data-fb-done]) { opacity: 1; transform: none; transition: opacity var(--dur-med) var(--ease-flow) var(--fb-d, 0ms), transform var(--dur-med) var(--ease-flow) var(--fb-d, 0ms); }
+@keyframes fbFadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fbHeartPop { 0% { transform: scale(0.62); } 55% { transform: scale(1.26); } 100% { transform: scale(1); } }
+@keyframes fbFlagPop { 0% { opacity: 0; transform: translateY(4px) scale(0.8); } 100% { opacity: 1; transform: none; } }
+@keyframes fbPickPop { 0% { transform: scale(0.985); } 55% { transform: scale(1.01); } 100% { transform: scale(1); } }
+@keyframes fbScorePop { 0% { transform: translateY(8px) scale(0.9); } 60% { transform: translateY(-1px) scale(1.07); } 100% { transform: none; } }
+
+/* ---- tactile press (shared buttons) ---- */
+.btn { transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease, color var(--dur-fast) ease, transform var(--dur-fast) var(--ease-flow), box-shadow var(--dur-fast) var(--ease-flow); }
+.btn:active { transform: scale(0.97); }
+
+/* ---- home (/) hero + widget cards + 오늘의 비교 reveal ---- */
+.vw-card { transition: transform var(--dur-med) var(--ease-flow), box-shadow var(--dur-med) var(--ease-flow), border-color var(--dur-fast) ease; }
+.vw-card:hover { transform: translateY(-3px); box-shadow: 0 1px 2px var(--shadow), 0 24px 44px -30px rgba(17, 24, 39, 0.32); }
+.vw-card:active { transform: translateY(-1px) scale(0.994); }
+.v4-chip { transition: border-color var(--dur-fast) ease, box-shadow var(--dur-med) var(--ease-flow), transform var(--dur-fast) var(--ease-flow); }
+.v4-chip:active { transform: scale(0.96); }
+.v4-mode-btn { transition: background-color var(--dur-fast) var(--ease-flow), color var(--dur-fast) var(--ease-flow), transform var(--dur-fast) var(--ease-flow); }
+.v4-mode-btn:active { transform: scale(0.96); }
+.duel-cmp .dc-side { transition: border-color var(--dur-fast) var(--ease-flow), box-shadow var(--dur-med) var(--ease-flow), transform var(--dur-med) var(--ease-spring), background-color var(--dur-fast) ease; }
+.duel-cmp .dc-side:active { transform: scale(0.985); }
+.duel-cmp .dc-q { transition: opacity var(--dur-fast) var(--ease-flow), transform var(--dur-fast) var(--ease-flow); }
+.duel-cmp .dc-n { transition: opacity var(--dur-fast) var(--ease-flow) 40ms, transform var(--dur-med) var(--ease-spring) 40ms; }
+.duel-cmp .dc-u { transition: opacity var(--dur-fast) var(--ease-flow) 90ms; }
+.duel-cmp .dc-cons { transition: opacity var(--dur-med) var(--ease-flow) 110ms, transform var(--dur-med) var(--ease-flow) 110ms; }
+.duel-cmp.is-revealed .dc-q { transform: translate(-50%, -56%) scale(0.8); }
+.duel-cmp.is-revealed .dc-side.is-picked { animation: fbPickPop var(--dur-med) var(--ease-spring); }
+.duel-cmp.is-revealed .dc-side.is-winner .dc-n { animation: fbScorePop 520ms var(--ease-spring) 60ms; }
+.duel-cmp.is-revealed .dc-side.is-picked .dc-picked { animation: fbFlagPop 320ms var(--ease-spring) 100ms; }
+.duel-cmp.is-revealed .dc-side.is-winner .dc-win { animation: fbFlagPop 320ms var(--ease-spring) 170ms; }
+
+/* ---- explore (/explore) · 이번 주 추천 + 6열 shop cards + category circles + wishlist heart ---- */
+body.page-explore-v4 .ex-carousel, body.page-explore-v4 .ex-reco { transition: transform var(--dur-med) var(--ease-flow), box-shadow var(--dur-med) var(--ease-flow), border-color var(--dur-fast) ease; }
+body.page-explore-v4 .ex-reco:hover { transform: translateY(-3px); border-color: var(--ex-line-2); box-shadow: 0 1px 2px rgba(17, 19, 24, 0.04), 0 30px 52px -40px rgba(17, 19, 24, 0.4); }
+body.page-explore-v4 .ex-reco-img, body.page-explore-v4 .ex-reco-ill svg { transition: transform 520ms var(--ease-flow); }
+body.page-explore-v4 .ex-reco:hover .ex-reco-img, body.page-explore-v4 .ex-reco:hover .ex-reco-ill svg { transform: scale(1.03); }
+body.page-explore-v4 .shop-card { transition: transform var(--dur-med) var(--ease-flow), box-shadow var(--dur-med) var(--ease-flow), border-color var(--dur-fast) ease; }
+body.page-explore-v4 .shop-card:hover { transform: translateY(-3px); }
+body.page-explore-v4 .shop-card:active { transform: translateY(-1px) scale(0.985); transition-duration: var(--dur-fast); }
+body.page-explore-v4 .sc-img { transition: transform 520ms var(--ease-flow); }
+body.page-explore-v4 .shop-card:hover .sc-img { transform: scale(1.03); }
+body.page-explore-v4 .sc-ph-ic { transition: transform var(--dur-med) var(--ease-spring); }
+body.page-explore-v4 .rk-card { transition: transform var(--dur-med) var(--ease-flow), box-shadow var(--dur-med) var(--ease-flow), border-color var(--dur-fast) ease; }
+body.page-explore-v4 .rk-card:hover { transform: translateY(-3px); }
+body.page-explore-v4 .rk-card:active { transform: translateY(-1px) scale(0.985); transition-duration: var(--dur-fast); }
+body.page-explore-v4 .ex-cat { -webkit-tap-highlight-color: transparent; }
+body.page-explore-v4 .ex-cat-ic { transition: transform var(--dur-med) var(--ease-spring), background-color var(--dur-fast) ease, color var(--dur-fast) ease, box-shadow var(--dur-med) var(--ease-flow); }
+body.page-explore-v4 .ex-cat:active .ex-cat-ic { transform: translateY(-1px) scale(0.94); transition-duration: var(--dur-fast); }
+body.page-explore-v4 .sc-wish { transition: transform var(--dur-fast) var(--ease-spring), background-color var(--dur-fast) ease, color var(--dur-fast) ease, border-color var(--dur-fast) ease; }
+body.page-explore-v4 .sc-wish:hover { transform: translateY(-1px) scale(1.06); }
+body.page-explore-v4 .sc-wish:active { transform: scale(0.88); }
+body.page-explore-v4 .sc-wish.is-pop .bm-ic-on .ic { animation: fbHeartPop 420ms var(--ease-spring); }
+.bm-toggle.is-pop .bm-ic-on .ic { animation: fbHeartPop 420ms var(--ease-spring); }
+
+@media (prefers-reduced-motion: reduce) {
+  html.fb-anim [data-fb-reveal] { opacity: 1 !important; transform: none !important; transition: none !important; }
+  .btn:active, .vw-card:hover, .vw-card:active, .v4-chip:active, .v4-mode-btn:active, .duel-cmp .dc-side:active, .duel-cmp.is-revealed .dc-side.is-picked, .duel-cmp.is-revealed .dc-side.is-winner .dc-n, body.page-explore-v4 .ex-reco:hover, body.page-explore-v4 .shop-card:hover, body.page-explore-v4 .shop-card:active, body.page-explore-v4 .rk-card:hover, body.page-explore-v4 .rk-card:active, body.page-explore-v4 .ex-cat:active .ex-cat-ic, body.page-explore-v4 .ex-reco:hover .ex-reco-img, body.page-explore-v4 .ex-reco:hover .ex-reco-ill svg, body.page-explore-v4 .shop-card:hover .sc-img { transform: none !important; animation: none !important; }
+  body.page-explore-v4 .sc-wish.is-pop .bm-ic-on .ic, .bm-toggle.is-pop .bm-ic-on .ic, .duel-cmp.is-revealed .dc-side.is-picked .dc-picked, .duel-cmp.is-revealed .dc-side.is-winner .dc-win { animation: none !important; }
+}
+
+/* ==========================================================================
    v4.6 /check — editorial shopping-mall PDP (scoped to body.page-check-v46)
    Warm paper #FAF9F6 · ink #111318 · white cards + 1px warm hairline · obsidian dark #0F1115.
    Same palette + motion language as /explore v4.4–v4.5. Nothing here leaks into
@@ -1908,7 +1983,7 @@ body.page-check-v46 .pdp-media { display: flex; flex-direction: column; gap: 10p
 body.page-check-v46 .pdp-photo { position: relative; margin: 0; display: grid; place-items: center; aspect-ratio: 1 / 1; width: 100%; border: 1px solid var(--ex-line); border-radius: 22px; background: #fff; overflow: hidden; box-shadow: 0 1px 2px rgba(17, 19, 24, 0.04), 0 34px 60px -46px rgba(17, 19, 24, 0.35); }
 body.page-check-v46 .pdp-photo.is-empty { background: linear-gradient(165deg, #ffffff 0%, var(--ex-wash) 100%); }
 html[data-theme="dark"] body.page-check-v46 .pdp-photo.is-empty { background: linear-gradient(165deg, #20252E 0%, var(--ex-wash) 100%); }
-body.page-check-v46 .pdp-photo-img { display: block; width: 100%; height: 100%; object-fit: contain; padding: 30px; background: #fff; animation: pdpPhotoIn 0.6s var(--ex-ease) both; }
+body.page-check-v46 .pdp-photo-img { display: block; width: 100%; height: 100%; object-fit: contain; padding: 30px; background: #fff; animation: pdpPhotoIn var(--dur-draw) var(--ease-flow) both; }
 @keyframes pdpPhotoIn { from { opacity: 0; transform: scale(0.985); } to { opacity: 1; transform: none; } }
 body.page-check-v46 .pdp-mono { position: absolute; font-size: clamp(120px, 22vw, 240px); font-weight: 800; line-height: 1; letter-spacing: -0.06em; color: var(--ex-line-2); opacity: 0.6; user-select: none; pointer-events: none; }
 body.page-check-v46 .pdp-ph-ic { position: relative; width: 84px; height: 84px; padding: 20px; border: 1px solid var(--ex-line); border-radius: 22px; background: var(--ex-card); color: var(--ex-ink); box-shadow: 0 16px 30px -22px rgba(17, 19, 24, 0.45); box-sizing: border-box; }
@@ -1944,7 +2019,7 @@ body.page-check-v46 .pdp-gauge { position: relative; display: grid; place-items:
 body.page-check-v46 .pdp-gauge-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 body.page-check-v46 .pdp-gauge-svg circle { fill: none; stroke-width: 6.5; }
 body.page-check-v46 .pdp-gauge-track { stroke: var(--ex-line); }
-body.page-check-v46 .pdp-gauge-fill { stroke: var(--ok); stroke-linecap: round; stroke-dasharray: 276.46; stroke-dashoffset: calc(276.46 * (1 - var(--p, 0))); transform: rotate(-90deg); transform-origin: 50% 50%; transform-box: view-box; animation: pdpGauge 1.2s var(--ex-ease) both; }
+body.page-check-v46 .pdp-gauge-fill { stroke: var(--ok); stroke-linecap: round; stroke-dasharray: 276.46; stroke-dashoffset: calc(276.46 * (1 - var(--p, 0))); transform: rotate(-90deg); transform-origin: 50% 50%; transform-box: view-box; animation: pdpGauge var(--dur-draw) var(--ease-flow) both; }
 @keyframes pdpGauge { from { stroke-dashoffset: 276.46; } }
 body.page-check-v46 .pdp-gauge-num { position: relative; z-index: 1; display: inline-flex; align-items: baseline; }
 body.page-check-v46 .ck-score { display: inline-flex; align-items: baseline; gap: 1px; line-height: 1; }
@@ -2342,3 +2417,65 @@ body.page-check-v46 .pdp-ul-shell .price-slot .ps-amount { color: var(--ex-ink);
 body.page-check-v46 .pdp-ul-shell .price-slot.price-compare .ps-amount { color: var(--ex-body); }
 body.page-check-v46 .pdp-ul-shell .price-slot .ps-mall, body.page-check-v46 .pdp-ul-shell .price-slot .ps-alt { color: var(--ex-sub); }
 body.page-check-v46 .pdp-ul-shell .price-slot .ps-alt a { color: var(--ex-sub); }
+
+/* ==========================================================================
+   v4.7 /check motion layer (scoped to body.page-check-v46)
+   Gauge sweep + score count-up target · SVG draw-in · accordion expand/collapse · tactile press · mobile brand alt rows
+   ========================================================================== */
+
+body.page-check-v46 .pdp-gauge-fill { animation: pdpGauge var(--dur-draw) var(--ease-flow) both; }
+body.page-check-v46 .pdp-photo-img { animation: pdpPhotoIn var(--dur-draw) var(--ease-flow) both; }
+body.page-check-v46 .pdp-photo.is-empty .pdp-mono, body.page-check-v46 .pdp-photo.is-empty .pdp-ph-ic { animation: pdpPhotoIn var(--dur-med) var(--ease-flow) both; }
+body.page-check-v46 .pdp-chart:not(.is-baseline) .pdp-chart-line { --fb-len: 1600px; stroke-dasharray: var(--fb-len); stroke-dashoffset: var(--fb-len); animation: pdpLineDraw var(--dur-draw) var(--ease-flow) 80ms forwards; }
+body.page-check-v46 .pdp-chart.is-baseline .pdp-chart-line { animation: fbLineFade var(--dur-med) var(--ease-flow) both; }
+body.page-check-v46 .pdp-chart-area { opacity: 0; animation: fbAreaIn var(--dur-med) var(--ease-flow) 180ms forwards; }
+body.page-check-v46 .pdp-dot { opacity: 0; animation: pdpDotIn 320ms var(--ease-spring) both; animation-delay: calc(140ms + var(--i, 0) * 70ms); }
+body.page-check-v46 .ck-spark-line { --fb-len: 700px; stroke-dasharray: var(--fb-len); stroke-dashoffset: var(--fb-len); animation: pdpLineDraw var(--dur-draw) var(--ease-flow) 60ms forwards; }
+body.page-check-v46 .ck-spark-area { opacity: 0; animation: fbSparkAreaIn var(--dur-med) var(--ease-flow) 140ms forwards; }
+body.page-check-v46 .ck-spark circle { opacity: 0; animation: pdpDotIn 300ms var(--ease-spring) both; animation-delay: calc(100ms + var(--i, 0) * 60ms); }
+@keyframes pdpLineDraw { to { stroke-dashoffset: 0; } }
+@keyframes fbLineFade { from { opacity: 0; } to { opacity: 0.8; } }
+@keyframes fbAreaIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fbSparkAreaIn { from { opacity: 0; } to { opacity: 0.12; } }
+@keyframes pdpDotIn { from { opacity: 0; transform: scale(0.35); } to { opacity: 1; transform: scale(1); } }
+
+/* ---- 점수 분석 accordion: grid-template-rows expand (420ms) / collapse (240ms) ---- */
+body.page-check-v46 .ck-panel { padding: 0; overflow: hidden; }
+body.page-check-v46 .ck-panel-clip { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--dur-med) var(--ease-flow); }
+body.page-check-v46 .ck-panel-in { min-height: 0; overflow: hidden; padding: 18px 20px 16px; opacity: 0; transform: translateY(-4px); transition: opacity var(--dur-fast) var(--ease-flow), transform var(--dur-med) var(--ease-flow); }
+body.page-check-v46 .ck-panel.is-open .ck-panel-clip { grid-template-rows: 1fr; }
+body.page-check-v46 .ck-panel.is-open .ck-panel-in { opacity: 1; transform: none; }
+body.page-check-v46 .ck-panels.is-closing .ck-panel-clip { transition-duration: var(--dur-fast); }
+body.page-check-v46 .ck-panels.is-closing .ck-panel-in { opacity: 0; transform: translateY(-4px); transition-duration: var(--dur-fast); }
+body.page-check-v46 .ck-panels.is-swap .ck-panel:not([hidden]) { animation: none; }
+body.page-check-v46 .ck-card .ck-chev { transition: transform var(--dur-med) var(--ease-flow), color var(--dur-fast) ease; }
+
+/* ---- tactile press (check CTAs, cards, related products) ---- */
+body.page-check-v46 .ck-go:active, body.page-check-v46 .pdp-share:active, body.page-check-v46 .ck-back:active, body.page-check-v46 .pdp-photo .bm-toggle.bm-icon:active, body.page-check-v46 .ck-panel-close:active, body.page-check-v46 .ck-info:active { transform: scale(0.96); transition-duration: var(--dur-fast); }
+body.page-check-v46 .ck-card:active { transform: translateY(-1px) scale(0.985); transition-duration: var(--dur-fast); }
+body.page-check-v46 .ck-card.is-open:active { transform: none; }
+body.page-check-v46 .pdp-reco .cmp-card:active { transform: translateY(-1px) scale(0.985); transition-duration: var(--dur-fast); }
+body.page-check-v46 .pdp-reco .sc-img { transition: transform 520ms var(--ease-flow); }
+body.page-check-v46 .pdp-reco .cmp-card:hover .sc-img { transform: scale(1.03); }
+body.page-check-v46 .pdp-photo .bm-toggle.bm-icon { transition: transform var(--dur-fast) var(--ease-spring), background-color var(--dur-fast) ease, color var(--dur-fast) ease, border-color var(--dur-fast) ease; }
+
+/* ---- mobile bonus: /check brand alt rows — full-width side slot so '대표 제품 보기' never squeezes ---- */
+@media (max-width: 599px) {
+  body.page-check-v46 .alt-row { row-gap: 8px; }
+  body.page-check-v46 .alt-side { flex: 1 1 100%; width: 100%; flex-wrap: nowrap; }
+  body.page-check-v46 .alt-side .price-slot { flex: 1 1 auto; min-width: 0; }
+  body.page-check-v46 .alt-side .price-slot .ps-amount { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.page-check-v46 .alt-side .price-slot .ps-mall, body.page-check-v46 .alt-side .price-slot .ps-alt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.page-check-v46 .alt-side .alt-link { flex: 0 0 auto; margin-left: auto; }
+  body.page-check-v46 .ck-panel-in { padding: 14px 14px 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.page-check-v46 .pdp-chart-area, body.page-check-v46 .pdp-dot, body.page-check-v46 .ck-spark circle { opacity: 1 !important; animation: none !important; transform: none !important; }
+  body.page-check-v46 .ck-spark-area { opacity: 0.12 !important; animation: none !important; }
+  body.page-check-v46 .pdp-chart:not(.is-baseline) .pdp-chart-line, body.page-check-v46 .ck-spark-line { stroke-dasharray: none !important; stroke-dashoffset: 0 !important; animation: none !important; }
+  body.page-check-v46 .ck-panel-clip, body.page-check-v46 .ck-panel-in { transition: none !important; }
+  body.page-check-v46 .ck-panel.is-open .ck-panel-in { opacity: 1 !important; transform: none !important; }
+  body.page-check-v46 .ck-go:active, body.page-check-v46 .pdp-share:active, body.page-check-v46 .ck-back:active, body.page-check-v46 .pdp-photo .bm-toggle.bm-icon:active, body.page-check-v46 .ck-panel-close:active, body.page-check-v46 .ck-card:active, body.page-check-v46 .pdp-reco .cmp-card:active, body.page-check-v46 .pdp-reco .cmp-card:hover .sc-img { transform: none !important; animation: none !important; }
+  body.page-check-v46 .pdp-gauge-fill, body.page-check-v46 .pdp-photo-img, body.page-check-v46 .pdp-chart-line, body.page-check-v46 .ck-spark-line, body.page-check-v46 .pdp-photo.is-empty .pdp-mono, body.page-check-v46 .pdp-photo.is-empty .pdp-ph-ic { animation: none !important; }
+}

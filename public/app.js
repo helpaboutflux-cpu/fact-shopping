@@ -3,6 +3,154 @@
   "use strict";
   var FBH = null; // v4.2 hydration controller (assigned at the bottom of this IIFE)
 
+  // ================= v4.7 motion: scroll-reveal + hero score count-up =================
+  // Progressive enhancement: CSS hides [data-fb-reveal] only while <html class="fb-anim"> (set in <head> with a
+  // 2.6s failsafe). No JS / reduced motion → nothing is hidden and every value is the SSR final value.
+  (function () {
+    var docEl = document.documentElement;
+    window.__fbAnimReady = true;
+    if (!docEl.classList.contains("fb-anim")) return;
+    var reduce = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    if (reduce || typeof IntersectionObserver !== "function") { docEl.classList.remove("fb-anim"); return; }
+    var DUR_MED = 420;
+    var STAGGER = 55;
+    var revealIO = null;
+    var countIO = null;
+
+    function delayFor(el) {
+      if (el.hasAttribute("data-fb-delay")) return Math.max(0, Number(el.getAttribute("data-fb-delay")) || 0) * STAGGER;
+      var group = el.parentElement;
+      if (!group || !group.hasAttribute("data-fb-stagger")) return 0;
+      var idx = 0;
+      for (var i = 0; i < group.children.length; i++) {
+        var c = group.children[i];
+        if (c === el) break;
+        if (c.hasAttribute("data-fb-reveal") && !c.hasAttribute("data-fb-done")) idx++;
+      }
+      return Math.min(idx, 6) * STAGGER;
+    }
+
+    function finishReveal(el) {
+      if (el.__fbDoneTimer) { clearTimeout(el.__fbDoneTimer); el.__fbDoneTimer = null; }
+      if (el.hasAttribute("data-fb-done")) return;
+      el.setAttribute("data-fb-done", "1");
+      el.classList.remove("is-in");
+      try { el.style.removeProperty("--fb-d"); } catch (e) { /* ignore */ }
+    }
+
+    function reveal(el) {
+      if (el.classList.contains("is-in") || el.hasAttribute("data-fb-done")) return;
+      var delay = delayFor(el);
+      try { el.style.setProperty("--fb-d", delay + "ms"); } catch (e) { /* ignore */ }
+      el.classList.add("is-in");
+      if (revealIO) revealIO.unobserve(el);
+      var done = function (ev) {
+        if (ev && ev.target !== el) return;
+        if (ev && ev.propertyName && ev.propertyName !== "opacity" && ev.propertyName !== "transform") return;
+        finishReveal(el);
+      };
+      el.addEventListener("transitionend", done);
+      el.__fbDoneTimer = setTimeout(function () { finishReveal(el); }, delay + DUR_MED + 180);
+    }
+
+    function bindReveals(root) {
+      if (!revealIO) {
+        revealIO = new IntersectionObserver(function (entries) {
+          entries.forEach(function (en) { if (en.isIntersecting) reveal(en.target); });
+        }, { rootMargin: "0px 0px -6% 0px", threshold: 0 });
+      }
+      var nodes = (root || document).querySelectorAll("[data-fb-reveal]:not([data-fb-done]):not([data-fb-bound])");
+      Array.prototype.forEach.call(nodes, function (el) {
+        el.setAttribute("data-fb-bound", "1");
+        revealIO.observe(el);
+      });
+    }
+
+    function easeOutQuart(t) { return 1 - Math.pow(1 - t, 4); }
+
+    function runCount(el) {
+      if (el.getAttribute("data-fb-count-done") === "1") return;
+      var targetEl = el.querySelector(".ck-score-n, [data-reco-score]") || el;
+      var finalText = (targetEl.textContent || "").trim();
+      var target = parseFloat(finalText.replace(/,/g, ""));
+      if (!finalText || !isFinite(target) || target <= 0) return;
+      el.setAttribute("data-fb-count-done", "1");
+      var dec = (finalText.split(".")[1] || "").length;
+      var dur = 650;
+      try { dur = parseFloat(getComputedStyle(docEl).getPropertyValue("--dur-draw")) || 650; } catch (e) { dur = 650; }
+      var start = null;
+      function step(ts) {
+        if (start === null) start = ts;
+        var t = Math.min(1, (ts - start) / dur);
+        var val = target * easeOutQuart(t);
+        targetEl.textContent = t < 1 ? (dec ? val.toFixed(dec) : String(Math.round(val))) : finalText;
+        if (t < 1) requestAnimationFrame(step); else targetEl.textContent = finalText;
+      }
+      requestAnimationFrame(step);
+    }
+
+    function bindCounts(root) {
+      if (!countIO) {
+        countIO = new IntersectionObserver(function (entries) {
+          entries.forEach(function (en) {
+            if (!en.isIntersecting) return;
+            countIO.unobserve(en.target);
+            runCount(en.target);
+          });
+        }, { rootMargin: "0px 0px -4% 0px", threshold: 0 });
+      }
+      var nodes = (root || document).querySelectorAll("[data-fb-count]:not([data-fb-count-bound])");
+      Array.prototype.forEach.call(nodes, function (el) {
+        el.setAttribute("data-fb-count-bound", "1");
+        countIO.observe(el);
+      });
+    }
+
+    // SVG draw-in: the charts keep vector-effect: non-scaling-stroke (stretched viewBox), so stroke dashes are
+    // measured in screen pixels. Measure each line's real screen-space length → set --fb-len so the 650ms draw
+    // finishes exactly at the end of the path; afterwards clear the dash pattern (resize-safe solid line).
+    function screenPathLength(el) {
+      var L = el.getTotalLength();
+      var m = el.getScreenCTM();
+      if (!L || !m) return 0;
+      var n = 48, prev = null, total = 0;
+      for (var i = 0; i <= n; i++) {
+        var pt = el.getPointAtLength((L * i) / n);
+        var sp = new DOMPoint(pt.x, pt.y).matrixTransform(m);
+        if (prev) total += Math.sqrt((sp.x - prev.x) * (sp.x - prev.x) + (sp.y - prev.y) * (sp.y - prev.y));
+        prev = sp;
+      }
+      return total;
+    }
+    function bindDraws(root) {
+      var nodes = (root || document).querySelectorAll(".pdp-chart:not(.is-baseline) .pdp-chart-line, .ck-spark-line");
+      Array.prototype.forEach.call(nodes, function (el) {
+        if (el.getAttribute("data-fb-draw-bound") === "1") return;
+        el.setAttribute("data-fb-draw-bound", "1");
+        try {
+          var len = screenPathLength(el);
+          if (len > 0) el.style.setProperty("--fb-len", Math.ceil(len + 4) + "px");
+        } catch (e) { /* keep CSS fallback */ }
+        var clear = function () {
+          el.style.strokeDasharray = "none";
+          el.style.strokeDashoffset = "0";
+        };
+        el.addEventListener("animationend", function (ev) {
+          if (ev.target === el && ev.animationName === "pdpLineDraw") clear();
+        });
+        setTimeout(clear, 950);
+      });
+    }
+
+    window.FBMotion = {
+      refresh: function (root) { bindReveals(root); bindCounts(root); bindDraws(root); },
+    };
+    bindReveals(document);
+    bindCounts(document);
+    bindDraws(document);
+  })();
+
+
   // ---------- toast ----------
   var toastEl = null;
   var toastTimer = null;
@@ -467,6 +615,15 @@
   }
   // v4.5: delegated bookmark handler — /explore cards (and cards swapped in by /api/fragments hydration)
   // are clickable without rebinding after every fragment swap.
+  function popHeart(btn) {
+    if (!btn) return;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    btn.classList.remove("is-pop");
+    void btn.offsetWidth;
+    btn.classList.add("is-pop");
+    clearTimeout(btn.__fbPopTimer);
+    btn.__fbPopTimer = setTimeout(function () { btn.classList.remove("is-pop"); }, 560);
+  }
   function toggleBookmark(btn) {
     var slug = btn.getAttribute("data-bm-slug");
     if (!slug) return;
@@ -482,6 +639,7 @@
       };
       writeStore(s);
       toast("저장한 제품에 담았어요");
+      popHeart(btn);
     }
     syncBookmarkButtons();
   }
@@ -589,16 +747,64 @@
       var cards = Array.prototype.slice.call(grid.querySelectorAll("[data-ck-card]"));
       var panels = Array.prototype.slice.call(panelsBox.querySelectorAll("[data-ck-panel]"));
       var currentKey = null;
-      function open(key) {
-        currentKey = key;
+      var hideTimer = null;
+      var reduce = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+      function clearHideTimer() { if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; } }
+      function syncCards(key) {
         cards.forEach(function (c) {
           var on = c.getAttribute("data-ck-card") === key;
           c.classList.toggle("is-open", on);
           c.setAttribute("aria-expanded", on ? "true" : "false");
         });
-        panels.forEach(function (p) { p.hidden = p.getAttribute("data-ck-panel") !== key; });
-        panelsBox.hidden = !key;
-        if (key) {
+      }
+      function hideAll() {
+        panels.forEach(function (p) { p.hidden = true; p.classList.remove("is-open"); });
+        panelsBox.hidden = true;
+        panelsBox.classList.remove("is-closing");
+      }
+      function open(key) {
+        clearHideTimer();
+        panelsBox.classList.remove("is-closing");
+        // v4.7: close → collapse (grid-template-rows 1fr → 0fr, 240ms) then hide
+        if (!key) {
+          if (!currentKey) return;
+          currentKey = null;
+          syncCards(null);
+          panels.forEach(function (p) { p.classList.remove("is-open"); });
+          if (reduce) { hideAll(); return; }
+          panelsBox.classList.add("is-closing");
+          hideTimer = setTimeout(function () {
+            hideTimer = null;
+            if (currentKey) return;
+            hideAll();
+          }, 250);
+          return;
+        }
+        var wasClosed = currentKey === null || panelsBox.hidden;
+        currentKey = key;
+        syncCards(key);
+        panels.forEach(function (p) {
+          var on = p.getAttribute("data-ck-panel") === key;
+          if (!on) { p.hidden = true; p.classList.remove("is-open"); }
+          else {
+            p.hidden = false;
+            if (wasClosed) p.classList.remove("is-open");
+          }
+        });
+        panelsBox.hidden = false;
+        if (wasClosed) {
+          panelsBox.classList.remove("is-swap");
+          void panelsBox.offsetWidth;
+          panelsBox.classList.add("is-swap");
+          var expand = function () {
+            if (currentKey !== key) return;
+            panels.forEach(function (p) { if (p.getAttribute("data-ck-panel") === key) p.classList.add("is-open"); });
+          };
+          if (reduce) expand();
+          else requestAnimationFrame(function () { requestAnimationFrame(expand); });
+        } else {
+          // switching directly A → B: stay expanded, just fade the new content in
+          panels.forEach(function (p) { if (p.getAttribute("data-ck-panel") === key) p.classList.add("is-open"); });
           panelsBox.classList.remove("is-swap");
           void panelsBox.offsetWidth;
           panelsBox.classList.add("is-swap");
@@ -836,6 +1042,7 @@
       initCkInfo();
       initCkAnalysis();
       applyRecentsReco();
+      if (window.FBMotion && window.FBMotion.refresh) window.FBMotion.refresh();
       if (openPanelKey) {
         var card = document.querySelector('[data-ck-card="' + openPanelKey + '"]');
         if (card) card.click();

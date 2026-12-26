@@ -2009,7 +2009,7 @@ t("v4.2 /check brand entry: 브랜드 badge + honest brand bar + '자주 추천�
 t("v4.2 hydration manifest + /api/fragments builders use the same markup as SSR", () => {
   const home = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z"), hydrate: { page: "home", price: ["테스트"], reviews: [] } });
   assert.ok(home.includes('id="fb-hydrate"') && home.includes('"p":"home"'));
-  assert.ok(home.includes('/styles.css?v=46') && home.includes('/app.js?v=46'), "versioned static assets for immutable caching");
+  assert.ok(home.includes('/styles.css?v=47') && home.includes('/app.js?v=47'), "versioned static assets for immutable caching");
   const off = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
   assert.ok(!off.includes('id="fb-hydrate"'), "no hydrate manifest when nothing is pending");
   const f = renderFragments({ snap, kind: "home", prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
@@ -2366,6 +2366,137 @@ t("v4.6 CSS scoping: every PDP rule is body.page-check-v46 scoped (warm paper #F
       assert.ok(s.startsWith("body.page-check-v46") || s.startsWith('html[data-theme="dark"] body.page-check-v46'), "unscoped selector: " + s);
     }
   }
+});
+
+
+// ---------- v4.7: 부드러운 모션 애니메이션 (스크롤 리빌 · 게이지/그래프 드로우 · 아코디언 · 택타일 프레스) ----------
+
+t("v4.7 motion tokens: shared ease-flow + snappy durations in :root, prefers-reduced-motion final states, no idle icon animation", () => {
+  const css = fs.readFileSync(path.join(ROOT, "public", "styles.css"), "utf8");
+  assert.ok(css.includes("--ease-flow: cubic-bezier(0.22, 1, 0.36, 1);"), "editorial ease-out token");
+  assert.ok(css.includes("--ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);"));
+  assert.ok(css.includes("--dur-fast: 240ms;") && css.includes("--dur-med: 420ms;") && css.includes("--dur-draw: 650ms;"));
+  assert.ok(css.includes("--stagger: 55ms;"));
+  const definedTokens = new Set([...css.matchAll(/(--(?:ease|dur|stagger)[a-z-]*)\s*:/g)].map((m) => m[1]));
+  const usedTokens = new Set([...css.matchAll(/var\((--(?:ease|dur|stagger)[a-z-]*)/g)].map((m) => m[1]));
+  const missingTokens = [...usedTokens].filter((t) => !definedTokens.has(t));
+  assert.equal(missingTokens.length, 0, "motion var() references undefined tokens: " + missingTokens.join(", "));
+  assert.ok(!css.includes("--ease-flow-spring"), "no stale token name");
+  assert.ok(css.includes(".duel-cmp .dc-side { transition: border-color var(--dur-fast) var(--ease-flow), box-shadow var(--dur-med) var(--ease-flow), transform var(--dur-med) var(--ease-spring), background-color var(--dur-fast) ease; }"), "duel side spring transition resolvable");
+  assert.ok(css.includes(".duel-cmp.is-revealed .dc-side.is-picked { animation: fbPickPop var(--dur-med) var(--ease-spring); }") && css.includes(".duel-cmp.is-revealed .dc-side.is-winner .dc-n { animation: fbScorePop 520ms var(--ease-spring) 60ms; }"));
+  // progressive enhancement: hidden only while html.fb-anim; reduced motion force-final states
+  assert.ok(css.includes("html.fb-anim [data-fb-reveal]:not([data-fb-done]) { opacity: 0; transform: translateY(14px); }"));
+  assert.ok(css.includes("html.fb-anim [data-fb-reveal].is-in:not([data-fb-done]) { opacity: 1; transform: none; transition: opacity var(--dur-med) var(--ease-flow) var(--fb-d, 0ms), transform var(--dur-med) var(--ease-flow) var(--fb-d, 0ms); }"));
+  assert.ok(css.includes("html.fb-anim [data-fb-reveal] { opacity: 1 !important; transform: none !important; transition: none !important; }"));
+  assert.ok(css.includes("*, *::before, *::after { transition: none !important; animation: none !important; }"), "universal reduced-motion kill-switch");
+  // icons animate only on interaction (heart pop is gated behind .is-pop — never idle)
+  assert.ok(css.includes("body.page-explore-v4 .sc-wish.is-pop .bm-ic-on .ic { animation: fbHeartPop 420ms var(--ease-spring); }"));
+  assert.ok(css.includes("@keyframes fbHeartPop"));
+  const iconAnim = [...css.matchAll(/([^{}\n]+)\{([^{}\n]*animation:[^;{}]+)[^{}\n]*\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }));
+  const iconIdle = iconAnim.filter((r) => /\.ic(\s|,|$)/.test(r.sel) && !/\.is-pop|\.is-in|:hover|:active|:focus/.test(r.sel) && !/animation:\s*none/.test(r.body));
+  assert.equal(iconIdle.length, 0, "idle icon animations: " + iconIdle.map((r) => r.sel).join(" | "));
+});
+
+t("v4.7 scroll reveal: progressive-enhancement head guard (IntersectionObserver + reduced-motion + 2.6s failsafe) + app.js hooks", () => {
+  const home = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
+  assert.ok(home.includes('classList.add("fb-anim")'), "html.fb-anim set in <head>");
+  assert.ok(home.includes('"IntersectionObserver" in window') && home.includes("prefers-reduced-motion: reduce"), "feature + reduced-motion guard");
+  assert.ok(home.includes('if(!window.__fbAnimReady)d.classList.remove("fb-anim")') && home.includes("},2600)"), "failsafe removes fb-anim so nothing stays hidden");
+  // above-the-fold hero + widgets carry reveal/stagger hooks (no layout/copy change)
+  assert.ok(home.includes('<div class="v4-hero-in" data-fb-stagger>') && home.includes('<h1 class="v4-title" data-fb-reveal>이 '), "hero title reveal + stagger group");
+  assert.ok(home.includes('class="v4-mode" role="tablist" aria-label="검색 모드" data-mode-switch data-fb-reveal>'));
+  assert.ok(home.includes('data-search-form data-v4-search-form data-fb-reveal>'));
+  assert.ok(home.includes('<div class="v4-widgets" data-v4-widgets data-fb-stagger>'));
+  assert.ok(home.includes('data-widget="duel" data-frag="duel" data-fb-reveal>') && home.includes('data-widget="reco" data-frag="reco"') && home.includes('data-widget="ranking" data-frag="rank" data-fb-reveal>'));
+  const app = fs.readFileSync(path.join(ROOT, "public", "app.js"), "utf8");
+  assert.ok(app.includes("function bindReveals") && app.includes("new IntersectionObserver") && app.includes('querySelectorAll("[data-fb-reveal]:not([data-fb-done]):not([data-fb-bound])")'));
+  assert.ok(app.includes("function reveal(el)") && app.includes('el.classList.add("is-in")') && app.includes('el.setAttribute("data-fb-done", "1")') && app.includes('addEventListener("transitionend"'));
+  assert.ok(app.includes("window.FBMotion = {") && app.includes("function bindCounts") && app.includes("function runCount") && app.includes('el.querySelector(".ck-score-n, [data-reco-score]")') && app.includes("easeOutQuart"));
+  assert.ok(app.includes("if (window.FBMotion && window.FBMotion.refresh) window.FBMotion.refresh();"), "fragment swaps re-bind reveal/count-up");
+  assert.ok(app.includes("if (el.hasAttribute(\"data-fb-done\")) return;"), "reveal runs once");
+  assert.ok(app.includes("function popHeart") && app.includes('btn.classList.add("is-pop")') && app.includes("fbPopTimer"));
+});
+
+t("v4.7 /explore motion: reveal hooks on sections/cards + featured gauge count-up + tactile press & heart pop CSS", () => {
+  const html = renderExplore({ snap, freshness: null, cat: "all", sort: "popular", page: 1, prices: {} });
+  assert.ok(html.includes('<header class="ex-head" data-fb-reveal>'));
+  assert.ok(html.includes('aria-label="기획전 배너" data-fb-reveal>'));
+  assert.ok(html.includes('data-reco-cat="products-electronics-phones" data-fb-reveal>'), "이번 주 추천 reveal");
+  assert.ok(html.includes('<section class="ex-cats" aria-label="카테고리" data-fb-reveal>'));
+  assert.ok(html.includes('<section class="ex-rank" id="rank" aria-label="인기 순위" data-fb-reveal>'));
+  assert.ok(html.includes('<ol class="ex-rank-grid" data-rank-grid data-frag="ex-rank" data-fb-stagger>'));
+  assert.ok(html.includes('<section class="explore-catalog" id="catalog" aria-label="쇼핑 상품" data-fb-reveal>'));
+  assert.ok(html.includes('<div class="shop-grid" data-shop-grid data-frag="shop-grid" data-fb-stagger>'));
+  const cards = html.match(/<article class="shop-card"[^>]*>/g) || [];
+  assert.equal(cards.length, 24);
+  assert.ok(cards.every((c) => c.includes("data-fb-reveal")), "every shop card reveals");
+  assert.ok(/<li class="rk-card" data-fb-reveal data-rank-item=/.test(html), "top-4 rank cards stagger inside ex-rank-grid");
+  assert.ok(html.includes('<span class="ex-gauge-num" data-fb-count><strong data-reco-score>'), "featured gauge score count-up target");
+  const frag = renderFragments({ snap, kind: "explore", params: { cat: "all", sort: "popular", page: 2 }, prices: {} });
+  assert.ok(frag.fragments["shop-grid"].includes('data-fb-stagger>') && frag.fragments["shop-grid"].includes('data-fb-reveal>'), "swapped shop-grid keeps motion hooks");
+  assert.ok(frag.fragments["ex-rank"].includes('data-fb-stagger>') && frag.fragments["ex-rank"].includes('data-fb-reveal'), "swapped ex-rank keeps motion hooks");
+  const css = fs.readFileSync(path.join(ROOT, "public", "styles.css"), "utf8");
+  assert.ok(css.includes("body.page-explore-v4 .shop-card:active { transform: translateY(-1px) scale(0.985); transition-duration: var(--dur-fast); }"));
+  assert.ok(css.includes("body.page-explore-v4 .ex-cat:active .ex-cat-ic { transform: translateY(-1px) scale(0.94); transition-duration: var(--dur-fast); }"));
+  assert.ok(css.includes("body.page-explore-v4 .ex-reco:hover .ex-reco-img, body.page-explore-v4 .ex-reco:hover .ex-reco-ill svg { transform: scale(1.03); }"));
+  assert.ok(css.includes("body.page-explore-v4 .shop-card:hover .sc-img { transform: scale(1.03); }"));
+  assert.ok(css.includes("body.page-explore-v4 .ex-gauge-fill { stroke: var(--ex-forest); stroke-linecap: round; stroke-dasharray: 276.46; stroke-dashoffset: calc(276.46 * (1 - var(--p, 0))); transform: rotate(-90deg); transform-origin: 50% 50%; transform-box: view-box; animation: ex-gauge-fill var(--dur-draw) var(--ease-flow) both; }"), "gauge sweeps in 650ms ease-out");
+});
+
+t("v4.7 /check motion: gauge + count-up, SVG line/area draw-in with staggered dots, accordion clip, tactile press, mobile brand alt row fix", () => {
+  const item = snap.items["airpods-pro-3"];
+  const payload = snapshotPayload(snap, item, { query: item.name });
+  const html = renderCheck({ snap, payload, freshness: null, canonical: "x", prices: {}, reviews: null });
+  assert.ok(html.includes('<div class="pdp-hero" data-fb-reveal>'), "hero reveal");
+  assert.ok(html.includes('<span class="pdp-gauge-num" data-fb-count><span class="ck-score"><strong class="ck-score-n">'), "hero score count-up target (markup preserved)");
+  assert.ok(html.includes('<section class="ck-analyze" data-frag="ck-analyze" data-fb-reveal>'));
+  assert.ok(html.includes('<div class="ck-cards" data-ck-cards data-fb-stagger>'));
+  assert.equal((html.match(/class="ck-card" data-fb-reveal data-ck-card="/g) || []).length, 6, "6 score cards reveal staggered");
+  assert.ok(html.includes('data-ck-panel="ai" hidden>\n    <div class="ck-panel-clip"><div class="ck-panel-in">'), "accordion clip wrapper inside each panel");
+  assert.ok(/<path class="pdp-chart-line" d="M [^"]+ C [^"]+"\/>/.test(html), "rank line stays a clean smooth path (dash length measured in JS)");
+  assert.ok(/<path class="ck-spark-line" d="[^"]+"\/>/.test(html), "stability sparkline path present");
+  assert.ok(html.includes('style="--i:0"') && html.includes('style="--i:3"'), "data points carry stagger index");
+  for (const frag of ['data-pdp-consensus data-fb-reveal>', 'data-pdp-sellers="compare" data-frag="ck-sellers" data-fb-reveal>', 'data-pdp-price-trend="none" data-frag="ck-price-trend" data-fb-reveal>', 'data-pdp-reviews="links" data-frag="ck-reviews" data-fb-reveal>', 'data-pdp-citations data-fb-reveal>', '<section class="ck-detail" id="score-detail" data-fb-reveal>', '<section class="ck-compare pdp-reco" data-fb-reveal>']) {
+    assert.ok(html.includes(frag), frag);
+  }
+  assert.ok(html.includes('<div class="ck-cmp-grid" data-frag="ck-cmp" data-fb-stagger>') && /<article class="cmp-card"[^>]*data-fb-reveal>/.test(html), "related products stagger + reveal");
+  const un = renderCheck({ snap, payload: emptyPayload(snap, "샤오미 18 프로 맥스"), freshness: null, canonical: "x", prices: {} });
+  assert.ok(un.includes('<span class="pdp-gauge-num" data-fb-count><span class="ck-score"><strong class="ck-score-n">0</strong>'), "unlisted gauge shares count-up hook");
+  for (const frag of ['data-unlisted-verdict data-frag="ul-verdict" aria-label="순위에 없음 판정" data-fb-reveal>', 'data-unlisted-price data-frag="ul-price" data-fb-reveal>', 'data-unlisted-reviews data-frag="ul-reviews" data-fb-reveal>', 'data-frag="ul-category" data-fb-reveal>']) assert.ok(un.includes(frag), frag);
+  const brand = renderCheck({ snap, payload: snapshotPayload(snap, snap.items["이케아"], { query: "이케아" }), freshness: null, canonical: "x", prices: {} });
+  assert.ok(brand.includes('<article class="verdict" data-result data-fb-reveal>') && brand.includes('<section class="sec-next" id="next" data-fb-reveal>') && /class="alt-row"[^>]*>/.test(brand), "brand PDP keeps legacy action sections with reveal hooks + alt rows");
+  const css = fs.readFileSync(path.join(ROOT, "public", "styles.css"), "utf8");
+  assert.ok(css.includes("body.page-check-v46 .pdp-gauge-fill { animation: pdpGauge var(--dur-draw) var(--ease-flow) both; }"));
+  assert.ok(css.includes("body.page-check-v46 .pdp-chart:not(.is-baseline) .pdp-chart-line { --fb-len: 1600px; stroke-dasharray: var(--fb-len); stroke-dashoffset: var(--fb-len); animation: pdpLineDraw var(--dur-draw) var(--ease-flow) 80ms forwards; }"));
+  assert.ok(css.includes("body.page-check-v46 .ck-spark-line { --fb-len: 700px; stroke-dasharray: var(--fb-len); stroke-dashoffset: var(--fb-len); animation: pdpLineDraw var(--dur-draw) var(--ease-flow) 60ms forwards; }"));
+  assert.ok(css.includes("@keyframes pdpLineDraw { to { stroke-dashoffset: 0; } }"), "implicit from = full dash length (screen-space --fb-len)");
+  const appDraw = fs.readFileSync(path.join(ROOT, "public", "app.js"), "utf8");
+  assert.ok(appDraw.includes("function bindDraws") && appDraw.includes("function screenPathLength") && appDraw.includes('el.style.setProperty("--fb-len"') && appDraw.includes('el.style.strokeDasharray = "none"'), "JS measures screen-space path length for non-scaling-stroke dashes");
+  assert.ok(css.includes("body.page-check-v46 .pdp-chart-area { opacity: 0; animation: fbAreaIn var(--dur-med) var(--ease-flow) 180ms forwards; }"));
+  assert.ok(css.includes("body.page-check-v46 .pdp-dot { opacity: 0; animation: pdpDotIn 320ms var(--ease-spring) both; animation-delay: calc(140ms + var(--i, 0) * 70ms); }"));
+  assert.ok(css.includes("body.page-check-v46 .ck-panel-clip { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--dur-med) var(--ease-flow); }"));
+  assert.ok(css.includes("body.page-check-v46 .ck-panel.is-open .ck-panel-clip { grid-template-rows: 1fr; }"));
+  assert.ok(css.includes("body.page-check-v46 .ck-panels.is-closing .ck-panel-clip { transition-duration: var(--dur-fast); }"));
+  assert.ok(css.includes("body.page-check-v46 .pdp-chart-area, body.page-check-v46 .pdp-dot, body.page-check-v46 .ck-spark circle { opacity: 1 !important; animation: none !important; transform: none !important; }") && css.includes("body.page-check-v46 .pdp-chart:not(.is-baseline) .pdp-chart-line, body.page-check-v46 .ck-spark-line { stroke-dasharray: none !important; stroke-dashoffset: 0 !important; animation: none !important; }"), "reduced-motion final states for drawn SVGs");
+  const app = fs.readFileSync(path.join(ROOT, "public", "app.js"), "utf8");
+  assert.ok(app.includes('panelsBox.classList.add("is-closing")') && app.includes("hideTimer = setTimeout") && app.includes('p.classList.add("is-open")') && app.includes("if (reduce) expand();"), "accordion expand/collapse JS");
+  // mobile brand alt row: side slot spans the full row, never squeezed next to 판독 카드
+  const mob = css.slice(css.indexOf("/* ---- mobile bonus: /check brand alt rows"));
+  assert.ok(mob.includes("body.page-check-v46 .alt-side { flex: 1 1 100%; width: 100%; flex-wrap: nowrap; }"));
+  assert.ok(mob.includes("body.page-check-v46 .alt-side .price-slot { flex: 1 1 auto; min-width: 0; }"));
+  assert.ok(mob.includes("body.page-check-v46 .alt-side .alt-link { flex: 0 0 auto; margin-left: auto; }"));
+});
+
+t("v4.7 version bump: 4.7.0 · ASSET_V 47 · HTML cache tag v47 · ?v=47 assets", () => {
+  const cfg = fs.readFileSync(path.join(ROOT, "src", "lib", "config.js"), "utf8");
+  const worker = fs.readFileSync(path.join(ROOT, "src", "worker.js"), "utf8");
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  assert.ok(cfg.includes('version: "4.7.0"') && cfg.includes('export const ASSET_V = "47"'));
+  assert.ok(worker.includes('const HTML_CACHE_TAG = "v47";') && worker.includes("/styles.css?v=47"));
+  assert.equal(pkg.version, "4.7.0");
+  const home = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
+  assert.ok(home.includes("/styles.css?v=47") && home.includes("/app.js?v=47"));
+  assert.ok(!home.includes("?v=46") && !home.includes("?v=45"), "no stale asset version references");
 });
 
 console.log(`\nUNIT ${passed}/${passed + fails.length} passed`);if (fails.length) { console.log(fails.join("\n")); process.exit(1); }
