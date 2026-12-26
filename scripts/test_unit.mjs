@@ -16,12 +16,16 @@ import {
   resolvePrices, PRICE_TTL, PRICE_NOT_FOUND_TTL, SERPER_ENDPOINT, SERPER_TIMEOUT_MS, PRICE_PROVIDER, PRICE_CACHE_VERSION,
   reviewLinks,
 } from "../src/lib/price.js";
-import { priceSlot, renderCheck } from "../src/lib/render.js";
+import { priceSlot, renderCheck, renderRanking, renderExplore, renderAbout } from "../src/lib/render.js";
+import {
+  computeFactScore, factScoreForItem, factScoreForUnlisted, aiConsensusPart, stabilityPart, pricePart, ratingPart,
+  factScoreBand, median, priceAmountsForCategory, FACT_SCORE_TOTAL, FACT_SCORE_WEIGHTS, FACT_SCORE_VERSION,
+} from "../src/lib/score.js";
 import {
   lookupReviews, reviewsConfigured, reviewQuery, videoQuery, normalizeOrganic, normalizeVideos, reviewKind, domainOf,
   fallbackReviews, REVIEW_TTL, REVIEW_NOT_FOUND_TTL, REVIEW_PROVIDER, SERPER_SEARCH_ENDPOINT, SERPER_VIDEOS_ENDPOINT, REVIEW_TIMEOUT_MS,
 } from "../src/lib/reviews.js";
-import { conclusionFor, emptyPayload } from "../src/lib/payload.js";
+import { conclusionFor, emptyPayload, snapshotPayload } from "../src/lib/payload.js";
 import { pickEntity } from "../src/lib/genrank.js";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -1092,6 +1096,205 @@ await ta("순위에 없음 render with reviews error → honest note + 3 review 
   assert.ok(!html.includes("data-reviews-live") && !html.includes("data-videos-live"));
   assert.ok(html.includes("data-review-links"));
   assert.ok(html.includes("리뷰 서비스가 지금 응답하지 않아요"));
+});
+
+// ---------- 팩트 점수 (100점 만점) ----------
+t("fact score weights: AI 50 + 순위 안정성 15 + 가격 경쟁력 20 + 실구매 평가 15 = 100 (v1.0)", () => {
+  assert.equal(FACT_SCORE_TOTAL, 100);
+  assert.deepEqual(FACT_SCORE_WEIGHTS, { ai: 50, stability: 15, price: 20, rating: 15 });
+  assert.equal(FACT_SCORE_VERSION, "1.0");
+  assert.equal(FACT_SCORE_WEIGHTS.ai + FACT_SCORE_WEIGHTS.stability + FACT_SCORE_WEIGHTS.price + FACT_SCORE_WEIGHTS.rating, 100);
+  assert.equal(median([3, 1, 2]), 2);
+  assert.equal(median([1, 2, 3, 4]), 2.5);
+  assert.equal(median([]), null);
+  assert.equal(factScoreBand(91.1).label, "매우 높음");
+  assert.equal(factScoreBand(70).label, "높음");
+  assert.equal(factScoreBand(50).label, "보통");
+  assert.equal(factScoreBand(35).label, "낮음");
+  assert.equal(factScoreBand(10).label, "매우 낮음");
+  assert.equal(factScoreBand(null).label, "산출 불가");
+});
+
+t("AI 6곳 합의 part (50): airpods 6/6 · mean 2.17 → 47.4/50; 0/6 → exactly 0/50 (no fake points)", () => {
+  const ap = aiConsensusPart(snap.items["airpods-pro-3"].consensus);
+  assert.equal(ap.score, 47.4);
+  assert.equal(ap.breakdown.mentions, 30);
+  assert.equal(ap.breakdown.meanRank, 17.4);
+  assert.equal(ap.measured, true);
+  assert.equal(ap.max, 50);
+  const zero = aiConsensusPart({ of: 6, mentioned: 0, meanRank: null, rank1: 0 });
+  assert.equal(zero.score, 0);
+  assert.equal(zero.measured, true);
+  assert.ok(zero.detail.includes("0곳 언급"));
+  const none = aiConsensusPart(null);
+  assert.equal(none.score, 0);
+  const airwrap = aiConsensusPart(snap.items["dyson-airwrap"].consensus);
+  assert.equal(airwrap.score, 30); // 2/6 → 10 + mean 1 → 20
+});
+
+t("순위 안정성 part (15): 4-week trend scored; <2 weeks → measured:false '미확인'", () => {
+  const ap = stabilityPart(snap.items["airpods-pro-3"]);
+  assert.equal(ap.measured, true);
+  assert.equal(ap.score, 11.8);
+  assert.equal(ap.startRank, 2);
+  assert.equal(ap.endRank, 1);
+  assert.equal(ap.change, 1);
+  const none = stabilityPart({ trend: [] });
+  assert.equal(none.measured, false);
+  assert.equal(none.score, null);
+  assert.ok(none.detail.includes("미확인"));
+  assert.ok(none.text.includes("미확인"));
+  const one = stabilityPart({ trend: [{ week: "2026-12-20", rank: 3 }] });
+  assert.equal(one.measured, false);
+});
+
+t("가격 경쟁력 part (20): cheaper than category median → higher; needs SERPER key + ≥3 priced samples", () => {
+  const off = pricePart({ configured: false }, []);
+  assert.equal(off.measured, false);
+  assert.equal(off.score, null);
+  assert.ok(off.detail.includes("SERPER_API_KEY"));
+  const un = pricePart({ configured: true, matched: false }, []);
+  assert.equal(un.measured, false);
+  assert.ok(un.detail.includes("일치"));
+  const few = pricePart({ configured: true, matched: true, amount: 1000000 }, [1000000, 1200000]);
+  assert.equal(few.measured, false);
+  assert.ok(few.detail.includes("표본 부족"));
+  const cheap = pricePart({ configured: true, matched: true, amount: 1000000 }, [1000000, 1200000, 1400000]);
+  assert.equal(cheap.measured, true);
+  assert.equal(cheap.median, 1200000);
+  assert.equal(cheap.score, 18.3); // rel = (1.2M-1M)/1.2M = 0.1667 → 10 + 8.33
+  assert.ok(cheap.detail.includes("17% 저렴"));
+  const exact = pricePart({ configured: true, matched: true, amount: 1200000 }, [1000000, 1200000, 1400000]);
+  assert.equal(exact.score, 10);
+  const pricey = pricePart({ configured: true, matched: true, amount: 1600000 }, [1000000, 1200000, 1400000]);
+  assert.equal(pricey.score, 0);
+});
+
+t("실구매 평가 part (15): rating × ratingCount confidence; missing rating → measured:false", () => {
+  const off = ratingPart({ configured: false });
+  assert.equal(off.measured, false);
+  assert.ok(off.detail.includes("SERPER_API_KEY"));
+  const noRating = ratingPart({ configured: true, matched: true, amount: 1000 });
+  assert.equal(noRating.measured, false);
+  assert.ok(noRating.detail.includes("평점 정보 없음"));
+  const top = ratingPart({ configured: true, rating: 5, ratingCount: 1000 });
+  assert.equal(top.measured, true);
+  assert.equal(top.score, 15);
+  const mid = ratingPart({ configured: true, rating: 4.6, ratingCount: 1280 });
+  assert.equal(mid.score, 13);
+  const low = ratingPart({ configured: true, rating: 3.0, ratingCount: 0 });
+  assert.equal(low.score, 0);
+});
+
+t("잠정 환산: no SERPER key → measurable 65 points rescaled to 100 with provisional flag + basis", () => {
+  const fs = computeFactScore({ item: snap.items["airpods-pro-3"], price: null, categoryAmounts: [] });
+  assert.equal(fs.measuredMax, 65);
+  assert.equal(fs.raw, 59.2); // 47.4 + 11.8
+  assert.equal(fs.score, 91.1);
+  assert.equal(fs.provisional, true);
+  assert.deepEqual(fs.missing, ["price", "rating"]);
+  assert.equal(fs.parts.price.measured, false);
+  assert.equal(fs.parts.rating.measured, false);
+  assert.ok(fs.basis.includes("AI 6곳 합의 47.4/50"));
+  assert.ok(fs.basis.includes("순위 안정성 11.8/15"));
+  assert.ok(fs.basis.includes("가격·평점 미연결"));
+  assert.ok(fs.basis.includes("65점 만점을 100점으로 환산(잠정)"));
+  assert.equal(fs.band.label, "매우 높음");
+});
+
+t("가격·평점 반영 시 100점 풀 스코어 (provisional false, missing [])", () => {
+  const price = { configured: true, matched: true, amount: 1000000, rating: 4.6, ratingCount: 1280 };
+  const fs = computeFactScore({ item: snap.items["airpods-pro-3"], price, categoryAmounts: [1000000, 1200000, 1400000] });
+  assert.equal(fs.measuredMax, 100);
+  assert.equal(fs.provisional, false);
+  assert.deepEqual(fs.missing, []);
+  assert.equal(fs.parts.price.score, 18.3);
+  assert.equal(fs.parts.rating.score, 13);
+  assert.equal(fs.raw, 90.5); // 47.4 + 11.8 + 18.3 + 13
+  assert.equal(fs.score, 90.5);
+  assert.ok(fs.basis.includes("4개 항목 모두 측정"));
+  assert.ok(!fs.basis.includes("환산"));
+});
+
+t("AI 0/6 item → AI 합의 0/50 (never invented points); 순위에 없음 → AI 0/50 provisional", () => {
+  const zeroItem = Object.values(snap.items).find((it) => it.kind === "product" && it.trend && it.trend.length >= 2 && it.consensus && it.consensus.mentioned === 0);
+  assert.ok(zeroItem, "need a 0/6 product with trend history in snapshot");
+  const fs = computeFactScore({ item: zeroItem, price: null, categoryAmounts: [] });
+  assert.equal(fs.parts.ai.measured, true);
+  assert.equal(fs.parts.ai.score, 0);
+  assert.equal(fs.parts.ai.mentioned, 0);
+  assert.equal(fs.aiMentioned, 0);
+  assert.equal(fs.measuredMax, 65);
+  assert.equal(fs.score, Math.round(((fs.parts.stability.score || 0) / 65) * 1000) / 10);
+  assert.ok(fs.provisional);
+  const noTrend = computeFactScore({ item: { consensus: { of: 6, mentioned: 0, meanRank: null, rank1: 0 }, trend: [] }, price: null });
+  assert.equal(noTrend.parts.ai.score, 0);
+  assert.equal(noTrend.measuredMax, 50);
+  assert.equal(noTrend.score, 0);
+  const unlisted = factScoreForUnlisted(null, []);
+  assert.equal(unlisted.parts.ai.score, 0);
+  assert.equal(unlisted.score, 0);
+  assert.equal(unlisted.provisional, true);
+  assert.equal(unlisted.unlisted, true);
+  assert.ok(unlisted.parts.ai.detail.includes("순위에 없음"));
+  assert.ok(unlisted.parts.stability.detail.includes("미확인"));
+  const unlistedLive = factScoreForUnlisted({ configured: true, matched: true, amount: 1090000, rating: 4.6, ratingCount: 1280 }, [990000, 1090000, 1300000]);
+  assert.equal(unlistedLive.parts.ai.score, 0);
+  assert.equal(unlistedLive.parts.price.measured, true);
+  assert.equal(unlistedLive.parts.rating.measured, true);
+  assert.equal(unlistedLive.measuredMax, 85);
+});
+
+t("factScoreForItem: peers filtered to same category; price median needs ≥3 priced peers", () => {
+  const item = snap.items["airpods-pro-3"]; // products-electronics-audio
+  const peer1 = { name: "peer-a", kind: "product", category: item.category, consensus: { of: 6, mentioned: 3, meanRank: 2 } };
+  const peer2 = { name: "peer-b", kind: "product", category: item.category, consensus: { of: 6, mentioned: 2, meanRank: 3 } };
+  const otherCat = { name: "other-cat", kind: "product", category: { key: "products-home-furniture", name: "가구" }, consensus: { of: 6, mentioned: 2, meanRank: 3 } };
+  const prices = {
+    [item.name]: { configured: true, matched: true, amount: 1000000, rating: 4.6, ratingCount: 1280 },
+    "peer-a": { configured: true, matched: true, amount: 1200000 },
+    "peer-b": { configured: true, matched: true, amount: 1400000 },
+    "other-cat": { configured: true, matched: true, amount: 50000 },
+  };
+  const fs = factScoreForItem(item, prices, [peer1, peer2, otherCat]);
+  assert.equal(fs.parts.price.measured, true);
+  assert.equal(fs.parts.price.median, 1200000);
+  assert.equal(fs.parts.price.sampleSize, 3, "other-category price must not count");
+  assert.equal(fs.provisional, false);
+  assert.equal(fs.score, 90.5);
+  const withoutPeers = factScoreForItem(item, prices, []);
+  assert.equal(withoutPeers.parts.price.measured, false);
+  assert.equal(withoutPeers.provisional, true);
+});
+
+t("render: /check/{slug} shows 팩트 점수 block (91.1 잠정 + basis + 4 parts), ranking/explore chips, /about disclosure", () => {
+  const checkHtml = renderCheck({ snap, payload: snapshotPayload(snap, snap.items["airpods-pro-3"], { query: "애플 에어팟 프로 3" }), freshness: null, canonical: "https://factbadge.helpaboutflux.workers.dev/check/airpods-pro-3", prices: {} });
+  assert.ok(checkHtml.includes("data-fact-score"));
+  assert.ok(checkHtml.includes('data-fact-score-value="91.1"'));
+  assert.ok(checkHtml.includes('data-fact-provisional="1"'));
+  assert.ok(checkHtml.includes('data-fact-measured-max="65"'));
+  assert.ok(checkHtml.includes("잠정"));
+  assert.ok(checkHtml.includes("팩트 점수"));
+  assert.ok(checkHtml.includes("가격·평점 미연결"));
+  assert.equal((checkHtml.match(/data-fs-part="/g) || []).length, 4);
+  assert.equal((checkHtml.match(/data-fs-measured="0"/g) || []).length, 2);
+  assert.ok(checkHtml.includes('data-fs-part="price" data-fs-score="" data-fs-max="20" data-fs-measured="0"'));
+  assert.ok(!/fs-part[^>]*data-fs-part="price"[^>]*data-fs-measured="0"[^>]*>[^<]*<span class="fs-part-head"><span class="fs-part-label">가격 경쟁력<\/span><span class="fs-part-val">[0-9]/.test(checkHtml), "price part must show 미측정, not a number");
+
+  const rankHtml = renderRanking({ snap, freshness: null, prices: {}, cat: "products-electronics-phones" });
+  assert.ok(rankHtml.includes("data-fact-score-chip"));
+  assert.ok(rankHtml.includes("팩트 점수"));
+  assert.ok((rankHtml.match(/data-fact-score-chip/g) || []).length >= 3);
+
+  const exploreHtml = renderExplore({ snap, freshness: null, prices: {}, cat: "all", sort: "popular", page: 1 });
+  assert.equal((exploreHtml.match(/data-fact-score-chip/g) || []).length, 24, "every explore card has a fact score chip");
+
+  const aboutHtml = renderAbout({ snap, freshness: null });
+  assert.ok(aboutHtml.includes("팩트 점수 (100점 만점)"));
+  assert.ok(aboutHtml.includes("<strong>50점</strong>") && aboutHtml.includes("<strong>15점</strong>") && aboutHtml.includes("<strong>20점</strong>"));
+  assert.ok(aboutHtml.includes("잠정 환산"));
+  assert.ok(aboutHtml.includes("AI 0/6"));
+  assert.ok(aboutHtml.includes("SERPER_API_KEY"));
 });
 
 console.log(`\nUNIT ${passed}/${passed + fails.length} passed`);

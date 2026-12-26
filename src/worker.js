@@ -19,6 +19,7 @@ import {
   SERPER_SEARCH_ENDPOINT, SERPER_VIDEOS_ENDPOINT, REVIEW_TIMEOUT_MS, REVIEWS_USES_IMAGES_ENDPOINT,
 } from "./lib/reviews.js";
 import { fetchPageMeta } from "./lib/urlmeta.js";
+import { FACT_SCORE_VERSION, FACT_SCORE_TOTAL, FACT_SCORE_WEIGHTS } from "./lib/score.js";
 import {
   renderHome, renderVerify, renderExplore, renderRanking, renderCheck, renderUrlUnreadable,
   renderExtension, renderAbout, renderNotFound, renderRobots, renderSitemap,
@@ -182,6 +183,11 @@ export default {
             cache_seconds: REVIEW_TTL, cache_hours: Math.round(REVIEW_TTL / 3600),
             cache: { cache_api: true, kv: !!env.PRICE_CACHE },
             fallback: "review_links",
+          },
+          fact_score: {
+            version: FACT_SCORE_VERSION, total: FACT_SCORE_TOTAL, weights: FACT_SCORE_WEIGHTS,
+            provisional_rescale: true, zero_when_no_ai_mention: true,
+            surfaces: ["/check/{slug}", "/check?q=", "/ranking", "/explore", "/about"],
           },
           url_resolution: { timeout_ms: 4000, og_title: true, seller_slug_never_used: true },
           time: new Date().toISOString(),

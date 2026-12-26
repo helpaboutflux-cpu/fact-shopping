@@ -119,9 +119,10 @@ def ssr_checks():
     check("home 3 widgets: 오늘의 대결 · 순위(1·2·3위) · 둘러보기",
           'data-widget="duel"' in home and "오늘의 대결" in home and 'data-widget="ranking"' in home
           and "이주의 인기 제품 1·2·3위" in home and 'data-widget="explore"' in home and "대표 인기 제품" in home)
-    check("home today duel = real products (갤럭시 S26 울트라 vs 아이폰 18 프로 맥스)",
-          'data-duel="galaxy-s26-ultra-iphone-18-pro-max"' in home and "VS" in home
-          and not no_forbidden_items(home), no_forbidden_items(home))
+    duel_sides = re.findall(r'data-duel-side="([^"]+)"', home)
+    check("home today duel = two real same-category products (date-based daily duel, not place/platform)",
+          'data-duel="' in home and "VS" in home and len(duel_sides) == 2 and duel_sides[0] != duel_sides[1]
+          and not no_forbidden_items(home), duel_sides)
     check("home widgets have no place/platform items", not no_forbidden_items(home))
     check("home meta/canonical/og:image + JSON-LD", bool(meta(home, "description")) and canonical(home) == BASE + "/"
           and og(home, "og:image").endswith("/og/home.png") and 'application/ld+json' in home and "WebApplication" in home)
@@ -132,7 +133,7 @@ def ssr_checks():
     check("verify 200: 정말로 괜찮은 제품일까요? + 스토어 링크/제품명 입력", st == 200 and "<h1>정말로 괜찮은 제품일까요?</h1>" in ver
           and 'placeholder="스토어 링크 또는 제품명 입력"' in ver)
     check("verify sections: 오늘의 비교 + 실시간 인기 (products only)", st == 200 and "오늘의 비교" in ver and "실시간 인기" in ver
-          and 'data-duel="galaxy-s26-ultra-iphone-18-pro-max"' in ver and ver.count('class="rank-row"') >= 5
+          and 'class="duel"' in ver and len(re.findall(r'data-duel-side="([^"]+)"', ver)) >= 2 and ver.count('class="rank-row"') >= 5
           and not no_forbidden_items(ver))
     vs = slot_counts(ver)
     check("verify price slots (duel 2 + top5 5 = 7 compare)", vs["price_compare"] >= 7 and vs["price_compare"] == vs["slot_price"], vs)
@@ -256,6 +257,12 @@ def ssr_checks():
     rs2 = slot_counts(item)
     check("result: price slots (conclusion + 4 alts + 4 related ≥ 9 compare)", rs2["price_compare"] >= 9 and rs2["price_compare"] == rs2["slot_price"], rs2)
     check("result: share + GenRank 원문 + extension zip + related", "data-share" in item and "/downloads/factbadge-extension-v1.0.0.zip" in item and "함께 비교하면 좋은 항목" in item)
+    fsm = re.search(r'data-fact-score-value="([^"]+)"[^>]*data-fact-provisional="([^"]+)"[^>]*data-fact-measured-max="([^"]+)"', item)
+    check("팩트 점수 on /check/airpods-pro-3: 91.1 · 잠정(65점 만점 환산) · 4 parts(2 measured) · transparent basis",
+          bool(fsm) and fsm.group(1) == "91.1" and fsm.group(2) == "1" and fsm.group(3) == "65"
+          and item.count('data-fs-part="') == 4 and item.count('data-fs-measured="0"') == 2
+          and "잠정" in item and "가격·평점 미연결" in item and "AI 6곳 합의 47.4/50" in item and "순위 안정성 11.8/15" in item,
+          fsm.groups() if fsm else None)
 
     # ---- check result (new catalog item, Korean slug) ----
     st, newp, _ = http_get(NEW_PATH)
@@ -337,10 +344,23 @@ def ssr_checks():
           and h.get("reviews", {}).get("endpoints", {}).get("search") == "https://google.serper.dev/search"
           and h.get("reviews", {}).get("endpoints", {}).get("videos") == "https://google.serper.dev/videos"
           and h.get("reviews", {}).get("images_endpoint_used") is False and h.get("reviews", {}).get("cache_seconds") == 259200
+          and h.get("fact_score", {}).get("version") == "1.0" and h.get("fact_score", {}).get("total") == 100
+          and h.get("fact_score", {}).get("weights") == {"ai": 50, "stability": 15, "price": 20, "rating": 15}
+          and h.get("fact_score", {}).get("provisional_rescale") is True and h.get("fact_score", {}).get("zero_when_no_ai_mention") is True
           and h.get("counts", {}).get("products", 0) >= 900 and h.get("counts", {}).get("product_categories", 0) == 102
           and h.get("counts", {}).get("categories", 0) == 102
           and h.get("extension", {}).get("bytes", 0) > 10000, h.get("counts"))
     zip_bytes_expected = h.get("extension", {}).get("bytes")
+
+    # ---- 팩트 점수 (100점 만점): /ranking · /explore 칩, /about 공식 산정 방식 ----
+    check("팩트 점수 on /ranking + /explore: chips on ranked products (≥3) and every explore card (24) + 잠정 badge",
+          len(re.findall(r"data-fact-score-chip", rank)) >= 3 and len(re.findall(r"data-fact-score-chip", exp)) == 24
+          and 'data-fact-score-chip' in rank and re.search(r'data-fact-score-chip[^>]*data-fact-provisional="1"', exp) is not None
+          and "팩트 점수" in rank and "팩트 점수" in exp)
+    check("팩트 점수 official disclosure on /about: weights 50/15/20/15 + 잠정 환산 + AI 0/6 rule + 표시 위치",
+          "팩트 점수 (100점 만점)" in about and "<strong>50점</strong>" in about and "<strong>15점</strong>" in about
+          and "<strong>20점</strong>" in about and "잠정 환산" in about and "AI 0/6" in about and "SERPER_API_KEY" in about
+          and "data-fact-score-value" in about)
 
     # ---- api/price: honest fallback when keys absent ----
     q = urllib.parse.quote("삼성 갤럭시 S26 울트라")
@@ -494,6 +514,9 @@ def ssr_checks():
           f'data-price-q="{xiaomi_raw}"' in xo and f"search.shopping.naver.com/search/all?query={xiaomi_q}" in xo
           and f"search.danawa.com/dsearch.php?query={xiaomi_q}" in xo and f"coupang.com/np/search?q={xiaomi_q}" in xo
           and 'data-price="compare"' in xo)
+    check("팩트 점수 on 순위에 없음 page: AI 0/50 provisional (value 0 · measured max 50) — never invented",
+          'data-fact-score-value="0"' in xo and 'data-fact-provisional="1"' in xo and 'data-fact-measured-max="50"' in xo
+          and "순위에 없음 — AI 6곳 상위 추천 목록에 없어 0/50" in xo)
     check("순위에 없음 category: 같은 카테고리(스마트폰 및 태블릿) AI 6곳 합의 1~3위 + 1위 galaxy-s26-ultra",
           'data-unlisted-category="products-electronics-phones"' in xo and xo.count("data-unlisted-top=") == 3
           and 'data-unlisted-top="galaxy-s26-ultra"' in xo and "스마트폰 및 태블릿 · AI 6곳 합의 1~3위" in xo
@@ -598,8 +621,10 @@ def run_browser():
               and pg.locator('[data-widget="explore"]').is_visible())
         boxes = [pg.locator('[data-widget="duel"]').bounding_box(), pg.locator('[data-widget="ranking"]').bounding_box(), pg.locator('[data-widget="explore"]').bounding_box()]
         check("desktop home: widgets are side by side (same row)", all(boxes) and abs(boxes[0]["y"] - boxes[1]["y"]) < 40 and abs(boxes[1]["y"] - boxes[2]["y"]) < 40)
-        check("desktop home: duel shows Galaxy vs iPhone + VS", "갤럭시 S26 울트라" in pg.locator('[data-widget="duel"]').inner_text()
-              and "아이폰 18 프로 맥스" in pg.locator('[data-widget="duel"]').inner_text() and "VS" in pg.locator('[data-widget="duel"]').inner_text())
+        duel_txt = pg.locator('[data-widget="duel"]').inner_text()
+        check("desktop home: duel shows two real products + VS (date-based daily duel)",
+              pg.locator('[data-widget="duel"] [data-duel-side]').count() == 2 and "VS" in duel_txt
+              and pg.locator('[data-widget="duel"] [data-price="compare"]').count() == 2, duel_txt[:80])
         check("desktop home: rank widget 1·2·3 + price slots + products only", pg.locator('[data-widget="ranking"] .wrank-row').count() == 3
               and pg.locator('[data-widget="ranking"] [data-price="compare"]').count() == 3
               and pg.locator('[data-widget="explore"] [data-item]').count() == 1)
@@ -616,6 +641,9 @@ def run_browser():
         check("desktop result: conclusion card visible with 3 todo buttons", concl.is_visible()
               and concl.locator('[data-todo="compare"]').is_visible() and concl.locator('[data-todo="price"]').is_visible() and concl.locator('[data-todo="check"]').is_visible())
         check("desktop result: conclusion badge = 추천 신뢰 높음 / 믿고 볼 후보", "추천 신뢰 높음" in concl.inner_text() and "믿고 볼 후보" in concl.inner_text())
+        check("desktop result: 팩트 점수 block visible in conclusion (91.1 · 잠정 · 4 parts)",
+              concl.locator("[data-fact-score]").is_visible() and concl.locator("[data-fact-score]").get_attribute("data-fact-score-value") == "91.1"
+              and concl.locator("[data-fact-score] .fs-part").count() == 4 and "잠정" in concl.locator("[data-fact-score]").inner_text())
         price_href = concl.locator('[data-slot="price"] .ps-link').first.get_attribute("href")
         check("desktop result: price slot compare → Naver Shopping search (new tab)", price_href.startswith("https://search.shopping.naver.com/search/all?query="), price_href[:70])
         check("desktop result: Danawa compare link present", concl.locator('[data-slot="price"] .ps-alt a').count() == 2

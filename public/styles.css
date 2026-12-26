@@ -767,3 +767,33 @@ code { font-family: var(--mono); font-size: 0.86em; background: var(--band); bor
 .ul-rev-meta { display: block; margin-top: 2px; font-size: 11.5px; color: var(--muted); }
 .ul-rev-snip { margin: 4px 0 0 !important; font-size: 12.5px !important; color: var(--soft) !important; line-height: 1.5 !important; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ul-rating + .ul-revs { margin-top: 6px; }
+
+/* ---------- 팩트 점수 (100점 만점) ---------- */
+.fact-score { margin-top: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--band-2); }
+.fs-head { margin-bottom: 10px; }
+.fs-ver { font-weight: 700; color: var(--faint); margin-left: 3px; }
+.fs-total { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 7px; margin: 2px 0 4px; }
+.fs-score { font-size: clamp(26px, 4.4vw, 34px); font-weight: 800; letter-spacing: -0.04em; line-height: 1.1; color: var(--ink); font-variant-numeric: tabular-nums; }
+.fs-of { font-size: 13px; font-weight: 700; color: var(--muted); }
+.fs-prov { align-self: center; display: inline-block; border: 1px solid var(--warn-line); background: var(--warn-soft); color: var(--warn-ink); border-radius: 999px; padding: 1px 8px; font-size: 11.5px; font-weight: 800; }
+.fs-band { align-self: center; font-size: 12px; font-weight: 700; color: var(--soft); }
+.fs-basis { margin: 0; font-size: 11.5px; color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
+.fs-parts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@media (min-width: 760px) { .fs-parts { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.fs-part { display: flex; flex-direction: column; gap: 4px; padding: 8px 9px; border: 1px solid var(--line); border-radius: 10px; background: #fff; min-width: 0; }
+.fs-part.is-off { border-style: dashed; background: var(--band-2); }
+.fs-part-head { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; }
+.fs-part-label { font-size: 11px; font-weight: 800; color: var(--soft); }
+.fs-part-val { font-size: 13px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fs-part-val small { font-size: 10.5px; font-weight: 700; color: var(--muted); }
+.fs-part.is-off .fs-part-val { color: var(--muted); font-size: 11.5px; }
+.fs-bar { display: block; height: 5px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.fs-bar i { display: block; height: 100%; border-radius: 999px; background: var(--ok); }
+.fs-part.is-off .fs-bar i { background: var(--line-2); }
+.fs-part-detail { font-size: 10.5px; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
+.fs-chip { display: inline-flex; align-items: center; gap: 3px; max-width: 100%; font-size: 10.5px; font-weight: 800; color: var(--ok-ink); background: var(--ok-soft); border: 1px solid var(--ok-line); border-radius: 999px; padding: 2px 8px; line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fs-chip strong { font-weight: 800; }
+.fs-chip.is-prov { color: var(--warn-ink); background: var(--warn-soft); border-color: var(--warn-line); }
+.rr-scores { display: block; margin-top: 4px; }
+.podium-score { margin: 3px 0 7px; }
+.sc-body .fs-chip { align-self: flex-start; }

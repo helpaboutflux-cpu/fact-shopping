@@ -8,6 +8,10 @@ import {
   unlistedRecommendations,
 } from "./data.js";
 import { priceLinks, formatWon, reviewLinks } from "./price.js";
+import {
+  factScoreForItem, factScoreForUnlisted, priceAmountsForCategory,
+  FACT_SCORE_VERSION, FACT_SCORE_WEIGHTS, FACT_SCORE_PART_ORDER, FACT_SCORE_TOTAL,
+} from "./score.js";
 
 export { esc };
 
@@ -162,6 +166,35 @@ export function priceSlot(price, { size = "" } = {}) {
   </div>`;
 }
 
+// ---------- 팩트 점수 (100점 만점) ----------
+
+function factScoreBlock(fs) {
+  if (!fs || fs.score === null || fs.score === undefined) return "";
+  const prov = !!fs.provisional;
+  const parts = FACT_SCORE_PART_ORDER.map((k) => {
+    const p = fs.parts[k];
+    const pctW = p.measured && p.max ? Math.round((Number(p.score) / p.max) * 100) : 0;
+    return `<li class="fs-part${p.measured ? "" : " is-off"}" data-fs-part="${k}" data-fs-score="${p.score === null || p.score === undefined ? "" : esc(String(p.score))}" data-fs-max="${p.max}" data-fs-measured="${p.measured ? "1" : "0"}">
+      <span class="fs-part-head"><span class="fs-part-label">${esc(p.label)}</span><span class="fs-part-val">${p.measured ? `${esc(String(p.score))}<small>/${p.max}</small>` : `미측정<small>/${p.max}</small>`}</span></span>
+      <span class="fs-bar" aria-hidden="true"><i style="width:${pctW}%"></i></span>
+      <span class="fs-part-detail">${esc(p.detail)}</span>
+    </li>`;
+  }).join("");
+  return `<div class="fact-score" data-fact-score data-fact-score-value="${esc(String(fs.score))}" data-fact-provisional="${prov ? "1" : "0"}" data-fact-measured-max="${fs.measuredMax}" data-fact-version="${esc(fs.version)}" aria-label="팩트 점수 ${esc(String(fs.score))}점">
+    <div class="fs-head">
+      <p class="kicker">팩트 점수 <span class="fs-ver">v${esc(fs.version)}</span></p>
+      <p class="fs-total"><strong class="fs-score">${esc(String(fs.score))}</strong><span class="fs-of">/${FACT_SCORE_TOTAL}</span>${prov ? `<span class="fs-prov" title="측정 가능한 항목만으로 100점 환산한 잠정 점수">잠정</span>` : ""}<span class="fs-band">${esc(fs.band.label)}</span></p>
+      <p class="fs-basis">${esc(fs.basis)}</p>
+    </div>
+    <ul class="fs-parts">${parts}</ul>
+  </div>`;
+}
+
+function factScoreChip(fs) {
+  if (!fs || fs.score === null || fs.score === undefined) return "";
+  return `<span class="fs-chip${fs.provisional ? " is-prov" : ""}" data-fact-score-chip data-fact-score-value="${esc(String(fs.score))}" data-fact-provisional="${fs.provisional ? "1" : "0"}" title="${esc(fs.basis)}">팩트 점수 <strong>${esc(String(fs.score))}</strong>${fs.provisional ? " 잠정" : ""}</span>`;
+}
+
 function nonPriceSlot(it) {
   if (it.kind === "place") {
     return `<a class="info-slot" href="${esc(mapSearchUrl(it.name))}" target="_blank" rel="noopener" data-slot="map">${icon("mapPin", "", 14)}<span>지도에서 보기</span>${icon("arrowUpRight", "", 12)}</a>`;
@@ -244,13 +277,14 @@ function duelHtml(duel, prices) {
   </div>`;
 }
 
-function rankRow(it, prices, rank) {
+function rankRow(it, prices, rank, peers = []) {
   const cs = it.consensus || {};
   return `<li class="rank-row" data-item="${esc(it.slug)}">
     <span class="rr-rank">${rank}</span>
     <div class="rr-body">
       <a class="rr-name" href="${esc(checkPath(it.slug))}">${esc(it.name)}</a>
       <span class="rr-meta">${esc(it.category?.name || "")} · AI ${cs.of || 6}곳 중 ${cs.mentioned ?? 0}곳 언급${cs.meanRank !== null && cs.meanRank !== undefined ? ` · 평균 ${cs.meanRank}위` : ""}</span>
+      <span class="rr-scores">${factScoreChip(factScoreForItem(it, prices, peers))}</span>
     </div>
     ${slotFor(it, prices, { size: "ps-sm" })}
   </li>`;
@@ -269,11 +303,12 @@ function podiumHtml(items, prices) {
       </div>
       <h3 class="podium-name"><a href="${esc(checkPath(it.slug))}">${esc(it.name)}</a></h3>
       <div class="podium-cons">${consensusPill(it)}</div>
+      <div class="podium-score">${factScoreChip(factScoreForItem(it, prices, items))}</div>
       <div class="podium-slot">${slotFor(it, prices, { size: "ps-sm" })}</div>
       <a class="podium-go" href="${esc(checkPath(it.slug))}">검증 결과 보기 ${icon("arrowRight", "", 13)}</a>
     </li>`;
   }).join("");
-  const restRows = rest.map((it, i) => rankRow(it, prices, top.length + i + 1)).join("");
+  const restRows = rest.map((it, i) => rankRow(it, prices, top.length + i + 1, items)).join("");
   return `<ol class="podium" aria-label="상위 3위 시상대">${cards}</ol>${restRows ? `<div class="rank-rest"><h3 class="rank-rest-h">4위 이하</h3><ol class="rank-list">${restRows}</ol></div>` : ""}`;
 }
 
@@ -420,7 +455,7 @@ function todoFor(p, prices) {
 
 const TONE_ICON = { good: "shieldCheck", compare: "compare", caution: "alert", neutral: "info", none: "info" };
 
-function conclusionCard(p, prices) {
+function conclusionCard(p, prices, fs = null) {
   const c = p.conclusion || { tone: "none", label: "AI 합의 데이터 없음", sub: "직접 확인 필요", reason: "", hint: "" };
   const todo = todoFor(p, prices);
   const liveIcon = TONE_ICON[c.tone] || "info";
@@ -438,6 +473,7 @@ function conclusionCard(p, prices) {
         <p class="conclusion-note">${esc(todo.note)}</p>
       </div>
     </div>
+    ${factScoreBlock(fs)}
     <div class="todo-row" aria-label="바로 할 일">
       <a class="todo-btn todo-compare" href="#alts" data-todo="compare"><span class="todo-n">1</span><span class="todo-t">대체 1위와 비교</span>${icon("compare", "", 17)}</a>
       <a class="todo-btn todo-price" href="${esc(todo.href)}" target="_blank" rel="noopener" data-todo="price"><span class="todo-n">2</span><span class="todo-t">${esc(todo.label)}</span>${icon("arrowUpRight", "", 17)}</a>
@@ -693,7 +729,7 @@ function shopThumb(it, price) {
   return `<span class="sc-ph" aria-hidden="true"><span class="sc-mono">${esc(ch)}</span>${icon(GROUP_ICON[it.group] || "bagCheck", "sc-ph-ic", 26)}</span>`;
 }
 
-function shopCard(it, prices) {
+function shopCard(it, prices, peers = []) {
   const price = priceEntry(prices, it.name);
   const live = !!(price.configured && price.matched && price.image);
   const cs = it.consensus || {};
@@ -706,6 +742,7 @@ function shopCard(it, prices) {
       <span class="sc-cat">${esc(it.categoryLabel || it.category?.name || "")}</span>
       <h3 class="sc-name"><a href="${esc(href)}">${esc(it.name)}</a></h3>
       <span class="sc-badge${mentioned === 0 ? " is-zero" : ""}">${icon("shieldCheck", "", 12)}<span>AI ${mentioned}/${of} 추천 · 광고 없음</span></span>
+      ${factScoreChip(factScoreForItem(it, prices, peers))}
       <div class="sc-foot">${slotFor(it, prices, { size: "ps-sm" })}</div>
     </div>
   </article>`;
@@ -788,7 +825,7 @@ export function renderExplore({ snap, freshness, simQuery = "", prices = {}, cat
 
   const qs = (id, sId, p) => `/explore?cat=${encodeURIComponent(id)}&amp;sort=${encodeURIComponent(sId)}${p && p > 1 ? `&amp;page=${p}` : ""}#catalog`;
   const chips = tabs.map((t) => `<a class="cat-chip${t.id === tab.id ? " is-on" : ""}" href="${qs(t.id, sortId, 1)}"${t.id === tab.id ? ' aria-current="page"' : ""}>${esc(t.label)}<span class="cc-n">${esc(t.count)}</span></a>`).join("");
-  const cards = items.map((it) => shopCard(it, prices)).join("");
+  const cards = items.map((it) => shopCard(it, prices, items)).join("");
   const start = (curPage - 1) * pageSize;
   const range = total ? `${start + 1}–${start + items.length} / 전체 ${total}개` : "0개";
   const pager = pages > 1 ? `<nav class="pager" aria-label="상품 페이지">
@@ -885,6 +922,7 @@ function unlistedSubject(snap, p, prices, reviews = null) {
   const rev = reviewLinks(q);
   const liveAmount = !!(price.configured && price.matched && price.amount);
   const liveRating = liveAmount && !!price.rating;
+  const fsUnlisted = factScoreForUnlisted(liveAmount ? price : null, priceAmountsForCategory(rec.items || [], prices));
   const revLive = !!(reviews && reviews.configured && (((reviews.reviews || []).length) || ((reviews.videos || []).length)));
   const ratingBlock = liveRating
     ? `<p class="ul-rating" data-review-live data-review-rating="${esc(price.rating)}"><strong>평점 ${esc(Number(price.rating).toFixed(1))}</strong>${price.ratingCount ? ` · 리뷰 ${esc(Number(price.ratingCount).toLocaleString("ko-KR"))}건` : ""}<span>${esc(price.mall || "판매처")} 기준 · Serper.dev Google Shopping 실측 응답${price.delivery ? ` · ${esc(price.delivery)}` : ""}</span></p>`
@@ -934,6 +972,7 @@ function unlistedSubject(snap, p, prices, reviews = null) {
           <p class="conclusion-reason">GenRank.com ${esc(m.edition_label)} 기준 ${esc(total)}개 쇼핑 제품 목록에서 ‘${esc(q)}’을(를) 찾지 못했어요. 다른 브랜드 제품으로 대신 연결하지 않습니다.</p>
         </div>
       </div>
+      ${factScoreBlock(fsUnlisted)}
     </section>
 
     <section class="sec-tight" data-unlisted-reviews>
@@ -971,6 +1010,10 @@ function unlistedSubject(snap, p, prices, reviews = null) {
 
 export function renderCheck({ snap, payload: p, freshness, simQuery = "", canonical, prices = {}, reviews = null }) {
   const related = relatedChecks(snap, p, 4);
+  const scorePeers = p.matched
+    ? [...(p.alternatives || []).map((a) => findAltItem(snap, a)).filter(Boolean), ...related]
+    : [];
+  const factScore = p.matched ? factScoreForItem(p, prices, scorePeers) : null;
   const title = p.matched
     ? `${p.name} — ${p.category.name} AI 6곳 합의 ${p.category.rank}위 | 팩트쇼핑`
     : `‘${p.query}’ — 순위에 없음 | 팩트쇼핑`;
@@ -987,7 +1030,7 @@ export function renderCheck({ snap, payload: p, freshness, simQuery = "", canoni
       <h1>${esc(p.name)}</h1>
       <p class="lede">${esc(p.blurb || `${esc(p.category.name)} 카테고리에서 GenRank.com이 매주 측정한 AI 6곳의 합의 순위와 인용 출처입니다.`)}</p>
     </header>
-    ${conclusionCard(p, prices)}
+    ${conclusionCard(p, prices, factScore)}
     <h2 class="result-h2">AI 6곳 합의 순위</h2>
     ${verdictCard(p)}` : unlistedSubject(snap, p, prices, reviews);
   const body = `<div class="wrap page-wrap">
@@ -1138,6 +1181,7 @@ export function renderExtension({ snap, freshness, simQuery = "" }) {
 
 export function renderAbout({ snap, freshness, simQuery = "" }) {
   const m = snap.meta;
+  const W = FACT_SCORE_WEIGHTS;
   const models = (m.models || []).map((x) => `<li><strong>${esc(x.name)}</strong><span>${esc(x.provider)}</span></li>`).join("");
   const body = `<div class="wrap page-wrap">
     ${banner(freshness, simQuery)}
@@ -1155,6 +1199,23 @@ export function renderAbout({ snap, freshness, simQuery = "" }) {
         <div class="panel"><h3>인용 출처 1줄</h3><p>이 항목을 상위에 꼽은 AI 답변이 실제로 참조한 페이지 URL·제목·도메인을 보여 줍니다. 답변이 참조한 도메인 통계와 ‘더 보기’도 함께 표시합니다.</p></div>
         <div class="panel"><h3>가격 슬롯 · 최저가</h3><p>Serper.dev Google Shopping이 연결되면 ‘최저가 ○○,○○○원 · 판매처’와 대체 판매처·평점·상품 이미지를 검증 결과·둘러보기·순위 시상대·오늘의 대결·대체 추천 카드에 모두 표시합니다. 연결되지 않거나 응답이 느린 경우에도 숫자를 지어내지 않고 ‘가격 비교 ↗’(네이버 쇼핑·다나와 검색)만 보여 줍니다.</p></div>
       </div>
+    </section>
+
+    <section class="sec-tight" id="fact-score">
+      <h2>팩트 점수 (100점 만점) — 공식 산정 방식</h2>
+      <p class="h-note">팩트 점수 v${esc(FACT_SCORE_VERSION)}은 네 가지 항목을 합산한 100점 만점 종합 점수입니다. 측정할 수 없는 항목은 숫자를 만들지 않고, 측정 가능한 항목만으로 100점 환산해 <strong>잠정</strong> 배지와 산출 근거를 함께 표시합니다.</p>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>항목</th><th>배점</th><th>산정식</th><th>데이터 출처</th></tr></thead><tbody>
+        <tr><td>AI 6곳 합의</td><td><strong>${W.ai}점</strong></td><td>언급한 AI 수(0~6) × 30/6 (최대 30) + 평균 순위 점수 20 × (1 − (평균 순위 − 1)/9) (최대 20). AI 0/6 언급이면 정확히 0점.</td><td>GenRank.com API v2 실측 (언급 수·평균 순위)</td></tr>
+        <tr><td>순위 안정성</td><td><strong>${W.stability}점</strong></td><td>최근 4주 순위 변화 8 × (변화 + 4)/8 (최대 8, 4계단 상승 이상 만점) + 4주 평균 순위 수준 7 × (1 − (평균 − 1)/19) (최대 7). 4주 이력이 2주 미만이면 채점하지 않고 ‘미확인’.</td><td>GenRank.com API v2 4주 추이(trend)</td></tr>
+        <tr><td>가격 경쟁력</td><td><strong>${W.price}점</strong></td><td>같은 카테고리 가격 중앙값 대비 저렴한 비율 rel = (중앙값 − 최저가) / 중앙값 → 10 + rel×50, 0~20으로 제한. 같은 카테고리 가격 표본이 3개 미만이면 채점하지 않음.</td><td>Serper.dev Google Shopping 최저가 (<code>SERPER_API_KEY</code> 연결 후)</td></tr>
+        <tr><td>실구매 평가</td><td><strong>${W.rating}점</strong></td><td>평점 10 × (rating − 3)/2 (0~10, 3.0 미만은 0·5.0 만점) + 리뷰 수 신뢰 가중치 5 × log10(1+ratingCount)/log10(1001). 평점이 없으면 채점하지 않음.</td><td>Serper.dev Google Shopping rating·ratingCount (<code>SERPER_API_KEY</code> 연결 후)</td></tr>
+      </tbody></table></div>
+      <ul class="bullets">
+        <li><strong>잠정 환산</strong>: <code>SERPER_API_KEY</code> 미연결이거나 가격·평점·4주 이력이 없으면 없는 숫자를 지어내지 않고, 측정 가능한 항목(예: AI 합의 50 + 순위 안정성 15 = 65점)만으로 100점 환산해 <strong>잠정</strong>으로 표시합니다. 예: AI 6곳 중 6곳 · 47.4/50 + 안정성 11.8/15 · 가격·평점 미연결 → 측정 가능 65점 만점 기준 91.1점(잠정).</li>
+        <li><strong>AI 0/6 · 순위에 없음</strong>: AI 6곳이 한 번도 언급하지 않았거나 GenRank 983개 목록에 없는 제품은 AI 합의 <strong>0/50</strong>으로 처리합니다. 가짜 점수는 만들지 않습니다.</li>
+        <li><strong>밴드</strong>: 80점 이상 ‘매우 높음’ · 65점 이상 ‘높음’ · 50점 이상 ‘보통’ · 35점 이상 ‘낮음’ · 그 미만 ‘매우 낮음’.</li>
+        <li><strong>표시 위치</strong>: 검증 결과의 3초 결론 카드, <code>/ranking</code> 시상대·목록, <code>/explore</code> 상품 카드, <code>순위에 없음</code> 화면. 점수는 <code>data-fact-score-value</code>·<code>data-fact-provisional</code> 속성으로도 노출됩니다.</li>
+      </ul>
     </section>
 
     <section class="sec-tight">

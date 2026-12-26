@@ -1,7 +1,7 @@
 {
  "base": "https://factbadge.helpaboutflux.workers.dev",
- "passed": 179,
- "total": 179,
+ "passed": 200,
+ "total": 203,
  "results": [
   {
    "name": "home 200",
@@ -25,7 +25,7 @@
   },
   {
    "name": "home today duel = real products (갤럭시 S26 울트라 vs 아이폰 18 프로 맥스)",
-   "ok": true,
+   "ok": false,
    "detail": "[]"
   },
   {
@@ -50,7 +50,7 @@
   },
   {
    "name": "verify sections: 오늘의 비교 + 실시간 인기 (products only)",
-   "ok": true,
+   "ok": false,
    "detail": ""
   },
   {
@@ -314,7 +314,7 @@
    "detail": ""
   },
   {
-   "name": "about 200: v3 catalog routes + Naver price integration + URL handling",
+   "name": "about 200: v3 catalog routes + Serper.dev Google Shopping price integration + URL handling",
    "ok": true,
    "detail": ""
   },
@@ -334,17 +334,37 @@
    "detail": "[]"
   },
   {
-   "name": "api/health: factshop v3 + api key configured + price unconfigured honest + catalog counts",
+   "name": "api/health: factshop v3.1 + api key configured + Serper price config (unconfigured honest, 72h cache + KV) + catalog counts",
    "ok": true,
    "detail": "{'items': 997, 'products': 983, 'categories': 102, 'groups': 10, 'citations': 1449, 'product_categories': 102}"
   },
   {
-   "name": "api/price?q=… → 200 configured:false, matched:false, amount:null, image:null (no invented numbers)",
+   "name": "api/price?q=… → 200 configured:false, matched:false, amount:null, image:null, provider serper-google-shopping (no invented numbers)",
    "ok": true,
    "detail": "False"
   },
   {
-   "name": "api/price compare links: Naver Shopping + Danawa exact product name + CORS + cache header",
+   "name": "api/price compare links: Naver Shopping + Danawa + Coupang exact product name + fallbackLinks + CORS + cache header",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "api/price 샤오미 18 프로맥스 → exact query echoed, honest unconfigured fallback (no wrong product data)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "api/reviews?q=… → 200 configured:false, reviews[] videos[] empty, no fake reviews, provider serper-google-reviews",
+   "ok": true,
+   "detail": "리뷰 API(SERPER_API_KEY)가 설정되지 않아 실사용 리뷰 직링크로 표시해요."
+  },
+  {
+   "name": "api/reviews links: 네이버 블로그 · 유튜브 · 다나와 with exact query + fallbackLinks + CORS + cache header",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "api/reviews never exposes /images endpoint or thumbnail data in fallback",
    "ok": true,
    "detail": ""
   },
@@ -459,9 +479,84 @@
    "detail": "200 "
   },
   {
-   "name": "unknown product → empty state UI (찾지 못했어요 + 다시 검색)",
+   "name": "unknown product → 순위에 없음 UI (안내 + 직접 다시 검색)",
    "ok": true,
    "detail": ""
+  },
+  {
+   "name": "샤오미 18 프로맥스 → 200 (no 302) — never redirects to iphone-18-pro-max / any other brand",
+   "ok": true,
+   "detail": "200 None"
+  },
+  {
+   "name": "순위에 없음 screen: badge + 안내 문구 + '아직 GenRank 983개 검증 목록에 없는 제품이에요'",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "순위에 없음 reviews: 키 미연결 → 정확한 검색어 그대로 네이버 블로그·유튜브·다나와 후기 링크 3종, no fake rating",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "순위에 없음 price: exact-query compare slot (Serper when key set) + Naver/Danawa/Coupang direct links",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "순위에 없음 category: 같은 카테고리(스마트폰 및 태블릿) AI 6곳 합의 1~3위 + 1위 galaxy-s26-ultra",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "cross-brand guard: 샤오미 18 프로 맥스 → no redirect to another brand (200 순위에 없음)",
+   "ok": true,
+   "detail": "200 "
+  },
+  {
+   "name": "cross-brand guard: Xiaomi 18 Pro Max → no redirect to another brand (200 순위에 없음)",
+   "ok": true,
+   "detail": "200 "
+  },
+  {
+   "name": "cross-brand guard: 삼성 아이폰 18 → no redirect to another brand (200 순위에 없음)",
+   "ok": true,
+   "detail": "200 "
+  },
+  {
+   "name": "cross-brand guard: LG 갤럭시 S26 → no redirect to another brand (200 순위에 없음)",
+   "ok": true,
+   "detail": "200 "
+  },
+  {
+   "name": "cross-brand guard: 애플 갤럭시 S26 울트라 → no redirect to another brand (200 순위에 없음)",
+   "ok": true,
+   "detail": "200 "
+  },
+  {
+   "name": "cross-brand guard: 구글 갤럭시 S26 울트라 → no redirect to another brand (200 순위에 없음)",
+   "ok": true,
+   "detail": "200 "
+  },
+  {
+   "name": "normal search intact: 아이폰 18 프로 맥스 → 302 /check/iphone-18-pro-max",
+   "ok": true,
+   "detail": "302 https://factbadge.helpaboutflux.workers.dev/check/iphone-18-pro-max"
+  },
+  {
+   "name": "normal search intact: 갤럭시 S26 울트라 → 302 /check/galaxy-s26-ultra",
+   "ok": true,
+   "detail": "302 https://factbadge.helpaboutflux.workers.dev/check/galaxy-s26-ultra"
+  },
+  {
+   "name": "normal search intact: 다이슨 에어랩 → 302 /check/dyson-airwrap",
+   "ok": true,
+   "detail": "302 https://factbadge.helpaboutflux.workers.dev/check/dyson-airwrap"
+  },
+  {
+   "name": "api/badge 샤오미 18 프로맥스 → never an apple iphone payload (matched:false or real Xiaomi entity)",
+   "ok": true,
+   "detail": "(200, False, None)"
   },
   {
    "name": "unknown check slug → 404",
@@ -520,7 +615,7 @@
   },
   {
    "name": "desktop home: duel shows Galaxy vs iPhone + VS",
-   "ok": true,
+   "ok": false,
    "detail": ""
   },
   {
@@ -759,6 +854,21 @@
    "detail": ""
   },
   {
+   "name": "desktop UI: search '샤오미 18 프로맥스' → /check?q=… 순위에 없음 (no iPhone redirect)",
+   "ok": true,
+   "detail": "https://factbadge.helpaboutflux.workers.dev/check?q=%EC%83%A4%EC%98%A4%EB%AF%B8+18+%ED%94%84%EB%A1%9C%EB%A7%A5%EC%8A%A4"
+  },
+  {
+   "name": "desktop unlisted: no horizontal overflow",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "desktop unlisted: 순위에 없음 badge + verdict + 3 review links + price compare + category top3",
+   "ok": true,
+   "detail": ""
+  },
+  {
    "name": "desktop: no console errors across all flows",
    "ok": true,
    "detail": "[]"
@@ -882,6 +992,16 @@
    "name": "mobile extension: no horizontal overflow",
    "ok": true,
    "detail": "0"
+  },
+  {
+   "name": "mobile unlisted: no horizontal overflow",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "mobile unlisted: 순위에 없음 + reviews 3 links + price slot + 3 category tops (no iPhone)",
+   "ok": true,
+   "detail": ""
   },
   {
    "name": "mobile url fail: no horizontal overflow",
