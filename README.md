@@ -1,6 +1,6 @@
 # 팩트쇼핑 (FACT shopping) — 정말로 괜찮은 제품일까요?
 
-**AI 6곳 합의 순위 · 인용 출처 1줄 · 최저가 비교로 고르는 광고 없는 제품 검증 서비스.** (2026-12-26 **v4.1** — 홈 `오늘의 비교` 카드 썸네일 넘침 수정·위젯/둘러보기 카드 폴리싱 + 둘러보기 배너 배경 이미지 3장(`/banners/*.jpg`) + `/check` 잠정 코멘트 실제 측정 기준 분기 + OG 메타 `팩트쇼핑` 통일 / 2026-12-26 **v4.0** — 사용자 손그림 3장 그대로: 홈 · 검증 결과(`/check/{slug}`) · 둘러보기(`/explore`) 전면 리디자인 + 라이트/다크 테마 + `SERPER_API_KEY` 실연동)
+**AI 6곳 합의 순위 · 인용 출처 1줄 · 최저가 비교로 고르는 광고 없는 제품 검증 서비스.** (2026-12-26 **v4.2** — 전체 속도·렌더링 최적화(SSR은 캐시 hit 가격만 주입 + 클라이언트 비동기 하이드레이션 · 엣지 HTML 캐시 · snapshot 1회 인덱싱 · 정적 자산 immutable 캐시) + 순수 브랜드명 항목 분리(`isBrandEntry` 385개: 메인 순위·추천·비교·둘러보기 인기 순위에서 제외, 브랜드 `/check`는 브랜드 배지·공식몰 링크만, `/api/price` 브랜드명 즉시 반환) / 2026-12-26 **v4.1** — 홈 `오늘의 비교` 카드 썸네일 넘침 수정·위젯/둘러보기 카드 폴리싱 + 둘러보기 배너 배경 이미지 3장(`/banners/*.jpg`) + `/check` 잠정 코멘트 실제 측정 기준 분기 + OG 메타 `팩트쇼핑` 통일 / 2026-12-26 **v4.0** — 사용자 손그림 3장 그대로: 홈 · 검증 결과(`/check/{slug}`) · 둘러보기(`/explore`) 전면 리디자인 + 라이트/다크 테마 + `SERPER_API_KEY` 실연동)
 
 GenRank.com API v2가 매주 측정한 한국어 색인 AI 6곳(Claude Haiku 5.5 · Gemini 3.5 Flash-Lite · GPT-6 Luna · Google AI Overviews · Naver AI Tab · Naver AI Briefing)의 답변에서 합의 순위·인용 출처·대체 1위를 뽑고, 결과 맨 위에 **3초 결론 + 바로 할 일 3버튼 + 가격 슬롯**을 배치한 **웹 서비스 + 크롬 확장(MV3)** 세트입니다.
 
@@ -12,6 +12,38 @@ GenRank.com API v2가 매주 측정한 한국어 색인 AI 6곳(Claude Haiku 5.5
 - **스택**: Cloudflare Worker(SSR + 정적 자산 + Cache API) + 바닐라 JS · 빌드 도구 없음 · 비용 0원
 
 ---
+
+## v4.2에서 바뀐 것 (2026-12-26 — 전체 속도·렌더링 최적화 + 브랜드 항목 분리)
+
+### 1) 속도: SSR이 외부 API를 기다리지 않는다
+- **SSR은 캐시 hit 가격·리뷰만 주입** — `peekPrices` / `peekReviews`(isolate 메모리 → Cache API → KV, **Serper 호출 없음**, 130ms 예산)로 즉시 HTML을 반환합니다. 캐시 miss 상품명은 `#fb-hydrate` 매니페스트에 `pending`으로 실려 `<script src="/app.js?v=42">`가 **화면에 보이는 카드부터(IntersectionObserver, 동시성 4, 세션 캐시)** `/api/price` · `/api/reviews`로 가져옵니다.
+- **`/api/fragments?path=…`** — 가격·리뷰 결과가 도착하면 서버가 **SSR과 같은 빌더**로 다시 그린 조각(홈 `duel/reco/rank/reco-data`, 둘러보기 `ex-reco/ex-rank/shop-grid/reco-data`, 순위 `podium`, 검증 `verify-duel/verify-popular`, `/check` `ck-hero/ck-price/ck-analyze/ck-cmp/factscore/alts`, `순위에 없음` `ul-verdict/ul-reviews/ul-price/ul-category`)만 골라 반환하고, `app.js`가 해당 `[data-frag]` 노드만 교체합니다(열려 있던 점수 패널·오늘의 비교 선택 상태는 보존 후 복원). 점수·패널·후기까지 SSR과 100% 동일한 마크업입니다.
+- **엣지 HTML 캐시** — `caches.default`에 HTML을 저장(5분 fresh → 24시간 stale-while-revalidate: stale이면 즉시 응답 후 `waitUntil`로 백그라운드 재렌더). 응답 헤더 `X-FB-Html-Cache: hit|stale`.
+- **snapshot 1회 인덱싱** — `snapshotIndex(snap)`(WeakMap)으로 983개 제품의 카테고리별 정렬 · 탭 · 랭킹 · recoData 기준 JSON · `matchSnapshot` 메타데이터/결과를 모듈 최초 1회만 계산(요청마다 `filter/sort/map` 0회). `recoDataJson`은 가격 시그니처별 메모.
+- **가격·리뷰 캐시 강화** — isolate 메모리 LRU(15분, 500개) → Cache API → KV. Cache API를 KV보다 먼저 봅니다. Cache API·KV 쓰기는 병렬, KV(무료 쓰기 1,000/일)에는 1시간 이상 TTL(매칭 결과)만 씁니다. `/api/price` · `/api/reviews`는 `lookupPriceFast`/`lookupReviewsFast`로 메모리 히트 시 즉시 응답.
+- **신선도 확인 비차단** — `checkFreshnessFast`: 캐시 miss면 배너 없이 바로 반환하고 1시간 캐시를 `waitUntil`로 예열. `/check?q=`의 라이브 GenRank 조회는 `lookupBadgeTimed`(450ms 예산)로 묶어 초과 시 스냅샷으로 즉시 응답하고 백그라운드에서 캐시를 데웁니다.
+- **정적 자산 장기 캐시** — `public/_headers` + `?v=42` 버전 쿼리: `/styles.css`, `/app.js`, `/banners/*`, `/og/*`, `/favicon.svg` → `public, max-age=86400, immutable`, `/vendor/fonts/*` → 1년. HTML 페이로드 슬림(홈 61.5→49.8KB · 둘러보기 170→146KB · 순위 92.5→77KB: 브랜드 슬롯 경량 마크업 + 불필요한 재계산 제거; JS 무손실).
+
+### 2) 브랜드 항목 분리 — `src/lib/brands.js`
+GenRank 쇼핑 카테고리에는 "가성비 좋은 가구 브랜드는?" 같은 브랜드 질문의 답으로 **개별 제품이 아닌 순수 브랜드/회사/매장 이름**(이케아 · 레고 · 하기스 · 한샘 · 나이키 · LG전자 · 쿠쿠 · 로얄캐닌 …)이 들어 있습니다. 이 항목에 단일 최저가를 붙이면 `이케아 → 최저가 2,500원 · IKEA에서(물조리개)` 같은 거짓 정보가 되므로 983개 제품을 전수 분류해 `isBrandEntry(item)`(385개 slug `BRAND_ENTRY_SLUGS`, `kind:"brand"` 포함)로 구분합니다. **모델명·상품명이 붙은 항목(삼성 갤럭시 S26 울트라 · LG 코드제로 오브제컬렉션 A9 · Canon EOS R50 · 애플 에어팟 프로 3 · 다이슨 V15 디텍트 …)은 그대로 실제 제품**입니다.
+- **메인 노출에서 제외** — 홈 `순위` TOP 3 · `추천` · `오늘의 비교`(dailyDuel), `/explore` `인기 순위` 4열 · 캐러셀(만장일치/급상승), `/verify` 실시간 인기, 그리고 `v4-reco-data`(최근 찾아본 추천)는 `realProductItems`/`realRankItems`로 **실제 개별 제품만** 사용합니다(오늘의 비교: 다이슨 V15 디텍트 vs LG 코드제로 오브제컬렉션 A9, 순위 TOP3: Canon EOS R50 · Royal Canin Indoor · 농심 신라면).
+- **`/check/{slug}` 브랜드 항목** — 404가 아니라 **`브랜드` 배지**와 함께 열리고, 최저가 조회·표시를 완전히 생략합니다. 최저가 바 자리에는 `브랜드 항목 — 공식몰 · 대표 제품` + `대표 제품 보기 >`(네이버 쇼핑/다나와 브랜드 검색 링크), 판정 코멘트는 `자주 추천되는 브랜드예요.`, 가격 경쟁력·실구매 평가 패널도 "브랜드 항목은 단일 최저가를 조회하지 않아요"로 정직하게 안내합니다.
+- **`/api/price?q=이케아`** — 순수 브랜드명(`isBrandName`)이면 Serper를 호출하지 않고 즉시 `{ ok: true, isBrand: true, lowest: null, matched: false, … }`(0크레딧)를 반환합니다. 둘러보기·순위 목록에 남는 브랜드 카드도 가격 슬롯 대신 **브랜드 슬롯**(`data-price="brand"`, 대표 제품 보기)으로 표시합니다.
+
+### 3) v4.2 Before → After (라이브 실측, curl TTFB · 같은 측정지에서)
+| 경로 | Before TTFB | After TTFB | 비고 |
+|---|---|---|---|
+| `/` | 733ms(1차) · 96ms | 143ms(SSR miss) · **56.5ms**(hit) | 엣지 HTML 캐시 hit · `X-FB-Html-Cache: hit` |
+| `/explore` | 255ms(1차) · 104–116ms | 77ms(SSR miss) · **52.3ms**(hit) | 170→146KB |
+| `/check/airpods-pro-3` | 362ms(1차) · 82–88ms | 181ms(SSR miss) · **59.6ms**(hit) | Serper 동기 대기 제거 |
+| `/ranking` | 269ms(1차) · 114–132ms | 80ms(SSR miss) · **58.5ms**(hit) | 92.5→77KB |
+| `/check/xiaomi-18-pro-max` (404) | 100–128ms | 61ms(중앙값) | 사전 매칭 메타로 CPU 절감 |
+| `/api/price?q=애플 에어팟 프로 3` | 165ms(1차) · 63ms | **53.2ms** | 메모리 LRU 선조회 |
+| `/api/price?q=이케아` | (Serper 호출) | **50.6ms** · 1,071B | 브랜드면 즉시 반환(0크레딧) |
+| `/check?q=샤오미 18 프로 맥스` | 2,451ms(1차) | 46ms(HTML hit) · SSR miss ≤~500ms | `lookupBadgeTimed` 450ms 예산 |
+| `/styles.css?v=42` · `/app.js?v=42` · `/banners/*.jpg?v=42` | `max-age=0, must-revalidate`(매 방문 재검증) | `public, max-age=86400, immutable` | `_headers` + 버전 쿼리 |
+
+(측정 환경→PDX 엣지 왕복 자체가 약 45–60ms라, hit 응답은 정적 자산과 같은 하한선에 붙습니다. SSR miss도 외부 API 대기 없이 77–272ms.)
 
 ## v4.1에서 바뀐 것 (2026-12-26 — 레이아웃 다듬기 + 배너 이미지)
 
@@ -278,4 +310,5 @@ python3 scripts/collect_catalog.py --build && python3 scripts/merge_snapshot.py
 - **Serper 실연동 확인** — `/api/health`: `price.configured true` · `reviews.configured true` · 72h 캐시. `/api/price?q=삼성 갤럭시 S26 울트라` → `450,185원` · `싼올레폰 …` · 이미지 있음 · 2회째 `cached:true, cacheSource:kv`, `Cache-Control: s-maxage=259200`. `/api/price?q=애플 에어팟 프로 3` → `259,190원` · `G마켓` · `애플 에어팟 프로3 MFHP4 Airpods Pro 3 화이트`. `/api/reviews?q=삼성 갤럭시 S26 울트라` → 후기 6건 · 영상 4건. 화면 반영: 홈 추천 `450,185 원 부터`, 검증 결과 `최저가 259,190 원 · G마켓에서`, `가격 경쟁력 20/20 (중앙값 369,615원 대비 30% 저렴, 표본 4개)`, 실사용 후기 6건·영상 4건, Google Shopping 실측 썸네일.
 - **스크린샷**: `qa-shots/v4-desktop-home.png` · `v4-desktop-home-dark.png` · `v4-desktop-home-revealed.png` · `v4-desktop-home-recent.png` · `v4-mobile-home.png` · `v4-mobile-home-revealed.png` · `v4-desktop-check.png` · `v4-mobile-check.png` · `v4-mobile-check-full.png` · `v4-desktop-check-panel-ai.png` · `v4-desktop-check-panel-citation.png` · `v4-desktop-explore.png` · `v4-mobile-explore.png` · `v4-mobile-explore-full.png` · `v4-desktop-unlisted-top.png` · `v4-desktop-unlisted.png` · `v4-mobile-unlisted.png` · `v4-desktop-saved.png` · `v4-desktop-verify.png` · `v4-mobile-verify.png`.
 - **배포**: Worker `factbadge` · https://factbadge.helpaboutflux.workers.dev · Version ID `dc2fff96-9631-4cd7-9a34-dc0fcd534924` · KV `PRICE_CACHE` = `factbadge_price_cache` (`6f2c822a288946d8b81280987e5f748e`) · 시크릿 `SERPER_API_KEY`(vault 주입, 값 비공개).
-- **한계**: Google Shopping 응답은 가격 매칭을 `제목에 검색어의 모든 토큰 포함 + 액세서리/중고/렌탈 제외`로 엄격히 걸러도 일부 카테고리(브랜드명만 있는 제품, 단일 모델명만 다른 변형)에서 오매칭이나 미일치가 남습니다 — 미일치는 정직하게 `가격 비교` 폴백, 최저가 옆 판매처명을 항상 표기합니다. 평점이 없는 상품은 실구매 평가가 `미연결`로 남고 잠정 환산됩니다. `/explore` 전체 탭은 41페이지(24개씩)이며, 첫 방문 시 상품 24개의 가격 조회로 Serper 크레딧을 쓰고 이후 72시간 캐시됩니다.
+- **한계**: Google Shopping 응답은 가격 매칭을 `제목에 검색어의 모든 토큰 포함 + 액세서리/중고/렌탈 제외`로 엄격히 걸러도 일부 카테고리(브랜드명만 있는 제품, 단일 모델명만 다른 변형)에서 오매칭이나 미일치가 남습니다 — 미일치는 정직하게 `가격 비교` 폴백, 최저가 옆 판매처명을 항상 표기합니다. 평점이 없는 상품은 실구매 평가가 `미연결`로 남고 잠정 환산됩니다. `/explore` 전체 탭은 41페이지(24개씩)이며, 첫 방문 시 보이는 카드부터 최대 4개씩 비동기 조회 후 72시간 캐시됩니다(SSR에서 Serper를 기다리지 않음).
+- **v4.2 검증 (2026-12-26)**: 단위·회귀 **146 / 146** (`node scripts/test_unit.mjs` — 브랜드 분류 385개·실제 제품 유지 9종, 브랜드 `/api/price` 0호출, `peekPrices` 캐시 전용, 홈/둘러보기 실제 제품 전용, `/check/이케아` 브랜드 배지·브랜드 바·`자주 추천되는 브랜드예요.`, 하이드레이션 매니페스트·조각 빌더, `?v=42`, 배너 버전 쿼리) · 라이브 Playwright **31 / 31** (`scripts/e2e_v42.py` · 1440·1124·390 · 콘솔 오류 0 · 오버플로 0 · 하이드레이션 `/api/price` 2건 `/api/fragments` 스왑 확인). 스크린샷: `qa-shots/v42-desktop-home.png` · `v42-mobile-ikea-brand.png` · `v42-mobile-ikea-brand-full.png` · `v42-dex-explore.png` · `v42-desktop-check.png` · `v42-mobile-explore.png` · `v42-mobile-home.png` · `v42-desktop-hydration-notebooks.png`.

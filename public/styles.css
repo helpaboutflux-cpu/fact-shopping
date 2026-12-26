@@ -300,6 +300,13 @@ code { font-family: var(--mono); font-size: 0.86em; background: var(--band); bor
 .ps-xs .ps-amount { font-size: 12.5px; }
 .ps-xs .ps-alt { display: none; }
 .ps-xs .ps-rating, .ps-xs .ps-note { display: none; }
+/* v4.2: brand entries (이케아 · 한샘 · 나이키 …) — no single-product lowest price, honest brand slot instead */
+.price-brand { background: var(--band-2); border-style: dashed; }
+.price-brand .ps-kicker { color: var(--soft); }
+.price-brand .ps-amount { color: var(--ink); }
+.price-brand .ps-link:hover .ps-amount { text-decoration: underline; }
+.ck-price-brand .ck-price-val { font-size: clamp(19px, 2.9vw, 30px); letter-spacing: -0.035em; color: var(--soft); }
+.ck-brand-badge { display: inline-block; vertical-align: middle; margin-left: 6px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--ok-line); background: var(--ok-soft); color: var(--ok-ink); font-size: 12px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.4; }
 .info-slot { display: inline-flex; align-items: center; gap: 5px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--card); font-size: 12px; font-weight: 700; color: var(--soft); text-decoration: none; white-space: nowrap; }
 .info-slot:hover { border-color: var(--ink); color: var(--ink); }
 .info-slot svg { flex-shrink: 0; }
@@ -1161,9 +1168,9 @@ code { font-family: var(--mono); font-size: 0.86em; background: var(--band); bor
 .ex-slide { position: relative; flex: 0 0 100%; scroll-snap-align: start; min-width: 0; display: grid; gap: 12px; align-content: space-between; min-height: 240px; padding: 22px 20px 18px; color: #fff; overflow: hidden; background-color: #0d1f6b; background-size: cover, cover; background-position: 0 0, right center; background-repeat: no-repeat; }
 @media (min-width: 760px) { .ex-slide { grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr); gap: 18px; align-items: center; padding: 30px 32px 24px; min-height: 300px; } }
 @media (max-width: 759px) { .ex-slide { background-position: 0 0, 76% center; padding: 24px 20px 18px; } }
-.ex-slide-newyear { background-color: #0d1f6b; background-image: linear-gradient(90deg, rgba(6, 12, 44, 0.92) 0%, rgba(8, 16, 56, 0.74) 30%, rgba(10, 20, 70, 0.22) 58%, rgba(10, 20, 70, 0) 78%), url("/banners/banner-2027.jpg"); }
-.ex-slide-coral { background-color: #7c2d1c; background-image: linear-gradient(90deg, rgba(64, 16, 8, 0.9) 0%, rgba(104, 30, 14, 0.72) 34%, rgba(130, 42, 20, 0.18) 62%, rgba(130, 42, 20, 0) 82%), url("/banners/banner-consensus.jpg"); }
-.ex-slide-royal { background-color: #16223a; background-image: linear-gradient(90deg, rgba(10, 18, 36, 0.92) 0%, rgba(15, 28, 52, 0.72) 34%, rgba(20, 40, 70, 0.16) 62%, rgba(20, 40, 70, 0) 82%), url("/banners/banner-rising.jpg"); }
+.ex-slide-newyear { background-color: #0d1f6b; background-image: linear-gradient(90deg, rgba(6, 12, 44, 0.92) 0%, rgba(8, 16, 56, 0.74) 30%, rgba(10, 20, 70, 0.22) 58%, rgba(10, 20, 70, 0) 78%), url("/banners/banner-2027.jpg?v=42"); }
+.ex-slide-coral { background-color: #7c2d1c; background-image: linear-gradient(90deg, rgba(64, 16, 8, 0.9) 0%, rgba(104, 30, 14, 0.72) 34%, rgba(130, 42, 20, 0.18) 62%, rgba(130, 42, 20, 0) 82%), url("/banners/banner-consensus.jpg?v=42"); }
+.ex-slide-royal { background-color: #16223a; background-image: linear-gradient(90deg, rgba(10, 18, 36, 0.92) 0%, rgba(15, 28, 52, 0.72) 34%, rgba(20, 40, 70, 0.16) 62%, rgba(20, 40, 70, 0) 82%), url("/banners/banner-rising.jpg?v=42"); }
 .ex-sl-copy { position: relative; z-index: 1; min-width: 0; }
 .ex-sl-kicker { display: inline-flex; align-items: center; margin: 0 0 10px; padding: 4px 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.22); font-size: 11.5px; font-weight: 800; letter-spacing: 0.04em; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 .ex-sl-title { margin: 0; font-size: clamp(25px, 3vw, 38px); line-height: 1.16; font-weight: 800; letter-spacing: -0.04em; color: #fff; text-shadow: 0 2px 18px rgba(4, 10, 30, 0.35); word-break: keep-all; }

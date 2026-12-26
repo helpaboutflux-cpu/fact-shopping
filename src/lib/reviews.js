@@ -16,6 +16,25 @@ import { reviewLinks } from "./price.js";
 const CACHE_ORIGIN = "https://cache.factshop.internal";
 const CACHE_VERSION = "v2";
 
+// v4.2: isolate-memory LRU (15m) for cache-only SSR peeks.
+const MEM_TTL_MS = 15 * 60 * 1000;
+const MEM_MAX = 300;
+const memStore = new Map();
+function memGet(name) {
+  const k = norm(name) || "empty";
+  const e = memStore.get(k);
+  if (!e) return null;
+  if (e.exp < Date.now()) { memStore.delete(k); return null; }
+  return e.v;
+}
+function memSet(name, v, ttlSec) {
+  if (!v || !v.configured || v.error) return;
+  const k = norm(name) || "empty";
+  if (memStore.size >= MEM_MAX) { const first = memStore.keys().next().value; memStore.delete(first); }
+  memStore.set(k, { exp: Date.now() + Math.min((Number(ttlSec) || REVIEW_NOT_FOUND_TTL) * 1000, MEM_TTL_MS), v });
+}
+export function clearReviewsMemCache() { memStore.clear(); }
+
 export const REVIEW_TTL = 259200;          // 72h
 export const REVIEW_NOT_FOUND_TTL = 1800;  // 30m — configured, but no review/video results
 export const SERPER_SEARCH_ENDPOINT = "https://google.serper.dev/search";
@@ -160,8 +179,35 @@ async function kvPut(env, name, obj, ttl) {
 }
 
 async function writeCache(env, name, obj, ttl) {
-  await cachePut(name, obj, ttl);
-  await kvPut(env, name, obj, ttl);
+  const jobs = [cachePut(name, obj, ttl)];
+  if (ttl >= 3600) jobs.push(kvPut(env, name, obj, ttl));
+  await Promise.all(jobs);
+}
+
+/** v4.2 — cache-only peek (never calls Serper): isolate memory → Cache API → KV. */
+export async function peekReviews(env, rawName) {
+  const name = cleanQuery(rawName);
+  if (!name || !reviewsConfigured(env)) return null;
+  const m = memGet(name);
+  if (m) return { ...m, cached: true, cacheSource: "mem" };
+  const apiHit = await cacheGet(name);
+  if (apiHit) { memSet(name, apiHit, apiHit.cacheTtlSeconds || REVIEW_NOT_FOUND_TTL); return { ...apiHit, cached: true, cacheSource: "cache-api" }; }
+  const kvHit = await kvGet(env, name);
+  if (kvHit) { memSet(name, kvHit, kvHit.cacheTtlSeconds || REVIEW_NOT_FOUND_TTL); return { ...kvHit, cached: true, cacheSource: "kv" }; }
+  return null;
+}
+
+/** v4.2 — memory-aware lookup for /api/reviews: mem → lookupReviews (Cache API/KV/Serper) → mem. */
+export async function lookupReviewsFast(env, rawName, opts = {}) {
+  const name = cleanQuery(rawName);
+  if (!name) return lookupReviews(env, rawName, opts);
+  if (!opts.noCache) {
+    const m = memGet(name);
+    if (m) return { ...m, cached: true, cacheSource: "mem" };
+  }
+  const res = await lookupReviews(env, rawName, opts);
+  if (res && res.configured && !res.error) memSet(name, res, res.cacheTtlSeconds || REVIEW_NOT_FOUND_TTL);
+  return res;
 }
 
 function errorNote(err, status) {

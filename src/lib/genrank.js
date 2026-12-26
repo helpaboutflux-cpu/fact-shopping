@@ -7,6 +7,8 @@ const CACHE_ORIGIN = "https://cache.factbadge.internal";
 const UA = "FactBadge/1.0 (https://factbadge.helpaboutflux.workers.dev)";
 const FRESH_MS = 5 * 60 * 1000; // brief: 5-minute cache
 const STORE_SECONDS = 86400; // keep the last good answer for ETag revalidation + stale fallback
+const _badgeMem = new Map(); // isolate memory memo (norm query → { at, payload })
+export function clearBadgeMem() { _badgeMem.clear(); }
 
 async function cacheGet(key) {
   try {
@@ -237,11 +239,21 @@ export async function lookupBadge(env, snap, rawQuery, opts = {}) {
   if (!q) {
     return { payload: { ...emptyPayload(snap, "", { message: "검색어가 비어 있어요. 상품·브랜드·장소 이름을 입력해 주세요." }) }, cache: "empty" };
   }
+  // v4.2: isolate memory memo of fresh badge payloads (5m) — avoids Cache API matches on repeats.
+  if (!simError) {
+    const mk = norm(q) || "empty";
+    const m = _badgeMem.get(mk);
+    if (m && Date.now() - m.at < FRESH_MS) {
+      return { payload: { ...m.payload, cached: true, generatedAt: new Date().toISOString() }, cache: "fresh" };
+    }
+  }
   const key = cacheKeyFor(q);
   const entry = await cacheGet(key);
   const now = Date.now();
 
   if (entry && entry.payload && !simError && now - entry.fetchedAt < FRESH_MS) {
+    if (_badgeMem.size >= 200) { const first = _badgeMem.keys().next().value; _badgeMem.delete(first); }
+    _badgeMem.set(norm(q) || "empty", { at: now, payload: entry.payload });
     return { payload: { ...entry.payload, cached: true, generatedAt: new Date(now).toISOString() }, cache: "fresh" };
   }
   if (simError) {
@@ -263,6 +275,10 @@ export async function lookupBadge(env, snap, rawQuery, opts = {}) {
     const out = await liveRevalidate(env, entry, snap, q);
     const payload = { ...out.payload, cached: false, generatedAt: new Date().toISOString() };
     await cachePut(key, { fetchedAt: Date.now(), query: q, ...out.store }, out.store.matched ? STORE_SECONDS : 300);
+    if (out.store.matched) {
+      if (_badgeMem.size >= 200) { const first = _badgeMem.keys().next().value; _badgeMem.delete(first); }
+      _badgeMem.set(norm(q) || "empty", { at: Date.now(), payload: out.payload });
+    }
     return { payload, cache: entry ? "revalidated" : "live" };
   } catch (err) {
     const status = err && err.status;
@@ -281,6 +297,26 @@ export async function lookupBadge(env, snap, rawQuery, opts = {}) {
 }
 
 /** Weekly edition check (1h Cache API) for the top-of-page notice. */
+async function fetchFreshness(env, snap, week, base) {
+  try {
+    const res = await fetch(`${GENRANK_BASE}/runs?language=ko&weeks=2`, {
+      headers: { Authorization: `Bearer ${env.GENRANK_API_KEY}`, Accept: "application/json", "User-Agent": UA },
+    });
+    if (!res.ok) {
+      return { ...base, stale: true, message: `GenRank API가 지금 HTTP ${res.status} 오류를 반환해 ${snap.meta.edition_label} 스냅샷 데이터로 표시 중이에요.` };
+    }
+    const data = await res.json();
+    const done = (data.runs || []).filter((r) => r.language === "ko" && r.status === "completed" && r.week_start)
+      .sort((a, b) => String(b.week_start).localeCompare(String(a.week_start)))[0];
+    if (done && done.week_start && done.week_start > week) {
+      return { ...base, live: true, newer: true, week: done.week_start, message: `GenRank에 더 새로운 완료 주차(${done.week_start})가 측정됐어요. 이 화면은 ${snap.meta.edition_label} 스냅샷 기준으로 표시 중이에요.` };
+    }
+    return { ...base, live: true };
+  } catch {
+    return { ...base, stale: true, message: `GenRank API에 연결하지 못해 ${snap.meta.edition_label} 스냅샷 데이터로 표시 중이에요.` };
+  }
+}
+
 export async function checkFreshness(env, snap, simError) {
   const week = snap.meta.week_start;
   const base = { stale: false, simulated: false, live: false, newer: false, week, message: null };
@@ -291,29 +327,42 @@ export async function checkFreshness(env, snap, simError) {
   const key = new Request(`${CACHE_ORIGIN}/runs/ko/v2`);
   const hit = await cacheGet(key);
   if (hit) return hit;
-  let out = { ...base };
-  try {
-    const res = await fetch(`${GENRANK_BASE}/runs?language=ko&weeks=2`, {
-      headers: { Authorization: `Bearer ${env.GENRANK_API_KEY}`, Accept: "application/json", "User-Agent": UA },
-    });
-    if (!res.ok) {
-      out = { ...base, stale: true, message: `GenRank API가 지금 HTTP ${res.status} 오류를 반환해 ${snap.meta.edition_label} 스냅샷 데이터로 표시 중이에요.` };
-      await cachePut(key, out, 300);
-      return out;
-    }
-    const data = await res.json();
-    const done = (data.runs || []).filter((r) => r.language === "ko" && r.status === "completed" && r.week_start)
-      .sort((a, b) => String(b.week_start).localeCompare(String(a.week_start)))[0];
-    if (done && done.week_start && done.week_start > week) {
-      out = { ...base, live: true, newer: true, week: done.week_start, message: `GenRank에 더 새로운 완료 주차(${done.week_start})가 측정됐어요. 이 화면은 ${snap.meta.edition_label} 스냅샷 기준으로 표시 중이에요.` };
-    } else {
-      out = { ...base, live: true };
-    }
-    await cachePut(key, out, 3600);
-    return out;
-  } catch {
-    out = { ...base, stale: true, message: `GenRank API에 연결하지 못해 ${snap.meta.edition_label} 스냅샷 데이터로 표시 중이에요.` };
-    await cachePut(key, out, 120);
-    return out;
+  let out = await fetchFreshness(env, snap, week, base);
+  await cachePut(key, out, out.stale ? 120 : 3600);
+  return out;
+}
+
+// v4.2: isolate memory memo of the 1h freshness answer → no Cache API match on every request.
+let _freshMem = { at: 0, week: null, val: null };
+export function clearFreshnessMem() { _freshMem = { at: 0, week: null, val: null }; }
+
+/**
+ * v4.2 — non-blocking freshness for SSR HTML:
+ *   sim → immediate simulated banner; memory/Cache API hit → cached answer;
+ *   miss → return base (no banner) immediately and warm the 1h cache in the background (waitUntil).
+ */
+export async function checkFreshnessFast(env, snap, simError, waitUntil) {
+  const week = snap.meta.week_start;
+  const base = { stale: false, simulated: false, live: false, newer: false, week, message: null };
+  if (simError) {
+    return { ...base, stale: true, simulated: true, message: `?sim=error 로 확인 중이에요. GenRank API가 429·503을 반환할 때처럼 ${snap.meta.edition_label} 스냅샷으로 화면을 구성했습니다.` };
   }
+  if (!env.GENRANK_API_KEY) return base;
+  const now = Date.now();
+  if (_freshMem.week === week && _freshMem.val && now - _freshMem.at < 10 * 60 * 1000) return _freshMem.val;
+  const key = new Request(`${CACHE_ORIGIN}/runs/ko/v2`);
+  const hit = await cacheGet(key);
+  if (hit) {
+    _freshMem = { at: now, week, val: hit };
+    return hit;
+  }
+  const warm = async () => {
+    try {
+      const out = await fetchFreshness(env, snap, week, base);
+      await cachePut(key, out, out.stale ? 120 : 3600);
+      _freshMem = { at: Date.now(), week, val: out };
+    } catch { /* ignore */ }
+  };
+  if (typeof waitUntil === "function") { try { waitUntil(warm()); } catch { /* ignore */ } }
+  return base;
 }

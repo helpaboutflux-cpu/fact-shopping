@@ -7,16 +7,18 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import {
   norm, cleanQuery, looksLikeUrl, extractFromUrl, resolveInput, matchSnapshot, MATCH_USABLE_SCORE,
-  dailyDuel, rankItems, exploreItems, filterItems, productItems, categoriesOf, categoryTabs,
+  dailyDuel, rankItems, realRankItems, realProductItems, exploreItems, filterItems, productItems, categoriesOf, categoryTabs,
   sortProducts, checkPath, consensusScore, brandKeys, brandConflict, inferUnlistedCategory, unlistedRecommendations, recoBasis,
+  isBrandEntry, isBrandName,
 } from "../src/lib/data.js";
+import { BRAND_ENTRY_SLUGS, brandLinks } from "../src/lib/brands.js";
 import { extractTitleFromHtml, cleanPageTitle, judgeTitle, sellerFromUrl, fetchPageMeta } from "../src/lib/urlmeta.js";
 import {
   lookupPrice, priceLinks, formatWon, pickBestOffers, priceConfigured, parseKrwPrice, pickAlternateSellers,
-  resolvePrices, PRICE_TTL, PRICE_NOT_FOUND_TTL, SERPER_ENDPOINT, SERPER_TIMEOUT_MS, PRICE_PROVIDER, PRICE_CACHE_VERSION,
-  reviewLinks,
+  resolvePrices, peekPrices, peekPrice, PRICE_TTL, PRICE_NOT_FOUND_TTL, SERPER_ENDPOINT, SERPER_TIMEOUT_MS, PRICE_PROVIDER, PRICE_CACHE_VERSION,
+  reviewLinks, clearPriceMemCache,
 } from "../src/lib/price.js";
-import { priceSlot, renderCheck, renderRanking, renderExplore, renderAbout, renderHome, renderSaved } from "../src/lib/render.js";
+import { priceSlot, renderCheck, renderRanking, renderExplore, renderAbout, renderHome, renderSaved, renderFragments, brandSlot } from "../src/lib/render.js";
 import {
   computeFactScore, factScoreForItem, factScoreForUnlisted, aiConsensusPart, stabilityPart, pricePart, ratingPart,
   factScoreBand, median, priceAmountsForCategory, FACT_SCORE_TOTAL, FACT_SCORE_WEIGHTS, FACT_SCORE_VERSION,
@@ -1600,7 +1602,7 @@ t("v4.1 CSS: duel overflow guards + white contain thumbnail well + explore banne
   assert.ok(/\.dc-name \{[^}]*word-break: keep-all;/.test(css));
   assert.ok(/\.v4-thumb \{[^}]*background: #fff;/.test(css) && /object-fit: contain/.test(css));
   assert.ok(!css.includes(".v4-thumb-src"), "old CSS watermark class removed");
-  assert.ok(css.includes('url("/banners/banner-2027.jpg")') && css.includes('url("/banners/banner-consensus.jpg")') && css.includes('url("/banners/banner-rising.jpg")'));
+  assert.ok(css.includes('url("/banners/banner-2027.jpg?v=42")') && css.includes('url("/banners/banner-consensus.jpg?v=42")') && css.includes('url("/banners/banner-rising.jpg?v=42")'));
   assert.ok(/\.sc-img \{[^}]*object-fit: contain;/.test(css), "explore catalog images use contain on white");
   for (const f of ["banner-2027.jpg", "banner-consensus.jpg", "banner-rising.jpg"]) {
     const st = fs.statSync(path.join(ROOT, "public", "banners", f));
@@ -1608,6 +1610,142 @@ t("v4.1 CSS: duel overflow guards + white contain thumbnail well + explore banne
   }
 });
 
-console.log(`\nUNIT ${passed}/${passed + fails.length} passed`);
-if (fails.length) { console.log(fails.join("\n")); process.exit(1); }
+// ---------- v4.2: brand entries · cache-only SSR peeks · hydration fragments · asset versioning ----------
+
+t("v4.2 brand classification: pure brand names are brand entries; model/product names stay real products", () => {
+  for (const slug of ["이케아", "레고", "하기스", "한샘", "나이키", "아디다스", "다이소", "무인양품", "lg전자", "리바트", "일룸", "까사미아", "토리든", "설화수", "dyson-2", "samsung-electronics-2", "musinsa-standard", "쿠쿠"]) {
+    assert.ok(isBrandEntry(snap.items[slug]), `expected brand entry: ${slug}`);
+  }
+  assert.ok(isBrandEntry(snap.items["starbucks"]), "kind:brand entry is a brand");
+  for (const slug of ["airpods-pro-3", "galaxy-s26-ultra", "canon-eos-r50-2", "torriden-serum", "삼성-갤럭시-a37", "하기스-네이처메이드", "이케아-ikea-우프다테라-uppdatera", "레고-듀플로-lego-duplo", "lg-그램"]) {
+    assert.equal(isBrandEntry(snap.items[slug]), false, `expected real product: ${slug}`);
+  }
+  assert.equal(BRAND_ENTRY_SLUGS.length, 385);
+  assert.ok(isBrandName("이케아") && isBrandName("나이키") && isBrandName("삼성") && isBrandName("샤오미") && isBrandName("LG"));
+  assert.equal(isBrandName("애플 에어팟 프로 3"), false);
+  assert.equal(isBrandName("LG 그램"), false);
+  assert.equal(isBrandName("다이슨 V15 디텍트"), false);
+  assert.ok(brandLinks("이케아").naver.includes("search.shopping.naver.com") && brandLinks("이케아").danawa.includes("danawa.com"));
+});
+
+await ta("v4.2 /api/price brand bypass: pure brand name → { ok, isBrand:true, lowest:null }, zero Serper calls", async () => {
+  store.clear(); clearPriceMemCache();
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new Error("brand must not call Serper"); };
+  const p = await lookupPrice({ SERPER_API_KEY: "k" }, "이케아");
+  assert.equal(calls, 0);
+  assert.equal(p.ok, true);
+  assert.equal(p.isBrand, true);
+  assert.equal(p.lowest, null);
+  assert.equal(p.matched, false);
+  assert.equal(p.amount, null);
+  assert.ok(p.note.includes("브랜드"));
+  // a real product query still goes to Serper normally
+  let calls2 = 0;
+  globalThis.fetch = async () => { calls2++; return new Response(JSON.stringify(SERPER_OK), { status: 200 }); };
+  const p2 = await lookupPrice({ SERPER_API_KEY: "k" }, "삼성 갤럭시 S26 울트라");
+  assert.equal(calls2, 1);
+  assert.equal(p2.matched, true);
+  assert.equal(isBrandName(p2.query), false);
+});
+
+await ta("v4.2 peekPrices: cache-only (no fetch), hit map + missing list for client hydration", async () => {
+  store.clear(); clearPriceMemCache();
+  const n = "테스트 상품 A";
+  const keyUrl = `https://cache.factshop.internal/price/v7/${encodeURIComponent(norm(n))}`;
+  await caches.default.put(new Request(keyUrl), new Response(JSON.stringify({ ok: true, configured: true, matched: true, query: n, amount: 12345, cacheTtlSeconds: PRICE_TTL }), { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=259200" } }));
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new Error("peek must not fetch"); };
+  const out = await peekPrices({ SERPER_API_KEY: "k" }, [n, "테스트 상품 B", n]);
+  assert.equal(calls, 0);
+  assert.equal(Object.keys(out.prices).length, 1);
+  assert.equal(out.prices[n].amount, 12345);
+  assert.equal(out.prices[n].cached, true);
+  assert.deepEqual(out.missing, ["테스트 상품 B"]);
+  const peek = await peekPrice({ SERPER_API_KEY: "k" }, n);
+  assert.equal(peek.cacheSource, "mem", "isolate memory answers hot repeats without Cache API");
+  clearPriceMemCache();
+  const peek2 = await peekPrice({ SERPER_API_KEY: "k" }, n);
+  assert.equal(peek2.cacheSource, "cache-api");
+  // unconfigured → no hydration pending (client could not do better)
+  const off = await peekPrices({}, [n, "테스트 상품 B"]);
+  assert.deepEqual(off, { prices: {}, missing: [] });
+  clearPriceMemCache();
+});
+
+t("v4.2 home / 추천 / 오늘의 비교 / 순위 TOP3 are REAL individual products only (brand entries excluded)", () => {
+  const html = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
+  const vr = [...html.matchAll(/<li class="vr-row" data-item="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(vr.length, 3);
+  for (const slug of vr) assert.equal(isBrandEntry(snap.items[slug]), false, `home 순위 brand leak: ${slug}`);
+  const recoSlug = (html.match(/class="vw-card vw-reco"[^>]*data-reco-slug="([^"]+)"/) || [])[1];
+  assert.ok(recoSlug && !isBrandEntry(snap.items[recoSlug]), `home reco brand leak: ${recoSlug}`);
+  for (const m of html.matchAll(/data-duel-pick="([^"]+)"/g)) assert.equal(isBrandEntry(snap.items[m[1]]), false, `home duel brand leak: ${m[1]}`);
+  for (let i = 0; i < 21; i++) {
+    const d = dailyDuel(snap, Date.parse("2026-12-25T12:00:00+09:00") + i * 86400000);
+    assert.ok(!isBrandEntry(d.a) && !isBrandEntry(d.b), `duel brand leak day +${i}: ${d.a.slug} / ${d.b.slug}`);
+  }
+  const rk = realRankItems(snap, "all");
+  assert.ok(rk.items.length <= 30 && rk.items.every((it) => !isBrandEntry(it)));
+  assert.equal(rk.items[0].slug, "canon-eos-r50-2");
+});
+
+t("v4.2 explore 인기 순위 4열 + 캐러셀 are real products only; brand cards get an honest brand slot (no price lookup)", () => {
+  const html = renderExplore({ snap, freshness: null, prices: {}, cat: "all", sort: "popular", page: 1 });
+  const rankSlugs = [...html.matchAll(/data-rank-item="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(rankSlugs.length, 4);
+  for (const slug of rankSlugs) assert.equal(isBrandEntry(snap.items[slug]), false, `explore rank brand leak: ${slug}`);
+  const unanimous = html.match(/data-slide="1"[\s\S]*?<\/article>/) || [""];
+  for (const m of unanimous[0].matchAll(/data-slide-item="([^"]+)"/g)) assert.equal(isBrandEntry(snap.items[m[1]]), false, `carousel brand leak: ${m[1]}`);
+  // catalog grid still lists brand entries, but with a brand slot (data-price="brand"), never a price compare slot for them
+  const brandCard = html.match(/<article class="shop-card" data-item="([^"]+)"[^>]*data-thumb="placeholder"[\s\S]*?<\/article>/);
+  assert.ok(html.includes('data-price="brand"'), "brand slot present in catalog");
+  assert.ok(html.includes("대표 제품 보기") && !brandCard[0].includes("data-price=\"compare\""));
+  assert.ok(brandSlot("이케아").includes('data-price="brand"') && brandSlot("이케아").includes("search.shopping.naver.com"));
+});
+
+t("v4.2 /check brand entry: 브랜드 badge + honest brand bar + '자주 추천되는 브랜드예요.' — no fake single lowest price", () => {
+  const item = snap.items["이케아"];
+  const payload = snapshotPayload(snap, item, { query: "이케아" });
+  assert.equal(payload.isBrand, true);
+  const live = { configured: true, matched: true, amount: 2500, mall: "IKEA", link: "https://example.com/colander", title: "물조리개", links: priceLinks("이케아") };
+  const html = renderCheck({ snap, payload, freshness: null, canonical: "https://factbadge.helpaboutflux.workers.dev/check/이케아", prices: { "이케아": live }, reviews: null });
+  assert.ok(html.includes("data-ck-brand-badge") && html.includes(">브랜드</span>"));
+  assert.ok(html.includes("자주 추천되는 브랜드예요."));
+  assert.ok(!html.includes("좋은 제품이에요."));
+  assert.ok(html.includes('data-price="brand"') && html.includes("브랜드 항목 — 공식몰 · 대표 제품"));
+  assert.ok(!html.includes("2,500") && !html.includes("물조리개"), "even a cached stray price must never show for a brand");
+  assert.ok(!html.includes('data-price-q="이케아"'));
+  assert.ok(html.includes("브랜드 항목은 단일 최저가를 조회하지 않아요"));
+  const fs = factScoreForItem(item, { "이케아": live }, []);
+  assert.equal(fs.brand, true);
+  assert.equal(fs.parts.price.measured, false);
+  assert.ok(fs.parts.price.detail.includes("브랜드"));
+  assert.ok(fs.provisional);
+  // a real product page keeps the normal verdict
+  const prod = renderCheck({ snap, payload: snapshotPayload(snap, snap.items["airpods-pro-3"], { query: "애플 에어팟 프로 3" }), freshness: null, canonical: "https://factbadge.helpaboutflux.workers.dev/check/airpods-pro-3", prices: {}, reviews: null });
+  assert.ok(prod.includes("좋은 제품이에요.") && !prod.includes("data-ck-brand-badge"));
+});
+
+t("v4.2 hydration manifest + /api/fragments builders use the same markup as SSR", () => {
+  const home = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z"), hydrate: { page: "home", price: ["테스트"], reviews: [] } });
+  assert.ok(home.includes('id="fb-hydrate"') && home.includes('"p":"home"'));
+  assert.ok(home.includes('/styles.css?v=42') && home.includes('/app.js?v=42'), "versioned static assets for immutable caching");
+  const off = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
+  assert.ok(!off.includes('id="fb-hydrate"'), "no hydrate manifest when nothing is pending");
+  const f = renderFragments({ snap, kind: "home", prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
+  for (const k of ["duel", "reco", "rank", "reco-data"]) assert.ok(typeof f.fragments[k] === "string" && f.fragments[k].length > 30, `home fragment ${k}`);
+  for (const m of f.fragments.rank.matchAll(/data-item="([^"]+)"/g)) assert.equal(isBrandEntry(snap.items[m[1]]), false);
+  const ex = renderFragments({ snap, kind: "explore", params: { cat: "all", sort: "popular", page: "1", q: "" }, prices: {} });
+  for (const k of ["ex-reco", "ex-rank", "shop-grid", "reco-data"]) assert.ok(typeof ex.fragments[k] === "string" && ex.fragments[k].length > 30, `explore fragment ${k}`);
+  assert.ok(ex.fragments["shop-grid"].includes('data-frag="shop-grid"'));
+  const it = snap.items["airpods-pro-3"];
+  const ck = renderFragments({ snap, kind: "check-product", payload: snapshotPayload(snap, it, { query: "애플 에어팟 프로 3" }), prices: {}, reviews: null });
+  for (const k of ["ck-hero", "ck-price", "ck-analyze", "ck-cmp", "factscore", "alts"]) assert.ok(typeof ck.fragments[k] === "string" && ck.fragments[k].length > 20, `check fragment ${k}`);
+  assert.ok(ck.fragments["ck-analyze"].includes("data-ck-cards") && ck.fragments["ck-analyze"].includes("data-ck-panels"));
+  const ul = renderFragments({ snap, kind: "check-other", payload: emptyPayload(snap, "샤오미 18 프로 맥스"), prices: {}, reviews: null });
+  for (const k of ["ul-verdict", "ul-reviews", "ul-price", "ul-category"]) assert.ok(typeof ul.fragments[k] === "string" && ul.fragments[k].length > 20, `unlisted fragment ${k}`);
+});
+
+console.log(`\nUNIT ${passed}/${passed + fails.length} passed`);if (fails.length) { console.log(fails.join("\n")); process.exit(1); }
 

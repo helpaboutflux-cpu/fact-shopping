@@ -11,6 +11,8 @@
 //   • 측정 가능한 항목만으로 100점 환산하고 `provisional(잠정)`으로 표시한다.
 //   • AI 0/6 언급 · 순위에 없음 제품은 AI 합의 0/50 (가짜 점수 금지).
 
+import { isBrandEntry } from "./brands.js";
+
 export const FACT_SCORE_VERSION = "1.0";
 export const FACT_SCORE_TOTAL = 100;
 export const FACT_SCORE_WEIGHTS = { ai: 50, stability: 15, price: 20, rating: 15 };
@@ -110,12 +112,13 @@ export function stabilityPart(item) {
 }
 
 /** 3) 가격 경쟁력 — 20점. 같은 카테고리 가격 중앙값 대비 저렴한 정도(표본 3개 이상). */
-export function pricePart(price, categoryAmounts = []) {
+export function pricePart(price, categoryAmounts = [], opts = {}) {
   const max = FACT_SCORE_WEIGHTS.price;
   const base = {
     key: "price", label: FACT_SCORE_PART_LABELS.price, max, score: null, measured: false,
     amount: null, median: null, sampleSize: 0, relativePct: null, detail: "", text: `미연결 / ${max}`,
   };
+  if (opts.brand) return { ...base, detail: "브랜드 항목 · 단일 최저가 미조회" };
   if (!price || !price.configured) return { ...base, detail: "가격 미연결 (SERPER_API_KEY)" };
   if (!price.matched || !(Number(price.amount) > 0)) return { ...base, detail: "가격 일치 상품 없음" };
   const amount = Number(price.amount);
@@ -139,12 +142,13 @@ export function pricePart(price, categoryAmounts = []) {
 }
 
 /** 4) 실구매 평가 — 15점 (평점 10 + 리뷰 수 신뢰도 5). */
-export function ratingPart(price) {
+export function ratingPart(price, opts = {}) {
   const max = FACT_SCORE_WEIGHTS.rating;
   const base = {
     key: "rating", label: FACT_SCORE_PART_LABELS.rating, max, score: null, measured: false,
     rating: null, ratingCount: null, confidence: null, breakdown: null, detail: "", text: `미연결 / ${max}`,
   };
+  if (opts.brand) return { ...base, detail: "브랜드 항목 · 실구매 평점 미표시" };
   if (!price || !price.configured) return { ...base, detail: "평점 미연결 (SERPER_API_KEY)" };
   const rating = Number(price.rating);
   if (!Number.isFinite(rating) || rating <= 0) return { ...base, detail: "평점 정보 없음" };
@@ -163,12 +167,13 @@ export function ratingPart(price) {
 }
 
 /** Compose the four parts → 100-point score, converting from measurable parts only when some are missing. */
-export function computeFactScore({ item = null, price = null, categoryAmounts = [], unlisted = false } = {}) {
+export function computeFactScore({ item = null, price = null, categoryAmounts = [], unlisted = false, brand = false } = {}) {
+  const isBrand = brand || !!(item && isBrandEntry(item));
   const parts = {
     ai: aiConsensusPart(item && item.consensus ? item.consensus : null, { unlisted }),
     stability: stabilityPart(item),
-    price: pricePart(price, categoryAmounts),
-    rating: ratingPart(price),
+    price: pricePart(isBrand ? null : price, isBrand ? [] : categoryAmounts, { brand: isBrand }),
+    rating: ratingPart(isBrand ? null : price, { brand: isBrand }),
   };
   const ordered = FACT_SCORE_PART_ORDER.map((k) => parts[k]);
   const measured = ordered.filter((p) => p.measured);
@@ -196,7 +201,7 @@ export function computeFactScore({ item = null, price = null, categoryAmounts = 
     score, raw, measuredMax, provisional,
     missing, parts, band, basis, basisShort,
     aiMentioned: parts.ai.mentioned, aiOf: parts.ai.of,
-    unlisted: !!unlisted,
+    unlisted: !!unlisted, brand: isBrand,
   };
 }
 
@@ -217,7 +222,12 @@ export function priceAmountsForCategory(items, prices) {
  */
 export function factScoreForItem(item, prices = {}, peers = []) {
   if (!item || item.kind !== "product") return null;
-  const sameCat = [item, ...(peers || [])].filter((x) => x && x.kind === "product" && x.category && item.category && x.category.key === item.category.key);
+  const isBrand = isBrandEntry(item);
+  if (isBrand) {
+    // 브랜드 항목: 단일 최저가·평점을 조회하지 않으므로 항상 미연결 (AI 합의 + 순위 안정성만으로 잠정 환산).
+    return computeFactScore({ item, price: null, categoryAmounts: [], brand: true });
+  }
+  const sameCat = [item, ...(peers || [])].filter((x) => x && x.kind === "product" && !isBrandEntry(x) && x.category && item.category && x.category.key === item.category.key);
   const seen = new Set();
   const uniq = sameCat.filter((x) => (seen.has(x.name) ? false : (seen.add(x.name), true)));
   const amounts = priceAmountsForCategory(uniq, prices);

@@ -1,5 +1,8 @@
 // Snapshot lookups, strict query matching, safe URL parsing, ranking helpers for 팩트쇼핑.
 import { SITE, SORTS, GROUP_LABEL } from "./config.js";
+import { isBrandEntry, isBrandName } from "./brands.js";
+
+export { isBrandEntry, isBrandName };
 
 export function norm(s) {
   return String(s || "").normalize("NFKC").toLowerCase().replace(/[^0-9a-z\uac00-\ud7a3]+/g, "");
@@ -140,8 +143,51 @@ export function resolveInput(input) {
 
 // ---------- snapshot lookups ----------
 
+// v4.2: snapshot.json(3.19MB, 983개 제품)을 요청마다 filter/sort/map 하지 않도록
+// 모듈 최초 1회만 파싱·인덱싱한다(WeakMap keyed by snapshot object).
+const _IDX = new WeakMap();
+
+export function snapshotIndex(snap) {
+  let ix = _IDX.get(snap);
+  if (ix) return ix;
+  const items = Object.values((snap && snap.items) || {});
+  const products = items.filter((it) => it && it.kind === "product");
+  const realProducts = products.filter((it) => !isBrandEntry(it));
+  const byCategory = new Map();
+  const byCategoryReal = new Map();
+  const byGroup = new Map();
+  const byGroupReal = new Map();
+  for (const it of products) {
+    const k = it.category && it.category.key;
+    if (k) {
+      let a = byCategory.get(k); if (!a) { a = []; byCategory.set(k, a); } a.push(it);
+    }
+    if (it.group) { let g = byGroup.get(it.group); if (!g) { g = []; byGroup.set(it.group, g); } g.push(it); }
+  }
+  for (const it of realProducts) {
+    const k = it.category && it.category.key;
+    if (k) {
+      let a = byCategoryReal.get(k); if (!a) { a = []; byCategoryReal.set(k, a); } a.push(it);
+    }
+    if (it.group) { let g = byGroupReal.get(it.group); if (!g) { g = []; byGroupReal.set(it.group, g); } g.push(it); }
+  }
+  ix = {
+    items, products, realProducts, byCategory, byCategoryReal, byGroup, byGroupReal,
+    sortedAll: null, sortedAllReal: null,
+    sortCache: new Map(),     // `${tabId}|${sortId}` → sorted array (all products)
+    rankCache: new Map(),     // tabId → { tab, items, total }
+    realRankCache: new Map(), // tabId → { tab, items, total, realOnly }
+    tabs: null,
+    duelCache: new Map(),
+    matchCache: new Map(),
+    pre: new Map(),           // slug → precomputed match metadata
+  };
+  _IDX.set(snap, ix);
+  return ix;
+}
+
 export function itemsList(snap) {
-  return Object.values(snap.items || {});
+  return snapshotIndex(snap).items;
 }
 
 export function getItem(snap, slug) {
@@ -150,6 +196,11 @@ export function getItem(snap, slug) {
 
 export function groupsOf(snap) {
   return ((snap.meta && snap.meta.groups) || []).filter((g) => (g.items || []).length);
+}
+
+/** 실제 개별 제품만 (순수 브랜드명 항목 제외). */
+export function realProductItems(snap) {
+  return snapshotIndex(snap).realProducts;
 }
 
 // Accessory / used modifiers: a query for a phone case must never map to the phone itself.
@@ -252,50 +303,76 @@ function harmlessExtraTokens(text, coveredNorm, mode) {
 // A snapshot match is only trusted for redirect / fallback when it clears this bar.
 export const MATCH_USABLE_SCORE = 0.8;
 
+// Precomputed per-item metadata for matchSnapshot/suggestItems (computed once per snapshot).
+// Removes ~983 × N norm()/tokens()/brandKeys() calls from every /check?q= request.
+function matchPre(ix, it) {
+  let p = ix.pre.get(it.slug);
+  if (p) return p;
+  const primaryNames = [it.name, it.entityName, it.query].filter(Boolean);
+  const aliasNames = Array.isArray(it.aliases) ? it.aliases : [];
+  const allNames = [...primaryNames, ...aliasNames];
+  const allJoined = allNames.join(" ");
+  const tokenSets = [];
+  for (const nm of allNames) {
+    const ntSet = new Set(tokens(nm).map(norm).filter(Boolean));
+    if (ntSet.size) tokenSets.push(ntSet);
+  }
+  p = {
+    it, primaryNames, aliasNames, allNames, allJoined,
+    primaryNorms: primaryNames.map((nm) => norm(nm)),
+    aliasNorms: aliasNames.map((nm) => norm(nm)),
+    allNorms: allNames.map((nm) => norm(nm)).filter(Boolean),
+    brands: brandKeys(allJoined),
+    tokenSets,
+    hay: norm([it.name, it.query, ...(it.aliases || []), it.category && it.category.name].join(" ")),
+    lowerSlug: String(it.slug || "").toLowerCase(),
+  };
+  ix.pre.set(it.slug, p);
+  return p;
+}
+
 // Find the snapshot item that best fits a free-text product/place name.
 // Strict by design: exact names/aliases, guarded containment, or all-token coverage.
 export function matchSnapshot(snap, rawQuery) {
   if (looksLikeUrl(rawQuery)) return null;
+  const ix = snapshotIndex(snap);
+  const memoKey = String(rawQuery == null ? "" : rawQuery);
+  const cached = ix.matchCache.get(memoKey);
+  if (cached !== undefined) return cached.v;
   const q = cleanQuery(rawQuery);
   const nq = norm(q);
-  if (!q || !nq) return null;
-  const items = itemsList(snap);
+  if (!q || !nq) { if (ix.matchCache.size < 200) ix.matchCache.set(memoKey, { v: null }); return null; }
+  // exact slug fast path
+  const exactSlug = (snap.items || {})[q.toLowerCase()];
   const qt = tokens(q).map((raw) => ({ raw, n: norm(raw) })).filter((t) => t.n);
   const lower = q.toLowerCase();
   const qBrands = brandKeys(q);
+  const qNormSet = new Set(qt.map((x) => x.n));
   let best = null;
-  for (const it of items) {
+  for (const it of ix.items) {
     let score = 0;
     let how = "";
     if (it.slug === lower) { score = 1; how = "slug"; }
-    const primaryNames = [it.name, it.entityName, it.query].filter(Boolean);
-    const aliasNames = Array.isArray(it.aliases) ? it.aliases : [];
-    const allNames = [...primaryNames, ...aliasNames];
-    if (queryHasUnguardedModifier(q, allNames.join(" "))) continue;
+    const p = matchPre(ix, it);
+    if (queryHasUnguardedModifier(q, p.allJoined)) continue;
     // Brand conflict guard: "샤오미 18 프로맥스" must never match "애플 아이폰 18 프로 맥스".
-    if (qBrands.size) {
-      const itBrands = brandKeys(allNames.join(" "));
-      if (itBrands.size && !sharedBrand(qBrands, itBrands)) continue;
-    }
+    if (qBrands.size && p.brands.size && !sharedBrand(qBrands, p.brands)) continue;
     if (!score) {
-      if (primaryNames.some((nm) => norm(nm) === nq)) { score = 1; how = "name"; }
-      else if (aliasNames.some((nm) => norm(nm) === nq)) { score = 0.98; how = "alias"; }
+      if (p.primaryNorms.some((n) => n === nq)) { score = 1; how = "name"; }
+      else if (p.aliasNorms.some((n) => n === nq)) { score = 0.98; how = "alias"; }
     }
     // guarded containment of the full normalized string
     if (!score) {
       let cBest = 0;
-      for (const nm of allNames) {
-        const nn = norm(nm);
-        if (!nn) continue;
+      for (let i = 0; i < p.allNorms.length; i++) {
+        const nn = p.allNorms[i];
         const short = Math.min(nn.length, nq.length);
         const long = Math.max(nn.length, nq.length);
         if (short < 4) continue;
         if (!(nn.includes(nq) || nq.includes(nn))) continue;
         const ratio = short / long;
         if (ratio < 0.6) continue;
-        // Only harmless leftovers may be trimmed: "샤오미 18 프로맥스" ⊃ "18 프로맥스" (extra brand)
-        // and "삼성 갤럭시 S26 울트라" ⊃ "갤럭시 S26" (extra model "울트라") are both rejected.
-        const ok = nq.includes(nn) ? harmlessExtraTokens(q, nn, "query") : harmlessExtraTokens(nm, nq, "name");
+        const ok = nq.includes(nn) ? harmlessExtraTokens(q, nn, "query") : harmlessExtraTokens(p.allNames[i], nq, "name");
         if (!ok) continue;
         cBest = Math.max(cBest, 0.8 + Math.min(0.08, (ratio - 0.6) * 0.25));
       }
@@ -305,10 +382,7 @@ export function matchSnapshot(snap, rawQuery) {
     // and the candidate must not add a model modifier the query never asked for.
     if (qt.length) {
       let tBest = 0;
-      const qNormSet = new Set(qt.map((x) => x.n));
-      for (const nm of allNames) {
-        const ntSet = new Set(tokens(nm).map(norm).filter(Boolean));
-        if (!ntSet.size) continue;
+      for (const ntSet of p.tokenSets) {
         let extraModifier = false;
         for (const tn of ntSet) {
           if (qNormSet.has(tn) || nq.includes(tn)) continue;
@@ -333,7 +407,9 @@ export function matchSnapshot(snap, rawQuery) {
     }
     if (score && (!best || score > best.score)) best = { item: it, how, score: Math.min(1, Math.round(score * 1000) / 1000) };
   }
-  return best;
+  const result = best || (exactSlug ? null : null);
+  if (ix.matchCache.size < 200) ix.matchCache.set(memoKey, { v: result });
+  return result;
 }
 
 // Given a product name that is NOT in the 983-item snapshot, guess the closest shopping category
@@ -364,22 +440,24 @@ export function unlistedRecommendations(snap, rawQuery, limit = 3) {
 
 export function suggestItems(snap, rawQuery, limit = 4) {
   const qt = tokens(cleanQuery(rawQuery)).map(norm).filter(Boolean);
-  const items = productItems(snap);
   if (!qt.length) return [];
-  const scored = items.map((it) => {
-    const hay = norm([it.name, it.query, ...(it.aliases || []), it.category && it.category.name].join(" "));
+  const ix = snapshotIndex(snap);
+  const scored = [];
+  for (const it of ix.items) {
+    const hay = matchPre(ix, it).hay;
     let s = 0;
     for (const t of qt) { if (hay.includes(t)) s += 1; else if (t.length >= 2 && hay.includes(t.slice(0, 2))) s += 0.3; }
     if (it.kind === "place" && qt.some((t) => /동|역|카페|맛집|명소|공원|해변|타워|궁/.test(t))) s += 0.4;
-    return { it, s };
-  }).filter((x) => x.s > 0).sort((a, b) => b.s - a.s);
+    if (s > 0) scored.push({ it, s });
+  }
+  scored.sort((a, b) => b.s - a.s);
   return scored.slice(0, limit).map((x) => x.it);
 }
 
 // ---------- ranking helpers (all from snapshot consensus, never invented) ----------
 
 export function productItems(snap) {
-  return itemsList(snap).filter((it) => it && it.kind === "product");
+  return snapshotIndex(snap).products;
 }
 
 export function categoriesOf(snap) {
@@ -513,16 +591,28 @@ export function sortProducts(items, sortId = "popular") {
   return list;
 }
 
+function sortedAll(ix) {
+  if (!ix.sortedAll) ix.sortedAll = ix.products.slice().sort(compareByConsensus);
+  return ix.sortedAll;
+}
+function sortedAllReal(ix) {
+  if (!ix.sortedAllReal) ix.sortedAllReal = ix.realProducts.slice().sort(compareByConsensus);
+  return ix.sortedAllReal;
+}
+
 // Rank / explore tabs: `전체` + every collected real shopping category from the snapshot (never place/platform).
 export function categoryTabs(snap) {
+  const ix = snapshotIndex(snap);
+  if (ix.tabs) return ix.tabs;
   const cats = categoriesOf(snap);
-  return [
-    { id: "all", label: "전체", name: "전체", title: "이주의 인기 제품 순위", count: productItems(snap).length },
+  ix.tabs = [
+    { id: "all", label: "전체", name: "전체", title: "이주의 인기 제품 순위", count: ix.products.length },
     ...cats.map((c) => ({
       id: c.key, label: c.label || c.name, name: c.name, group: c.group,
       title: `이주의 ${c.name} 순위`, count: c.count,
     })),
   ];
+  return ix.tabs;
 }
 
 export function tabById(tabs, id) {
@@ -530,34 +620,93 @@ export function tabById(tabs, id) {
 }
 
 export function filterItems(snap, tab) {
-  const all = productItems(snap);
-  if (!tab || tab.id === "all") return all.slice().sort(compareByConsensus);
-  return all.filter((it) => it.category && it.category.key === tab.id).sort(compareByConsensus);
+  const ix = snapshotIndex(snap);
+  if (!tab || tab.id === "all") return sortedAll(ix).slice();
+  return (ix.byCategory.get(tab.id) || []).slice().sort(compareByConsensus);
 }
 
 // Group-level filter (`group:<group id>`, e.g. group:electronics) spans every category in that GenRank group.
 export function groupTab(snap, gid) {
   const id = String(gid || "");
   const name = GROUP_LABEL[id] || id;
-  const members = productItems(snap).filter((it) => it.group === id);
-  return { id: "group:" + id, label: name, name, group: id, title: name, count: members.length, isGroup: true };
+  const ix = snapshotIndex(snap);
+  const count = (ix.byGroup.get(id) || []).length;
+  return { id: "group:" + id, label: name, name, group: id, title: name, count, isGroup: true };
 }
 
+// Memoised ranking: index built once per snapshot → O(1) per request after the first.
 export function rankItems(snap, tabId = "all") {
-  const idStr = String(tabId || "");
-  if (idStr.startsWith("group:")) {
-    const tab = groupTab(snap, idStr.slice(6));
-    const all = productItems(snap).filter((it) => it.group === tab.group).sort(compareByConsensus);
-    return { tab, items: all.slice(0, 40), total: all.length };
+  const ix = snapshotIndex(snap);
+  const key = String(tabId || "all");
+  const hit = ix.rankCache.get(key);
+  if (hit) return hit;
+  let out;
+  if (key.startsWith("group:")) {
+    const tab = groupTab(snap, key.slice(6));
+    const all = (ix.byGroup.get(tab.group) || []).slice().sort(compareByConsensus);
+    out = { tab, items: all.slice(0, 40), total: all.length };
+  } else {
+    const tabs = categoryTabs(snap);
+    const tab = tabById(tabs, key);
+    const all = tab.id === "all" ? sortedAll(ix) : (ix.byCategory.get(tab.id) || []).slice().sort(compareByConsensus);
+    const limit = tab.id === "all" ? 30 : 40;
+    out = { tab, items: all.slice(0, limit), total: all.length };
   }
-  const tabs = categoryTabs(snap);
-  const tab = tabById(tabs, tabId);
-  const all = filterItems(snap, tab);
-  const limit = tab.id === "all" ? 30 : 40;
-  return { tab, items: all.slice(0, limit), total: all.length };
+  if (ix.rankCache.size < 300) ix.rankCache.set(key, out);
+  return out;
+}
+
+/**
+ * Ranking of REAL individual products only (pure brand entries excluded) — used by
+ * home 순위/추천/오늘의 비교 · explore 인기 순위 4열/캐러셀/추천 · verify 실시간 인기.
+ * When a category contains no individual products at all, falls back to its full list (`realOnly:false`)
+ * so category tabs never go blank (brand slots are honest anyway).
+ */
+export function realRankItems(snap, tabId = "all", { fallback = true } = {}) {
+  const ix = snapshotIndex(snap);
+  const key = String(tabId || "all");
+  const cacheKey = (fallback ? "r:" : "s:") + key;
+  const hit = ix.realRankCache.get(cacheKey);
+  if (hit) return hit;
+  let out;
+  if (key.startsWith("group:")) {
+    const tab = groupTab(snap, key.slice(6));
+    const all = (ix.byGroupReal.get(tab.group) || []).slice().sort(compareByConsensus);
+    out = { tab, items: all.slice(0, 40), total: all.length, realOnly: true };
+  } else {
+    const tabs = categoryTabs(snap);
+    const tab = tabById(tabs, key);
+    const all = tab.id === "all" ? sortedAllReal(ix) : (ix.byCategoryReal.get(tab.id) || []).slice().sort(compareByConsensus);
+    const limit = tab.id === "all" ? 30 : 40;
+    out = { tab, items: all.slice(0, limit), total: all.length, realOnly: true };
+  }
+  if (!out.items.length && fallback) {
+    const full = rankItems(snap, key);
+    out = { ...full, realOnly: false };
+  }
+  if (ix.realRankCache.size < 300) ix.realRankCache.set(cacheKey, out);
+  return out;
 }
 
 export const EXPLORE_PAGE_SIZE = 24;
+
+// Sorted product list per (tab, sort) — built once per snapshot and shared by every page request.
+function exploreBase(snap, tab, sortId) {
+  const ix = snapshotIndex(snap);
+  const sid = sortId === "consensus" || sortId === "trending" ? sortId : "popular";
+  const key = `${tab.id}|${sid}`;
+  const hit = ix.sortCache.get(key);
+  if (hit) return hit;
+  let base;
+  if (tab.id === "all") base = ix.products;
+  else if (tab.isGroup) base = ix.byGroup.get(tab.group) || [];
+  else base = ix.byCategory.get(tab.id) || [];
+  let arr;
+  if (sid === "popular") arr = base === ix.products ? sortedAll(ix) : base.slice().sort(compareByConsensus);
+  else arr = base.slice().sort(sid === "consensus" ? compareByBestConsensus : compareByTrending);
+  if (ix.sortCache.size < 400) ix.sortCache.set(key, arr);
+  return arr;
+}
 
 export function exploreItems(snap, tabId = "all", sortId = "popular", page = 1, q = "") {
   const idStr = String(tabId || "");
@@ -565,22 +714,18 @@ export function exploreItems(snap, tabId = "all", sortId = "popular", page = 1, 
   let tab;
   if (idStr.startsWith("group:")) tab = groupTab(snap, idStr.slice(6));
   else tab = tabById(categoryTabs(snap), tabId);
-  let all = productItems(snap);
+  let all = exploreBase(snap, tab, sort.id);
   const query = cleanQuery(q || "");
   if (query) {
     const qt = tokens(query).map(norm).filter(Boolean);
     if (qt.length) {
+      const ix = snapshotIndex(snap);
       all = all.filter((it) => {
-        const hay = norm([it.name, it.query, ...(it.aliases || []), it.category && it.category.name].join(" "));
+        const hay = matchPre(ix, it).hay;
         return qt.every((t) => hay.includes(t));
       });
     }
   }
-  if (tab.id !== "all") {
-    if (tab.isGroup) all = all.filter((it) => it.group === tab.group);
-    else all = all.filter((it) => it.category && it.category.key === tab.id);
-  }
-  all = sortProducts(all, sort.id);
   const total = all.length;
   const pages = Math.max(1, Math.ceil(total / EXPLORE_PAGE_SIZE));
   const p = Math.min(Math.max(1, Number(page) || 1), pages);
@@ -634,19 +779,30 @@ export const DUELS = [
 ];
 
 export function dailyDuel(snap, now = Date.now()) {
+  const ix = snapshotIndex(snap);
   const kstDay = Math.floor((now + 9 * 3600 * 1000) / 86400000);
+  const hit = ix.duelCache.get(kstDay);
+  if (hit) return hit;
+  let out = null;
   for (let i = 0; i < DUELS.length; i++) {
     const idx = (kstDay + i) % DUELS.length;
     const [aSlug, bSlug] = DUELS[idx];
     const a = getItem(snap, aSlug);
     const b = getItem(snap, bSlug);
-    if (a && b && a.kind === "product" && b.kind === "product") {
+    // Only real individual products — pure brand entries (무신사 스탠다드 · 리바이스 …) never duel.
+    if (a && b && a.kind === "product" && b.kind === "product" && !isBrandEntry(a) && !isBrandEntry(b)) {
       const sameCat = a.category && b.category && a.category.key === b.category.key;
-      return { a, b, index: idx, sameCategory: sameCat, categoryName: sameCat ? a.category.name : null };
+      out = { a, b, index: idx, sameCategory: sameCat, categoryName: sameCat ? a.category.name : null };
+      break;
     }
   }
-  const top = rankItems(snap, "all").items.slice(0, 2);
-  return { a: top[0], b: top[1], index: 0, sameCategory: false, categoryName: null };
+  if (!out) {
+    const top = realRankItems(snap, "all").items.slice(0, 2);
+    out = { a: top[0], b: top[1], index: 0, sameCategory: false, categoryName: null };
+  }
+  if (ix.duelCache.size > 40) ix.duelCache.clear();
+  ix.duelCache.set(kstDay, out);
+  return out;
 }
 
 export function deltaText(delta) {

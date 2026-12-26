@@ -1,0 +1,157 @@
+[
+ {
+  "name": "desktop home: 순위 TOP3 = real individual products only",
+  "ok": true,
+  "detail": "['canon-eos-r50-2', 'royal-canin-indoor', 'shin-ramyun']"
+ },
+ {
+  "name": "desktop home: 추천 = real individual product (not a brand entry)",
+  "ok": true,
+  "detail": "galaxy-s26-ultra"
+ },
+ {
+  "name": "desktop home: 오늘의 비교 = real products (dyson-v15 vs lg-cordzero-a9)",
+  "ok": true,
+  "detail": "['dyson-v15', 'lg-cordzero-a9']"
+ },
+ {
+  "name": "desktop home: no console errors",
+  "ok": true,
+  "detail": "[]"
+ },
+ {
+  "name": "desktop home: no horizontal overflow",
+  "ok": true,
+  "detail": "0"
+ },
+ {
+  "name": "desktop home: 오늘의 비교 click → score reveal works",
+  "ok": true,
+  "detail": "44.8"
+ },
+ {
+  "name": "desktop home: dark mode toggle applies data-theme=dark",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "dex explore: carousel 3 banners + 24 catalog cards",
+  "ok": true,
+  "detail": "(3, 24)"
+ },
+ {
+  "name": "dex explore: 인기 순위 4열 = real individual products only",
+  "ok": true,
+  "detail": "['canon-eos-r50-2', 'royal-canin-indoor', 'shin-ramyun', '아이오페-레티놀-슈퍼-바운스-세럼']"
+ },
+ {
+  "name": "dex explore: brand cards show brand slot (대표 제품 보기), never price compare",
+  "ok": true,
+  "detail": "13"
+ },
+ {
+  "name": "dex explore: no console errors",
+  "ok": true,
+  "detail": "[]"
+ },
+ {
+  "name": "dex explore: no horizontal overflow",
+  "ok": true,
+  "detail": "0"
+ },
+ {
+  "name": "desktop check: 6 score-analysis cards",
+  "ok": true,
+  "detail": "6"
+ },
+ {
+  "name": "desktop check: every card opens its inline panel (no modal)",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "desktop check: 가격 경쟁력 panel renders real price/links after hydration",
+  "ok": true,
+  "detail": "\n    가격 경쟁력 — 카테고리 가격 비교\n    \n      259,190원 · 카테고리 중앙값 369,615원 대비 중앙값보다 30% 저렴"
+ },
+ {
+  "name": "desktop check: no console errors",
+  "ok": true,
+  "detail": "[]"
+ },
+ {
+  "name": "desktop check: no horizontal overflow",
+  "ok": true,
+  "detail": "0"
+ },
+ {
+  "name": "mobile /check/이케아: title + 브랜드 badge",
+  "ok": true,
+  "detail": "이케아 브랜드"
+ },
+ {
+  "name": "mobile /check/이케아: verdict '자주 추천되는 브랜드예요.' (never '좋은 제품이에요.')",
+  "ok": true,
+  "detail": "자주 추천되는 브랜드예요. AI 6곳 모두가 이 브랜드를 언급했고 평균 1위, 1위로 꼽은 AI도 6곳이에요. 가구 GenRank 2위. 최근 "
+ },
+ {
+  "name": "mobile /check/이케아: honest brand bar (브랜드 항목 — 공식몰 · 대표 제품 / 대표 제품 보기)",
+  "ok": true,
+  "detail": "브랜드\n\n브랜드 항목 — 공식몰 · 대표 제품\n\n대표 제품 보기\n\n네이버 쇼핑 · 다나와에서 브랜드 검색"
+ },
+ {
+  "name": "mobile /check/이케아: naver/danawa brand search links + no fake 2,500원 price",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "mobile /check/이케아: no console errors",
+  "ok": true,
+  "detail": "[]"
+ },
+ {
+  "name": "mobile /check/이케아: no horizontal overflow",
+  "ok": true,
+  "detail": "0"
+ },
+ {
+  "name": "mobile explore: no console errors",
+  "ok": true,
+  "detail": "[]"
+ },
+ {
+  "name": "mobile explore: no horizontal overflow",
+  "ok": true,
+  "detail": "0"
+ },
+ {
+  "name": "mobile home: no horizontal overflow",
+  "ok": true,
+  "detail": "0"
+ },
+ {
+  "name": "hydration: pending compare slots were fetched via /api/price (concurrency ≤4) and swapped via /api/fragments",
+  "ok": true,
+  "detail": "{'before_cmp': 2, 'after_cmp': 1, 'before_live': 0, 'after_live': 1, 'price_reqs': 2, 'frag_reqs': 1}"
+ },
+ {
+  "name": "hydration: compare slots reduced after fragments applied",
+  "ok": true,
+  "detail": "(2, 1)"
+ },
+ {
+  "name": "hydration: brand cards untouched by hydration (still brand slots, no /api/price for brands)",
+  "ok": true,
+  "detail": "['https://factbadge.helpaboutflux.workers.dev/api/price?q=%EB%AF%B8%EB%8F%84%EB%A6%AC%20MD%20%EB%85%B8%ED%8A%B8', 'https://factbadge.helpaboutflux.workers.dev/api/price?q=%EB%AA%A8%ED%8A%B8%EB%AA%A8%ED%8A%B8%20%ED%85%90%EB%AF%B8%EB%8B%9B%20%ED%94%8C%EB%9E%98%EB%84%88']"
+ },
+ {
+  "name": "hydration: no console errors",
+  "ok": true,
+  "detail": "[]"
+ },
+ {
+  "name": "hydration: no horizontal overflow",
+  "ok": true,
+  "detail": "0"
+ }
+]

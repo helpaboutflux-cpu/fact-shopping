@@ -1,0 +1,21 @@
+# v4.2 static asset caching — versioned URLs (?v=42) let browsers keep these for a day+ without revalidation.
+/styles.css
+  Cache-Control: public, max-age=86400, immutable
+
+/app.js
+  Cache-Control: public, max-age=86400, immutable
+
+/banners/*
+  Cache-Control: public, max-age=86400, immutable
+
+/og/*
+  Cache-Control: public, max-age=86400, immutable
+
+/vendor/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/favicon.svg
+  Cache-Control: public, max-age=86400, immutable
+
+/downloads/*
+  Cache-Control: public, max-age=86400

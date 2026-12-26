@@ -1,6 +1,7 @@
-/* 팩트쇼핑 client script: simulator tabs + badge popovers, checklist (localStorage), share copy, todo anchors. */
+/* 팩트쇼핑 client script: simulator tabs + badge popovers, checklist (localStorage), share copy, todo anchors, v4.2 price/review hydration. */
 (function () {
   "use strict";
+  var FBH = null; // v4.2 hydration controller (assigned at the bottom of this IIFE)
 
   // ---------- toast ----------
   var toastEl = null;
@@ -332,39 +333,43 @@
 
   // ---------- 오늘의 비교: 예측 → 공개 (localStorage factbadge.duel.v1, 당일 한정) ----------
   function todayKst() { return new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10); }
-  document.querySelectorAll("[data-widget='duel']").forEach(function (w) {
-    var box = w.querySelector(".duel-cmp");
-    if (!box) return;
-    var sides = Array.prototype.slice.call(box.querySelectorAll(".dc-side"));
-    var hint = w.querySelector("[data-dc-hint]");
-    var duelId = box.getAttribute("data-duel") || "";
-    var date = box.getAttribute("data-duel-date") || "";
-    var KEY = "factbadge.duel.v1";
-    function reveal(choice, save) {
-      box.classList.add("is-revealed");
-      sides.forEach(function (s) {
-        var picked = s.getAttribute("data-duel-pick") === choice;
-        s.classList.toggle("is-picked", picked);
-        s.setAttribute("aria-pressed", picked ? "true" : "false");
-      });
-      if (hint) hint.hidden = true;
-      w.setAttribute("data-duel-choice", choice);
-      if (save) {
-        try { localStorage.setItem(KEY, JSON.stringify({ date: date || todayKst(), duel: duelId, choice: choice })); } catch (e) { /* private */ }
-      }
-    }
-    sides.forEach(function (s) {
-      s.addEventListener("click", function () { reveal(s.getAttribute("data-duel-pick"), true); });
-    });
-    if (date && date === todayKst()) {
-      try {
-        var saved = JSON.parse(localStorage.getItem(KEY) || "null");
-        if (saved && saved.date === date && saved.duel === duelId && sides.some(function (s) { return s.getAttribute("data-duel-pick") === saved.choice; })) {
-          reveal(saved.choice, false);
+  function initDuelWidgets() {
+    document.querySelectorAll("[data-widget='duel']").forEach(function (w) {
+      var box = w.querySelector(".duel-cmp");
+      if (!box || box.getAttribute("data-duel-bound") === "1") return;
+      box.setAttribute("data-duel-bound", "1");
+      var sides = Array.prototype.slice.call(box.querySelectorAll(".dc-side"));
+      var hint = w.querySelector("[data-dc-hint]");
+      var duelId = box.getAttribute("data-duel") || "";
+      var date = box.getAttribute("data-duel-date") || "";
+      var KEY = "factbadge.duel.v1";
+      function reveal(choice, save) {
+        box.classList.add("is-revealed");
+        sides.forEach(function (s) {
+          var picked = s.getAttribute("data-duel-pick") === choice;
+          s.classList.toggle("is-picked", picked);
+          s.setAttribute("aria-pressed", picked ? "true" : "false");
+        });
+        if (hint) hint.hidden = true;
+        w.setAttribute("data-duel-choice", choice);
+        if (save) {
+          try { localStorage.setItem(KEY, JSON.stringify({ date: date || todayKst(), duel: duelId, choice: choice })); } catch (e) { /* private */ }
         }
-      } catch (e) { /* ignore */ }
-    }
-  });
+      }
+      sides.forEach(function (s) {
+        s.addEventListener("click", function () { reveal(s.getAttribute("data-duel-pick"), true); });
+      });
+      if (date && date === todayKst()) {
+        try {
+          var saved = JSON.parse(localStorage.getItem(KEY) || "null");
+          if (saved && saved.date === date && saved.duel === duelId && sides.some(function (s) { return s.getAttribute("data-duel-pick") === saved.choice; })) {
+            reveal(saved.choice, false);
+          }
+        } catch (e) { /* ignore */ }
+      }
+    });
+  }
+  initDuelWidgets();
 
   // ---------- 최근 찾아본 제품 기록 (localStorage factbadge.recents) ----------
   (function () {
@@ -386,7 +391,7 @@
   })();
 
   // ---------- 홈 추천 위젯: 최근 찾아본 제품과 같은 카테고리 상위 제품으로 동적 갱신 ----------
-  (function () {
+  function applyRecentsReco() {
     var w = document.querySelector("[data-widget='reco']");
     var dataEl = document.getElementById("v4-reco-data");
     if (!w || !dataEl) return;
@@ -428,6 +433,7 @@
       var a = document.createElement("a");
       a.className = "vw-price";
       a.setAttribute("data-price", "compare");
+      a.setAttribute("data-price-q", pick.n);
       a.href = "https://search.shopping.naver.com/search/all?query=" + encodeURIComponent(pick.n);
       a.target = "_blank";
       a.rel = "noopener";
@@ -436,7 +442,11 @@
       priceEl.innerHTML = "";
       priceEl.appendChild(a);
     }
-  })();
+    // v4.2: let the hydration controller know this pick's price is also needed.
+    window.__fbRecentsPick = pick.n;
+    if (FBH && FBH.ready) FBH.addPrice(pick.n);
+  }
+  applyRecentsReco();
 
   // ---------- 저장한 제품 (북마크) — localStorage factbadge.v1.bookmarks ----------
   function readBookmarks() {
@@ -534,16 +544,21 @@
   });
 
   // ---------- v4 check: 최저가 안내 (i) ----------
-  document.querySelectorAll("[data-ck-info]").forEach(function (btn) {
-    var pop = document.getElementById(btn.getAttribute("aria-controls") || "ck-info-pop");
-    if (!pop) return;
-    btn.addEventListener("click", function (ev) {
-      ev.stopPropagation();
-      var willOpen = pop.hasAttribute("hidden");
-      if (willOpen) pop.removeAttribute("hidden"); else pop.setAttribute("hidden", "");
-      btn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+  function initCkInfo() {
+    document.querySelectorAll("[data-ck-info]").forEach(function (btn) {
+      if (btn.getAttribute("data-ck-info-bound") === "1") return;
+      btn.setAttribute("data-ck-info-bound", "1");
+      var pop = document.getElementById(btn.getAttribute("aria-controls") || "ck-info-pop");
+      if (!pop) return;
+      btn.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        var willOpen = pop.hasAttribute("hidden");
+        if (willOpen) pop.removeAttribute("hidden"); else pop.setAttribute("hidden", "");
+        btn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+      });
     });
-  });
+  }
+  initCkInfo();
   document.addEventListener("click", function (ev) {
     document.querySelectorAll("[data-ck-info-pop]").forEach(function (pop) {
       if (pop.hasAttribute("hidden")) return;
@@ -555,36 +570,274 @@
   });
 
   // ---------- v4 check: 점수 분석 카드 → 인라인 상세 패널 (팝업/모달 없음) ----------
-  document.querySelectorAll("[data-ck-cards]").forEach(function (grid) {
-    var wrap = grid.parentElement;
-    var panelsBox = wrap ? wrap.querySelector("[data-ck-panels]") : null;
-    if (!panelsBox) return;
-    var cards = Array.prototype.slice.call(grid.querySelectorAll("[data-ck-card]"));
-    var panels = Array.prototype.slice.call(panelsBox.querySelectorAll("[data-ck-panel]"));
-    var currentKey = null;
-    function open(key) {
-      currentKey = key;
-      cards.forEach(function (c) {
-        var on = c.getAttribute("data-ck-card") === key;
-        c.classList.toggle("is-open", on);
-        c.setAttribute("aria-expanded", on ? "true" : "false");
-      });
-      panels.forEach(function (p) { p.hidden = p.getAttribute("data-ck-panel") !== key; });
-      panelsBox.hidden = !key;
-      if (key) {
-        panelsBox.classList.remove("is-swap");
-        void panelsBox.offsetWidth;
-        panelsBox.classList.add("is-swap");
+  function initCkAnalysis() {
+    document.querySelectorAll("[data-ck-cards]").forEach(function (grid) {
+      if (grid.getAttribute("data-ck-bound") === "1") return;
+      grid.setAttribute("data-ck-bound", "1");
+      var wrap = grid.parentElement;
+      var panelsBox = wrap ? wrap.querySelector("[data-ck-panels]") : null;
+      if (!panelsBox) return;
+      var cards = Array.prototype.slice.call(grid.querySelectorAll("[data-ck-card]"));
+      var panels = Array.prototype.slice.call(panelsBox.querySelectorAll("[data-ck-panel]"));
+      var currentKey = null;
+      function open(key) {
+        currentKey = key;
+        cards.forEach(function (c) {
+          var on = c.getAttribute("data-ck-card") === key;
+          c.classList.toggle("is-open", on);
+          c.setAttribute("aria-expanded", on ? "true" : "false");
+        });
+        panels.forEach(function (p) { p.hidden = p.getAttribute("data-ck-panel") !== key; });
+        panelsBox.hidden = !key;
+        if (key) {
+          panelsBox.classList.remove("is-swap");
+          void panelsBox.offsetWidth;
+          panelsBox.classList.add("is-swap");
+        }
       }
-    }
-    cards.forEach(function (c) {
-      c.addEventListener("click", function () {
-        var key = c.getAttribute("data-ck-card");
-        open(currentKey === key ? null : key);
+      cards.forEach(function (c) {
+        c.addEventListener("click", function () {
+          var key = c.getAttribute("data-ck-card");
+          open(currentKey === key ? null : key);
+        });
+      });
+      panelsBox.querySelectorAll("[data-ck-panel-close]").forEach(function (b) {
+        b.addEventListener("click", function () { open(null); });
       });
     });
-    panelsBox.querySelectorAll("[data-ck-panel-close]").forEach(function (b) {
-      b.addEventListener("click", function () { open(null); });
-    });
-  });
+  }
+  initCkAnalysis();
+
+  // ================= v4.2: 비동기 가격·리뷰 하이드레이션 =================
+  // SSR은 캐시 hit 가격만 주입한다. 캐시 miss 상품명은 여기서 /api/price·/api/reviews로
+  // 화면에 보이는 것부터(동시성 4, IntersectionObserver) 가져와 캐시에 쌓고,
+  // 서버가 같은 빌더로 다시 그린 /api/fragments 조각으로 가격·점수·후기 영역만 교체한다.
+  (function () {
+    var el = document.getElementById("fb-hydrate");
+    if (!el) return;
+    var H = null;
+    try { H = JSON.parse(el.textContent || "null"); } catch (e) { H = null; }
+    if (!H || !((H.price && H.price.length) || (H.reviews && H.reviews.length))) return;
+    try { if (new URLSearchParams(location.search).get("sim") === "error") return; } catch (e) { /* ignore */ }
+
+    var CONCURRENCY = 4;
+    var DEBOUNCE_MS = 140;
+    var SS_KEY = "factbadge.pricecache.v2";
+    var ss = {};
+    try { ss = JSON.parse(sessionStorage.getItem(SS_KEY) || "{}") || {}; } catch (e) { ss = {}; }
+    var tasks = [];
+    var byKey = {};
+    var active = 0;
+    var stopped = false;
+    var consecErr = 0;
+    var dirtyTimer = null;
+    var fragInFlight = false;
+    var fragAgain = false;
+    var observer = null;
+    var observed = {};
+    var gotAny = false;
+
+    function tkey(kind, name) { return kind + "::" + name; }
+    function ssTtl(kind, v) {
+      if (!v) return 0;
+      if (v.error) return 30 * 1000;
+      if (kind === "price") return v.matched ? 10 * 60 * 1000 : 3 * 60 * 1000;
+      return ((v.reviews && v.reviews.length) || (v.videos && v.videos.length)) ? 10 * 60 * 1000 : 3 * 60 * 1000;
+    }
+    function cachedResult(kind, name) {
+      var e = ss[tkey(kind, name)];
+      if (!e || !e.v) return null;
+      if (Date.now() - (e.at || 0) > ssTtl(kind, e.v)) return null;
+      return e.v;
+    }
+    function storeResult(kind, name, v) {
+      var now = Date.now();
+      ss[tkey(kind, name)] = { at: now, v: v };
+      var keys = Object.keys(ss);
+      if (keys.length > 40) {
+        keys.sort(function (a, b) { return (ss[a].at || 0) - (ss[b].at || 0); });
+        for (var i = 0; i < keys.length - 40; i++) delete ss[keys[i]];
+      }
+      try { sessionStorage.setItem(SS_KEY, JSON.stringify(ss)); } catch (e) { /* private */ }
+    }
+    function addTask(kind, name) {
+      if (!name) return false;
+      var k = tkey(kind, name);
+      if (byKey[k]) return false;
+      var t = { kind: kind, name: name, key: k, state: "wait", el: null };
+      byKey[k] = t;
+      tasks.push(t);
+      var cached = cachedResult(kind, name);
+      if (cached) { t.state = "done"; gotAny = true; }
+      return true;
+    }
+
+    (H.price || []).forEach(function (n) { addTask("price", n); });
+    (H.reviews || []).forEach(function (n) { addTask("reviews", n); });
+    if (window.__fbRecentsPick) addTask("price", window.__fbRecentsPick);
+    if (!tasks.length) return;
+
+    FBH = {
+      ready: true,
+      addPrice: function (n) {
+        var added = addTask("price", n);
+        if (!added) return;
+        if (cachedResult("price", n)) { scheduleFragments(); return; }
+        observeWaiting();
+        pump();
+      },
+    };
+
+    function setVisible(t) {
+      if (t.state === "wait") t.state = "vis";
+    }
+    function observeWaiting() {
+      var waiting = tasks.filter(function (t) { return t.state === "wait"; });
+      if (!waiting.length) return;
+      if (typeof IntersectionObserver !== "function") {
+        waiting.forEach(setVisible);
+        return;
+      }
+      if (!observer) {
+        observer = new IntersectionObserver(function (entries) {
+          entries.forEach(function (en) {
+            if (!en.isIntersecting) return;
+            var name = en.target.getAttribute("data-price-q");
+            if (!name) return;
+            observer.unobserve(en.target);
+            tasks.forEach(function (t) { if (t.name === name) setVisible(t); });
+            pump();
+          });
+        }, { rootMargin: "240px 0px" });
+      }
+      // map name → first element currently in DOM carrying data-price-q
+      var nodes = document.querySelectorAll("[data-price-q]");
+      var wanted = {};
+      waiting.forEach(function (t) { if (t.kind === "price") wanted[t.name] = true; });
+      var seen = {};
+      Array.prototype.forEach.call(nodes, function (n) {
+        var nm = n.getAttribute("data-price-q");
+        if (!wanted[nm] || seen[nm]) return;
+        seen[nm] = true;
+        observer.observe(n);
+        observed[nm] = true;
+      });
+      // names without any DOM anchor → fetch right away
+      waiting.forEach(function (t) {
+        if (t.kind !== "price") { setVisible(t); return; }
+        if (!seen[t.name]) setVisible(t);
+      });
+      pump();
+    }
+
+    function pump() {
+      if (stopped || active >= CONCURRENCY) return;
+      var next = null;
+      for (var i = 0; i < tasks.length; i++) {
+        if (tasks[i].state === "vis") { next = tasks[i]; break; }
+      }
+      if (!next) return;
+      next.state = "run";
+      active++;
+      runTask(next);
+      if (active < CONCURRENCY) pump();
+    }
+
+    function runTask(t) {
+      var url = t.kind === "price"
+        ? "/api/price?q=" + encodeURIComponent(t.name)
+        : "/api/reviews?q=" + encodeURIComponent(t.name);
+      fetch(url, { headers: { "Accept": "application/json" } })
+        .then(function (r) { return r.json().catch(function () { return { error: "parse" }; }); })
+        .then(function (data) { settle(t, data || { error: "parse" }); })
+        .catch(function () { settle(t, { error: "network" }); });
+    }
+
+    function settle(t, data) {
+      active--;
+      t.state = "done";
+      var isErr = !!(data && data.error);
+      if (isErr) consecErr++; else consecErr = 0;
+      if (!isErr) { storeResult(t.kind, t.name, data); gotAny = true; }
+      if (t.kind === "price" && window.__fbRecentsPick === t.name) updateRecentsPrice(t.name, data);
+      if (consecErr >= 2) stopped = true; // 서버/한도 오류가 반복되면 크레딧 · 요청 낭비를 멈춘다
+      if (!isErr || gotAny) scheduleFragments();
+      pump();
+    }
+
+    function updateRecentsPrice(name, price) {
+      var a = document.querySelector(".vw-card.vw-reco .vw-price, .ex-reco .vw-price, .ex-reco .ex-reco-price a");
+      if (!a || !price || !price.configured || !price.matched || !price.amount) return;
+      var won = String(Math.round(Number(price.amount))).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + " 원";
+      a.classList.add("is-live");
+      a.setAttribute("data-price", "live");
+      if (price.link) a.setAttribute("href", price.link);
+      a.textContent = won + " 부터";
+    }
+
+    function scheduleFragments() {
+      if (dirtyTimer || stopped && !gotAny) return;
+      dirtyTimer = setTimeout(function () { dirtyTimer = null; flushFragments(); }, DEBOUNCE_MS);
+    }
+
+    function flushFragments() {
+      if (fragInFlight) { fragAgain = true; return; }
+      fragInFlight = true;
+      var path = location.pathname + location.search;
+      fetch("/api/fragments?path=" + encodeURIComponent(path), { headers: { "Accept": "application/json" } })
+        .then(function (r) { if (!r.ok) throw new Error("frag " + r.status); return r.json(); })
+        .then(function (res) { applyFragments(res); })
+        .catch(function () { /* keep SSR markup */ })
+        .then(function () {
+          fragInFlight = false;
+          if (fragAgain) { fragAgain = false; flushFragments(); }
+        });
+    }
+
+    function applyFragments(res) {
+      if (!res || !res.fragments) return;
+      var recoEl = document.querySelector("[data-widget='reco']");
+      var recentsMode = !!(recoEl && recoEl.getAttribute("data-reco-mode") === "recent");
+      // capture interactive state before swapping
+      var openCard = document.querySelector("[data-ck-card].is-open");
+      var openPanelKey = openCard ? openCard.getAttribute("data-ck-card") : null;
+      var infoPop = document.querySelector("[data-ck-info-pop]");
+      var infoOpen = !!(infoPop && !infoPop.hasAttribute("hidden"));
+      var swap = function (name, html) {
+        if (typeof html !== "string") return;
+        var cur = document.querySelector('[data-frag="' + name + '"]');
+        if (!cur) return;
+        var tpl = document.createElement("template");
+        tpl.innerHTML = html.trim();
+        var first = tpl.content.firstElementChild;
+        if (!first) return;
+        cur.replaceWith(first);
+      };
+      Object.keys(res.fragments).forEach(function (k) {
+        // recents-mode recommendation card is rebuilt from reco-data just below — keep it in place.
+        if (recentsMode && (k === "reco" || k === "ex-reco")) return;
+        swap(k, res.fragments[k]);
+      });
+      if (res.attrs && typeof res.attrs.bookmarkScore === "string") {
+        var bm = document.querySelector("[data-bookmark-toggle]");
+        if (bm) bm.setAttribute("data-bm-score", res.attrs.bookmarkScore);
+      }
+      initDuelWidgets();
+      initCkInfo();
+      initCkAnalysis();
+      applyRecentsReco();
+      if (openPanelKey) {
+        var card = document.querySelector('[data-ck-card="' + openPanelKey + '"]');
+        if (card) card.click();
+      }
+      if (infoOpen) {
+        var ib = document.querySelector("[data-ck-info]");
+        if (ib) ib.click();
+      }
+      observeWaiting();
+    }
+
+    observeWaiting();
+    if (gotAny) scheduleFragments();
+  })();
 })();

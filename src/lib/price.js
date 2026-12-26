@@ -11,9 +11,30 @@
 // Legacy note: Naver Shopping Search Open API (openapi.naver.com/v1/search/shop.json) ended on
 // 2026-07-31 and has no replacement. NAVER_CLIENT_ID / NAVER_CLIENT_SECRET are no longer used.
 import { cleanQuery, norm, tokens } from "./data.js";
+import { isBrandName } from "./brands.js";
 
 const CACHE_ORIGIN = "https://cache.factshop.internal";
 const CACHE_VERSION = "v7"; // v7: 2026-12-26 adds 키트/한쪽구매/단품 accessory wording to the title filter
+
+// v4.2: isolate-memory LRU (15m, bounded) — avoids Cache API / KV round-trips for hot requests.
+// Only configured, non-error results are stored (never unconfigured stubs or API errors).
+const MEM_TTL_MS = 15 * 60 * 1000;
+const MEM_MAX = 500;
+const memStore = new Map();
+function memGet(name) {
+  const k = norm(name) || "empty";
+  const e = memStore.get(k);
+  if (!e) return null;
+  if (e.exp < Date.now()) { memStore.delete(k); return null; }
+  return e.v;
+}
+function memSet(name, v, ttlSec) {
+  if (!v || !v.configured || v.error) return;
+  const k = norm(name) || "empty";
+  if (memStore.size >= MEM_MAX) { const first = memStore.keys().next().value; memStore.delete(first); }
+  memStore.set(k, { exp: Date.now() + Math.min((Number(ttlSec) || PRICE_NOT_FOUND_TTL) * 1000, MEM_TTL_MS), v });
+}
+export function clearPriceMemCache() { memStore.clear(); }
 
 export const PRICE_TTL = 259200;          // 72h — matched results (Cache API + KV)
 export const PRICE_NOT_FOUND_TTL = 1800;  // 30m — successful response but no exact product match
@@ -102,6 +123,22 @@ export function fallbackPrice(name, env, extra = {}) {
     source: null, provider: PRICE_PROVIDER,
     cached: false, cacheSource: null, cacheTtlSeconds: 0,
     error: null, retryable: false, note,
+    ...extra,
+  };
+}
+
+/**
+ * Pure brand name query (이케아 · 나이키 · 애플 …) → no Serper call at all.
+ * A brand is not one product, so a single “lowest price” would be a wrong match (e.g. 이케아 → 2,500원 물조리개).
+ * Returns { ok:true, isBrand:true, lowest:null, … } immediately (0 credits).
+ */
+export function brandPrice(name, env, extra = {}) {
+  const q = String(name || "").trim();
+  return {
+    ...fallbackPrice(q, env, {
+      isBrand: true, brand: true, lowest: null,
+      note: "브랜드명은 단일 제품이 아니어서 최저가를 조회하지 않아요. 공식몰이나 대표 제품을 검색해 보세요.",
+    }),
     ...extra,
   };
 }
@@ -284,8 +321,74 @@ async function kvPut(env, name, obj, ttl) {
 }
 
 async function writeCache(env, name, obj, ttl) {
-  await cachePut(name, obj, ttl);
-  await kvPut(env, name, obj, ttl);
+  // v4.2: Cache API + KV in parallel. KV (free tier: 1,000 writes/day) only stores durable matches (≥1h);
+  // short negative entries (30m) live in Cache API + isolate memory only.
+  const jobs = [cachePut(name, obj, ttl)];
+  if (ttl >= 3600) jobs.push(kvPut(env, name, obj, ttl));
+  await Promise.all(jobs);
+}
+
+/**
+ * v4.2 — cache-only peek (never calls Serper): isolate memory → Cache API → KV.
+ * Used by SSR so HTML is never blocked by an external API call.
+ */
+export async function peekPrice(env, rawName) {
+  const name = cleanQuery(rawName);
+  if (!name) return null;
+  if (isBrandName(name)) return brandPrice(name, env);
+  if (!priceConfigured(env)) return null;
+  const m = memGet(name);
+  if (m) return { ...m, cached: true, cacheSource: "mem" };
+  const apiHit = await cacheGet(name);
+  if (apiHit) { memSet(name, apiHit, apiHit.cacheTtlSeconds || PRICE_NOT_FOUND_TTL); return { ...apiHit, cached: true, cacheSource: "cache-api" }; }
+  const kvHit = await kvGet(env, name);
+  if (kvHit) { memSet(name, kvHit, kvHit.cacheTtlSeconds || PRICE_NOT_FOUND_TTL); return { ...kvHit, cached: true, cacheSource: "kv" }; }
+  return null;
+}
+
+/**
+ * v4.2 — peek a batch of names with a time budget. Returns { prices, missing }.
+ * `missing` lists the names that need client-side /api/price hydration (never awaited in SSR).
+ */
+export async function peekPrices(env, names, opts = {}) {
+  const out = {};
+  const uniq = [...new Set((names || []).map((n) => String(n || "").trim()).filter(Boolean))].slice(0, opts.limit || 40);
+  if (!uniq.length) return { prices: out, missing: [] };
+  if (!priceConfigured(env)) {
+    // API key absent → client hydration could not do better; keep honest compare slots without hydration.
+    return { prices: out, missing: [] };
+  }
+  const settled = new Set();
+  const timeoutMs = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : 250;
+  let timer = null;
+  const tasks = uniq.map(async (n) => {
+    try {
+      const v = await peekPrice(env, n);
+      if (v) out[n] = v;
+    } catch { /* treat as miss */ }
+    settled.add(n);
+  });
+  await Promise.race([
+    Promise.all(tasks),
+    new Promise((resolve) => { timer = setTimeout(resolve, timeoutMs); }),
+  ]);
+  clearTimeout(timer);
+  // Brand names never need hydration (no price lookup by design).
+  const missing = uniq.filter((n) => !out[n] && !isBrandName(n));
+  return { prices: out, missing };
+}
+
+/** v4.2 — memory-aware lookup for /api/price: mem → lookupPrice (Cache API/KV/Serper) → mem. */
+export async function lookupPriceFast(env, rawName, opts = {}) {
+  const name = cleanQuery(rawName);
+  if (!name) return lookupPrice(env, rawName, opts);
+  if (!opts.noCache) {
+    const m = memGet(name);
+    if (m) return { ...m, cached: true, cacheSource: "mem" };
+  }
+  const res = await lookupPrice(env, rawName, opts);
+  if (res && res.configured && !res.error) memSet(name, res, res.cacheTtlSeconds || (res.matched ? PRICE_TTL : PRICE_NOT_FOUND_TTL));
+  return res;
 }
 
 /**
@@ -295,6 +398,8 @@ async function writeCache(env, name, obj, ttl) {
 export async function lookupPrice(env, rawName, opts = {}) {
   const name = cleanQuery(rawName);
   if (!name) return fallbackPrice("", env, { note: "가격을 조회할 상품명이 비어 있어요." });
+  // Pure brand name → never spend a Serper credit on a single “lowest price”.
+  if (isBrandName(name)) return brandPrice(name, env);
   if (!priceConfigured(env)) return fallbackPrice(name, env);
 
   if (!opts.noCache) {

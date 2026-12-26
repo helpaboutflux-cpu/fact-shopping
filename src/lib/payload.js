@@ -1,6 +1,6 @@
 // Normalise snapshot items and live GenRank API responses into one badge payload shape.
 import { SITE } from "./config.js";
-import { norm, cleanQuery, suggestItems, grEntityUrl, grQuestionUrl, grCategoryUrl } from "./data.js";
+import { norm, cleanQuery, suggestItems, grEntityUrl, grQuestionUrl, grCategoryUrl, isBrandEntry } from "./data.js";
 
 export const CHECKLISTS = {
   shop: ["최종 결제 금액(배송비·쿠폰) 확인", "배송 기간과 반품 조건 확인", "멤버십·구독 혜택은 실제 사용량으로 계산", "판매자·정품 여부 확인", "리뷰는 최근 3개월 위주로 확인"],
@@ -78,6 +78,7 @@ export function snapshotPayload(snap, item, extra = {}) {
     slug: item.slug,
     page: `/check/${item.slug}`,
     kind: item.kind,
+    isBrand: isBrandEntry(item),
     group: item.group,
     name: item.name,
     entityName: item.entityName || item.name,
