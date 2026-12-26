@@ -10,7 +10,7 @@
 //
 // Legacy note: Naver Shopping Search Open API (openapi.naver.com/v1/search/shop.json) ended on
 // 2026-07-31 and has no replacement. NAVER_CLIENT_ID / NAVER_CLIENT_SECRET are no longer used.
-import { cleanQuery, norm, tokens } from "./data.js";
+import { cleanQuery, norm, tokens, brandConflict, BRAND_GROUPS } from "./data.js";
 import { isBrandName } from "./brands.js";
 
 const CACHE_ORIGIN = "https://cache.factshop.internal";
@@ -163,7 +163,12 @@ export const ACCESSORY_WORDS = [
   // replacement parts / rental listings (e.g. "V11 V15 무선청소기 헤파 필터 교체용", "코드제로 렌탈")
   "필터", "먼지통", "교체용", "교체", "렌탈", "리스", "브러시", "배터리팩", "키링",
   "키트", "홈클리닝", "한쪽구매", "한쪽", "오른쪽 단품", "왼쪽 단품", "컴플리트",
+  // v4.5: screen-protector / game-key-card listings that leaked through with Korean-only guards
+  // (e.g. "갤럭시탭S10 FE … 액정1매 후면1매", "Switch 2 … game-key Card")
+  "액정", "게임키",
 ];
+// English accessory / consumable wording (word-boundary so "standard" is not "stand").
+const ACCESSORY_EN_RE = /\b(?:case|cover|protector|screen\s+protector|tempered(?:\s+glass)?|film|charger|cable|adapter|holder|strap|mount|sleeve|ear\s?tips?|keycaps?|replacement|game[- ]?key|game\s+key)\b/i;
 export const USED_WORDS = ["중고", "리퍼", "리퍼비시", "반품", "전시", "전시품", "개봉"];
 // Secondhand / refurb marketplaces show up as the mall (source) name — exclude them too unless the query asks for it.
 export const USED_MALL_WORDS = ["중고", "세컨", "리퍼", "번개", "당근", "전시", "반품"];
@@ -191,67 +196,174 @@ const BRAND_ALIASES = [
   ["애플", "apple"], ["삼성", "samsung"], ["엘지", "lg"], ["구글", "google"], ["소니", "sony"],
   ["다이슨", "dyson"], ["나이키", "nike"], ["아디다스", "adidas"], ["샤오미", "xiaomi"], ["레노버", "lenovo"],
   ["캐논", "canon"], ["보스", "bose"], ["앤커", "anker"], ["로지텍", "logitech"], ["필립스", "philips"],
+  // v4.5: more Korean↔English brand spellings that Google Shopping titles commonly mix.
+  ["가민", "garmin"], ["젠하이저", "sennheiser"], ["후지필름", "fujifilm"], ["니콘", "nikon"],
+  ["샥즈", "shokz"], ["파나소닉", "panasonic"], ["아식스", "asics"], ["뉴발란스", "newbalance"],
+  ["푸마", "puma"], ["허먼밀러", "hermanmiller"], ["브라운", "braun"], ["테팔", "tefal"],
 ];
 
-function tokenVariants(t) {
-  const out = new Set([t]);
-  for (const pair of BRAND_ALIASES) {
-    const norms = pair.map((w) => norm(w));
-    if (norms.includes(t)) for (const w of norms) out.add(w);
-  }
-  return [...out];
+// v4.5: model-word / generation aliases (Korea↔English product wording, abbreviations).
+// These are the SAME product word in another spelling — never a different model tier by themselves.
+const WORD_ALIASES = [
+  ["울트라", "ultra"], ["프로", "pro"], ["플러스", "plus"], ["미니", "mini"], ["맥스", "max"], ["라이트", "lite"],
+  ["갤럭시", "galaxy"], ["에어팟", "airpods"], ["아이폰", "iphone"], ["아이패드", "ipad"],
+  ["워치", "watch"], ["버즈", "buds"], ["맥북", "macbook"], ["스탠다드", "standard"],
+  ["quietcomfort", "qc"], ["이어버드", "earbuds"], ["이어폰", "earphone", "earphones"],
+  ["헤드폰", "headphone", "headphones"], ["헤드셋", "headset"], ["포러너", "forerunner"],
+  ["2세대", "2ndgen"], ["1세대", "1stgen"], ["3세대", "3rdgen"], ["4세대", "4thgen"],
+];
+
+const ALIAS_MAP = new Map();
+for (const group of [...BRAND_ALIASES, ...WORD_ALIASES]) {
+  const ns = group.map(norm).filter(Boolean);
+  for (const n of ns) ALIAS_MAP.set(n, [...new Set([...(ALIAS_MAP.get(n) || [n]), ...ns])]);
 }
 
-function parseOffer(raw, query) {
+// Brand tokens (삼성 · apple · 갤럭시 · 에어팟 …) may be omitted by a store title when every model
+// token is present (e.g. "갤럭시 버즈4 프로" for "Samsung Galaxy Buds 4 Pro").
+const BRAND_TOKEN_SET = new Set();
+for (const g of BRAND_GROUPS) for (const w of g.words) BRAND_TOKEN_SET.add(norm(w));
+for (const pair of BRAND_ALIASES) for (const w of pair) BRAND_TOKEN_SET.add(norm(w));
+
+function tokenVariants(t) {
+  return ALIAS_MAP.get(t) || [t];
+}
+
+// "2nd Gen" / "3rd generation" → "2세대" / "3세대" so the token variants line up with Korean titles.
+function queryText(q) {
+  return String(q || "").normalize("NFKC")
+    .replace(/\b(\d+)(?:st|nd|rd|th)\s*gen(?:eration)?\b/gi, "$1세대");
+}
+
+/**
+ * Does an offer title really name this query? (accessory / used / rental / brand-conflict guarded)
+ *  - every query token must appear (same-word Korean↔English aliases allowed), or
+ *  - only the brand token(s) are missing while EVERY model token matched (2+ of them).
+ * opts.guardQuery: the original product name (accessory words the name itself contains are allowed).
+ * opts.requiredDigits: digits from a stripped bracket (e.g. “(Garmin Forerunner 165)” → 165) that must appear.
+ */
+export function offerTitleMatches(title, query, opts = {}) {
+  if (!title) return false;
+  const nt = String(title).toLowerCase();
+  const guardQ = String(opts.guardQuery ?? query ?? "").toLowerCase();
+  for (const w of ACCESSORY_WORDS) if (nt.includes(w) && !guardQ.includes(w)) return false;
+  if (ACCESSORY_EN_RE.test(nt) && !ACCESSORY_EN_RE.test(guardQ)) return false;
+  for (const w of USED_WORDS) if (nt.includes(w) && !guardQ.includes(w)) return false;
+  // Brand conflict guard — a Xiaomi query must never accept an iPhone listing (and vice versa).
+  if (brandConflict(query, title)) return false;
+  if (opts.guardQuery && opts.guardQuery !== query && brandConflict(opts.guardQuery, title)) return false;
+  const tnorm = norm(title);
+  if (Array.isArray(opts.requiredDigits) && opts.requiredDigits.length) {
+    if (!opts.requiredDigits.every((d) => tnorm.includes(String(d)))) return false;
+  }
+  const qt = tokens(queryText(query)).map(norm).filter(Boolean);
+  if (!qt.length) return false;
+  let matched = 0, nonBrand = 0, nonBrandMatched = 0, brandMissing = 0;
+  for (const t of qt) {
+    const hit = tokenVariants(t).some((v) => tnorm.includes(v));
+    if (hit) matched++;
+    if (BRAND_TOKEN_SET.has(t)) { if (!hit) brandMissing++; }
+    else { nonBrand++; if (hit) nonBrandMatched++; }
+  }
+  if (matched === qt.length) return true;
+  if (brandMissing > 0 && nonBrand >= 2 && nonBrandMatched === nonBrand) return true;
+  return false;
+}
+
+function offerMallAllowed(raw, guardQ) {
+  const mallName = String(raw.source || raw.mallName || raw.mall_name || "Google Shopping").trim() || "Google Shopping";
+  const ml = mallName.toLowerCase();
+  for (const w of USED_MALL_WORDS) if (ml.includes(w) && !guardQ.includes(w)) return null;
+  return mallName;
+}
+
+function validImageUrl(u) {
+  const s = String(u || "").trim();
+  return /^https?:\/\//i.test(s) ? s : null;
+}
+
+function parseOffer(raw, query, opts = {}) {
   if (!raw || typeof raw !== "object") return null;
   const price = parseKrwPrice(raw.price) ?? parseKrwPrice(raw.lprice) ?? parseKrwPrice(raw.hprice);
   if (!price) return null;
   const title = cleanOfferTitle(raw.title);
   if (!title) return null;
-  const nt = title.toLowerCase();
-  const q = String(query || "").toLowerCase();
-  for (const w of ACCESSORY_WORDS) if (nt.includes(w) && !q.includes(w)) return null;
-  for (const w of USED_WORDS) if (nt.includes(w) && !q.includes(w)) return null;
-  const mallName = String(raw.source || raw.mallName || raw.mall_name || "Google Shopping").trim() || "Google Shopping";
-  const ml = mallName.toLowerCase();
-  for (const w of USED_MALL_WORDS) if (ml.includes(w) && !q.includes(w)) return null;
-  const qt = tokens(cleanQuery(query)).map(norm).filter(Boolean);
-  if (!qt.length) return null;
-  const tnorm = norm(title);
-  let matched = 0;
-  for (const t of qt) {
-    if (tokenVariants(t).some((v) => tnorm.includes(v))) matched++;
-  }
-  const ratio = matched / qt.length;
-  // Strict: every product token must appear in the offer title (brand synonyms like 애플↔apple allowed).
-  // A case/filter/variant listing that drops a token (e.g. ‘선스틱’ for ‘선크림’) is rejected → honest 가격 비교 fallback.
-  if (matched === 0 || ratio < 1) return null;
+  const guardQ = String(opts.guardQuery ?? query ?? "").toLowerCase();
+  const mallName = offerMallAllowed(raw, guardQ);
+  if (!mallName) return null;
+  if (!offerTitleMatches(title, query, opts)) return null;
   const rating = numOrNull(raw.rating);
   const ratingCount = numOrNull(raw.ratingCount);
+  const qt = tokens(queryText(query)).map(norm).filter(Boolean);
   return {
     price, priceText: formatWon(price), title,
     mall: mallName,
     link: raw.link || raw.productLink || null,
-    image: raw.imageUrl || raw.image || null,
+    image: validImageUrl(raw.imageUrl || raw.image || raw.thumbnail || raw.thumbnailUrl),
     rating: rating !== null && rating > 0 ? rating : null,
     ratingCount: ratingCount !== null && ratingCount >= 0 ? Math.round(ratingCount) : null,
     delivery: deliveryText(raw.delivery),
     merchantOffers: raw.offers !== undefined && raw.offers !== null && typeof raw.offers !== "object" ? String(raw.offers) : null,
     productId: raw.productId || null,
     position: numOrNull(raw.position),
-    score: ratio,
+    score: qt.length ? 1 : 0,
   };
 }
 
 /** Pick offers whose title really names the queried product (no cases/used goods), lowest first. */
-export function pickBestOffers(items, query) {
+export function pickBestOffers(items, query, opts = {}) {
   const accepted = [];
   for (const raw of items || []) {
-    const o = parseOffer(raw, query);
+    const o = parseOffer(raw, query, opts);
     if (o) accepted.push(o);
   }
   accepted.sort((a, b) => a.price - b.price || b.score - a.score || (a.position ?? 99) - (b.position ?? 99));
   return accepted;
+}
+
+/**
+ * v4.5: photo-only match. When the strict price filter rejects every offer (e.g. the price field is
+ * not a KRW number) we still accept the SAME product's Google Shopping thumbnail — same title guard
+ * (accessories / used / rental / brand-conflict excluded), no price involved → no invented number.
+ */
+export function pickProductImage(items, query, opts = {}) {
+  const guardQ = String(opts.guardQuery ?? query ?? "").toLowerCase();
+  const cands = [];
+  (items || []).forEach((raw, i) => {
+    if (!raw || typeof raw !== "object") return;
+    const title = cleanOfferTitle(raw.title);
+    if (!title) return;
+    const img = validImageUrl(raw.imageUrl || raw.image || raw.thumbnail || raw.thumbnailUrl);
+    if (!img) return;
+    const mall = offerMallAllowed(raw, guardQ);
+    if (!mall) return;
+    if (!offerTitleMatches(title, query, opts)) return;
+    cands.push({ image: img, mall, title, link: raw.link || raw.productLink || null, position: numOrNull(raw.position) ?? (i + 1) });
+  });
+  if (!cands.length) return null;
+  cands.sort((a, b) => a.position - b.position);
+  return cands[0];
+}
+
+const FALLBACK_NOISE = /(?:^|\s)(?:시리즈|계열|라인|신제품|최신형|국내정품|정품|공식몰|공식)(?=\s|$)/g;
+
+/**
+ * v4.5: one simplified second Serper query when the full product name matched nothing —
+ * drops bracket notes / generic suffix words ("… 시리즈", "정품") but keeps 2+ tokens and
+ * carries any 2+ digit model number from the removed bracket as requiredDigits.
+ * Returns null when there is nothing meaningful to simplify.
+ */
+export function fallbackShoppingQuery(rawName) {
+  const orig = cleanQuery(rawName);
+  if (!orig) return null;
+  const removed = [];
+  let s = orig.replace(/[\(\[\{][^\)\]\}]*[\)\]\}]/g, (m) => { removed.push(m); return " "; });
+  s = s.replace(FALLBACK_NOISE, " ").replace(/\s+/g, " ").trim();
+  if (!s || norm(s) === norm(orig)) return null;
+  if (tokens(s).length < 2) return null;
+  const digits = [];
+  for (const m of removed.join(" ").matchAll(/\d{2,}/g)) digits.push(m[0]);
+  return { query: s, requiredDigits: [...new Set(digits)] };
 }
 
 /** Up to `max` alternatives from sellers other than the lowest-price seller (distinct malls). */
@@ -328,8 +440,19 @@ async function writeCache(env, name, obj, ttl) {
   await Promise.all(jobs);
 }
 
+/** v4.5: a cached entry written under an older guard is re-checked on read — if its title is an
+ * accessory/other-brand listing by today's rules, ignore the cache so the next lookup heals it. */
+function cachedEntryValid(name, e) {
+  if (!e || !e.configured || e.error) return true;
+  const guardQ = String(name || "").toLowerCase();
+  if (e.mall) for (const w of USED_MALL_WORDS) if (String(e.mall).toLowerCase().includes(w) && !guardQ.includes(w)) return false;
+  if (e.matched) return !!e.title && offerTitleMatches(e.title, name);
+  if (e.imageOnly && e.imageSource && e.imageSource.title) return offerTitleMatches(e.imageSource.title, name);
+  return true;
+}
+
 /**
- * v4.2 — cache-only peek (never calls Serper): isolate memory → Cache API → KV.
+ * v4.2 — cache-only peek (never calls Serper): isolate memory → Cache API + KV (parallel).
  * Used by SSR so HTML is never blocked by an external API call.
  */
 export async function peekPrice(env, rawName) {
@@ -338,11 +461,12 @@ export async function peekPrice(env, rawName) {
   if (isBrandName(name)) return brandPrice(name, env);
   if (!priceConfigured(env)) return null;
   const m = memGet(name);
-  if (m) return { ...m, cached: true, cacheSource: "mem" };
-  const apiHit = await cacheGet(name);
-  if (apiHit) { memSet(name, apiHit, apiHit.cacheTtlSeconds || PRICE_NOT_FOUND_TTL); return { ...apiHit, cached: true, cacheSource: "cache-api" }; }
-  const kvHit = await kvGet(env, name);
-  if (kvHit) { memSet(name, kvHit, kvHit.cacheTtlSeconds || PRICE_NOT_FOUND_TTL); return { ...kvHit, cached: true, cacheSource: "kv" }; }
+  if (m && cachedEntryValid(name, m)) return { ...m, cached: true, cacheSource: "mem" };
+  // v4.5: Cache API and KV in parallel — halves SSR peek latency so more cached photos land in the
+  // first HTML paint inside the SSR budget.
+  const [apiHit, kvHit] = await Promise.all([cacheGet(name), kvGet(env, name)]);
+  const hit = (apiHit && cachedEntryValid(name, apiHit)) ? apiHit : (kvHit && cachedEntryValid(name, kvHit)) ? kvHit : null;
+  if (hit) { memSet(name, hit, hit.cacheTtlSeconds || PRICE_NOT_FOUND_TTL); return { ...hit, cached: true, cacheSource: hit === apiHit ? "cache-api" : "kv" }; }
   return null;
 }
 
@@ -391,9 +515,51 @@ export async function lookupPriceFast(env, rawName, opts = {}) {
   return res;
 }
 
+/** One Serper Google Shopping POST. Never throws; returns { ok:true, data } or an honest error object. */
+async function serperShopping(apiKey, q, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let res;
+  try {
+    res = await fetch(SERPER_ENDPOINT, {
+      method: "POST",
+      headers: { "X-API-KEY": apiKey, "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ q, gl: "kr", hl: "ko", num: 10 }),
+      signal: controller.signal,
+    });
+  } catch (e) {
+    const aborted = !!(e && (e.name === "AbortError" || controller.signal.aborted));
+    return {
+      ok: false, error: aborted ? "timeout" : "network", retryable: true,
+      note: aborted
+        ? `Serper.dev Google Shopping 응답이 ${Math.round(timeoutMs / 1000) || 1}초 안에 오지 않아 가격 비교 링크로 표시해요.`
+        : "Serper.dev Google Shopping에 연결하지 못해 가격 비교 링크로 표시해요.",
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res.ok) {
+    let note;
+    if (res.status === 401 || res.status === 403) note = "Serper.dev API 키 인증에 실패해 가격 비교 링크로 표시해요.";
+    else if (res.status === 429) note = "Serper.dev Google Shopping 무료 요청 한도에 도달해 가격 비교 링크로 표시해요.";
+    else if (res.status >= 500) note = `Serper.dev Google Shopping 서버가 HTTP ${res.status} 오류를 반환해 가격 비교 링크로 표시해요.`;
+    else note = `Serper.dev Google Shopping이 HTTP ${res.status} 오류를 반환해 가격 비교 링크로 표시해요.`;
+    return { ok: false, error: `HTTP ${res.status}`, httpStatus: res.status, retryable: res.status === 429 || res.status >= 500, note };
+  }
+  let data = null;
+  try { data = await res.json(); } catch { /* handled below */ }
+  if (!data || !Array.isArray(data.shopping)) {
+    return { ok: false, error: "parse", note: "Serper.dev Google Shopping 응답을 해석하지 못해 가격 비교 링크로 표시해요." };
+  }
+  return { ok: true, data };
+}
+
 /**
  * Look up the lowest Google Shopping (Serper.dev) price for a product name.
  * 72h Cache API + KV cache. Never throws; falls back to compare links on any failure.
+ * v4.5: stricter brand-conflict guard kept, Korean↔English spelling aliases added, one simplified
+ * fallback query on a miss, and a photo-only result (imageOnly:true, no price) when only the
+ * thumbnail of the exact same product is available.
  */
 export async function lookupPrice(env, rawName, opts = {}) {
   const name = cleanQuery(rawName);
@@ -403,85 +569,97 @@ export async function lookupPrice(env, rawName, opts = {}) {
   if (!priceConfigured(env)) return fallbackPrice(name, env);
 
   if (!opts.noCache) {
-    const kvHit = await kvGet(env, name);
-    if (kvHit) return { ...kvHit, cached: true, cacheSource: "kv" };
-    const apiHit = await cacheGet(name);
-    if (apiHit) return { ...apiHit, cached: true, cacheSource: "cache-api" };
+    const [kvHit, apiHit] = await Promise.all([kvGet(env, name), cacheGet(name)]);
+    const cand = kvHit || apiHit;
+    const hit = cand && cachedEntryValid(name, cand) ? cand : null;
+    if (hit) return { ...hit, cached: true, cacheSource: kvHit ? "kv" : "cache-api" };
   }
 
   const apiKey = String(env.SERPER_API_KEY).trim();
   const timeoutMs = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : SERPER_TIMEOUT_MS;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let res;
-  try {
-    res = await fetch(SERPER_ENDPOINT, {
-      method: "POST",
-      headers: { "X-API-KEY": apiKey, "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ q: name, gl: "kr", hl: "ko", num: 10 }),
-      signal: controller.signal,
-    });
-  } catch (e) {
-    const aborted = !!(e && (e.name === "AbortError" || controller.signal.aborted));
-    return {
-      ...fallbackPrice(name, env),
-      error: aborted ? "timeout" : "network", retryable: true,
-      note: aborted
-        ? `Serper.dev Google Shopping 응답이 ${Math.round(timeoutMs / 1000) || 1}초 안에 오지 않아 가격 비교 링크로 표시해요.`
-        : "Serper.dev Google Shopping에 연결하지 못해 가격 비교 링크로 표시해요.",
-    };
-  } finally {
-    clearTimeout(timer);
+  const first = await serperShopping(apiKey, name, timeoutMs);
+  if (!first.ok) {
+    const out = { ...fallbackPrice(name, env), error: first.error, retryable: !!first.retryable, note: first.note, serperCalls: 1 };
+    if (first.httpStatus) out.httpStatus = first.httpStatus;
+    return out;
   }
 
-  if (!res.ok) {
-    let note;
-    if (res.status === 401 || res.status === 403) note = "Serper.dev API 키 인증에 실패해 가격 비교 링크로 표시해요.";
-    else if (res.status === 429) note = "Serper.dev Google Shopping 무료 요청 한도에 도달해 가격 비교 링크로 표시해요.";
-    else if (res.status >= 500) note = `Serper.dev Google Shopping 서버가 HTTP ${res.status} 오류를 반환해 가격 비교 링크로 표시해요.`;
-    else note = `Serper.dev Google Shopping이 HTTP ${res.status} 오류를 반환해 가격 비교 링크로 표시해요.`;
-    return {
-      ...fallbackPrice(name, env),
-      error: `HTTP ${res.status}`, httpStatus: res.status,
-      retryable: res.status === 429 || res.status >= 500, note,
-    };
-  }
+  const primaryItems = first.data.shopping;
+  let offers = pickBestOffers(primaryItems, name);
+  let usedQuery = name;
+  let usedItems = primaryItems;
+  let extraItems = [];
+  let fallbackInfo = null;
+  let serperCalls = 1;
 
-  let data = null;
-  try { data = await res.json(); } catch { /* handled below */ }
-  if (!data || !Array.isArray(data.shopping)) {
-    return { ...fallbackPrice(name, env), error: "parse", note: "Serper.dev Google Shopping 응답을 해석하지 못해 가격 비교 링크로 표시해요." };
-  }
-
-  const offers = pickBestOffers(data.shopping, name);
   if (!offers.length) {
-    const fb = {
-      ...fallbackPrice(name, env),
-      source: PRICE_SOURCE_LABEL, cacheTtlSeconds: PRICE_NOT_FOUND_TTL,
-      fetchedAt: new Date().toISOString(), resultCount: data.shopping.length,
-    };
-    await writeCache(env, name, fb, PRICE_NOT_FOUND_TTL);
-    return fb;
+    // One simplified second query (bracket notes / generic suffix words removed → 1 extra credit).
+    fallbackInfo = fallbackShoppingQuery(name);
+    if (fallbackInfo) {
+      serperCalls++;
+      const second = await serperShopping(apiKey, fallbackInfo.query, timeoutMs);
+      if (second.ok) {
+        extraItems = second.data.shopping;
+        const o2 = pickBestOffers(extraItems, fallbackInfo.query, { guardQuery: name, requiredDigits: fallbackInfo.requiredDigits });
+        if (o2.length) { offers = o2; usedQuery = fallbackInfo.query; usedItems = extraItems; }
+      }
+    }
   }
 
-  const best = offers[0];
-  const alternates = pickAlternateSellers(offers, 3).map(publicOffer);
-  const image = best.image || (offers.find((o) => o.image) || {}).image || null;
-  const out = {
-    ok: true, configured: true, query: name, matched: true,
-    amount: best.price, amountText: best.priceText,
-    mall: best.mall, title: best.title, link: best.link, image,
-    rating: best.rating ?? null, ratingCount: best.ratingCount ?? null, delivery: best.delivery ?? null,
-    offers: offers.slice(0, 3).map(publicOffer),
-    alternates,
-    links: priceLinks(name), fallbackLinks: priceLinks(name),
-    source: PRICE_SOURCE_LABEL, provider: PRICE_PROVIDER,
-    cached: false, cacheSource: null, error: null, retryable: false,
-    resultCount: data.shopping.length, fetchedAt: new Date().toISOString(), note: null,
-    cacheTtlSeconds: PRICE_TTL,
+  if (offers.length) {
+    const best = offers[0];
+    const alternates = pickAlternateSellers(offers, 3).map(publicOffer);
+    const imgOffer = best.image ? best : (offers.find((o) => o.image) || null);
+    const image = imgOffer ? imgOffer.image : null;
+    const out = {
+      ok: true, configured: true, query: name, matched: true,
+      amount: best.price, amountText: best.priceText,
+      mall: best.mall, title: best.title, link: best.link, image,
+      rating: best.rating ?? null, ratingCount: best.ratingCount ?? null, delivery: best.delivery ?? null,
+      offers: offers.slice(0, 3).map(publicOffer),
+      alternates,
+      links: priceLinks(name), fallbackLinks: priceLinks(name),
+      source: PRICE_SOURCE_LABEL, provider: PRICE_PROVIDER,
+      cached: false, cacheSource: null, error: null, retryable: false,
+      resultCount: usedItems.length, fetchedAt: new Date().toISOString(), note: null,
+      cacheTtlSeconds: PRICE_TTL,
+      usedQuery, imageOnly: false, serperCalls,
+      imageSource: image && imgOffer ? { mall: imgOffer.mall, title: imgOffer.title, link: imgOffer.link || null } : null,
+    };
+    await writeCache(env, name, out, PRICE_TTL);
+    return out;
+  }
+
+  // No price passed the strict guard → still fill the photo from an exact same-product thumbnail.
+  // Never invents a price; cached 72h so the same query is not paid for again.
+  let img = pickProductImage(primaryItems, name);
+  let imgUsedQuery = name;
+  if (!img && extraItems.length && fallbackInfo) {
+    img = pickProductImage(extraItems, fallbackInfo.query, { guardQuery: name, requiredDigits: fallbackInfo.requiredDigits });
+    if (img) imgUsedQuery = fallbackInfo.query;
+  }
+  if (img) {
+    const out = {
+      ...fallbackPrice(name, env),
+      configured: true, matched: false,
+      source: PRICE_SOURCE_LABEL, cacheTtlSeconds: PRICE_TTL,
+      fetchedAt: new Date().toISOString(), resultCount: primaryItems.length + extraItems.length,
+      image: img.image, imageOnly: true, usedQuery: imgUsedQuery, serperCalls,
+      imageSource: { mall: img.mall, title: img.title, link: img.link || null },
+      note: "가격은 일치하는 상품을 찾지 못했지만, 같은 제품의 상품 사진만 Google Shopping에서 가져왔어요. 가격은 비교 링크에서 확인하세요.",
+    };
+    await writeCache(env, name, out, PRICE_TTL);
+    return out;
+  }
+
+  const fb = {
+    ...fallbackPrice(name, env),
+    source: PRICE_SOURCE_LABEL, cacheTtlSeconds: PRICE_NOT_FOUND_TTL,
+    fetchedAt: new Date().toISOString(), resultCount: primaryItems.length + extraItems.length,
+    imageOnly: false, imageSource: null, usedQuery: null, serperCalls,
   };
-  await writeCache(env, name, out, PRICE_TTL);
-  return out;
+  await writeCache(env, name, fb, PRICE_NOT_FOUND_TTL);
+  return fb;
 }
 
 /** Resolve prices for a list of product names (bounded, parallel). Honest fallback when unconfigured. */

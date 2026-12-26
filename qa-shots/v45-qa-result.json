@@ -1,0 +1,133 @@
+{
+ "base": "https://factbadge.helpaboutflux.workers.dev",
+ "total": 25,
+ "passed": 25,
+ "failed": 0,
+ "results": [
+  {
+   "name": "desktop 1440: 24 catalog cards, 6 columns",
+   "ok": true,
+   "detail": "{'cards': 24, 'live': 22, 'imgs': 22, 'loaded': 17, 'cols': 6, 'brandCards': 0, 'wish': 24, 'idx': '01,02,03'}"
+  },
+  {
+   "name": "desktop 1440: product photos 22/24 (lazy below the fold)",
+   "ok": true,
+   "detail": "{'cards': 24, 'live': 22, 'imgs': 22, 'loaded': 17, 'cols': 6, 'brandCards': 0, 'wish': 24, 'idx': '01,02,03'}"
+  },
+  {
+   "name": "desktop 1440: zero brand-entry cards on first page",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "desktop 1440: wishlist(찜) button on every card",
+   "ok": true,
+   "detail": "24"
+  },
+  {
+   "name": "desktop 1440: index 01..24",
+   "ok": true,
+   "detail": "01,02,03"
+  },
+  {
+   "name": "desktop 1440: no console errors",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop 1440: no horizontal overflow",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "desktop 1440: no broken images",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "desktop 1440: reco card height matches banner (±4px)",
+   "ok": true,
+   "detail": "{'banner': 413, 'reco': 413, 'media': 148, 'recoImg': True, 'recoImgLoaded': True, 'gauge': 76, 'score': '68.7', 'more': True}"
+  },
+  {
+   "name": "desktop 1440: reco showcase photo + compact gauge + 상세 보기",
+   "ok": true,
+   "detail": "{'banner': 413, 'reco': 413, 'media': 148, 'recoImg': True, 'recoImgLoaded': True, 'gauge': 76, 'score': '68.7', 'more': True}"
+  },
+  {
+   "name": "desktop 1440: grid photos loaded after scroll ≥ 22",
+   "ok": true,
+   "detail": "{'cards': 24, 'live': 22, 'imgs': 22, 'loaded': 22, 'cols': 6, 'brandCards': 0, 'wish': 24, 'idx': '01,02,03'}"
+  },
+  {
+   "name": "desktop 1440: grid no broken images",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "desktop 1440: 찜 toggle sets aria-pressed + .is-on",
+   "ok": true,
+   "detail": "('true', True)"
+  },
+  {
+   "name": "DeX 1124: 4 columns",
+   "ok": true,
+   "detail": "4"
+  },
+  {
+   "name": "DeX 1124: photos 22/24 in DOM (lazy-loaded below the fold)",
+   "ok": true,
+   "detail": "{'cards': 24, 'live': 22, 'imgs': 22, 'loaded': 12, 'cols': 4, 'brandCards': 0, 'wish': 24, 'idx': '01,02,03'}"
+  },
+  {
+   "name": "DeX 1124: no console errors / overflow",
+   "ok": true,
+   "detail": "([], 0)"
+  },
+  {
+   "name": "DeX 1124: reco card height matches banner (±4px)",
+   "ok": true,
+   "detail": "{'banner': 410, 'reco': 410, 'media': 148}"
+  },
+  {
+   "name": "mobile 390: 2 columns",
+   "ok": true,
+   "detail": "2"
+  },
+  {
+   "name": "mobile 390: no console errors / overflow",
+   "ok": true,
+   "detail": "([], 0)"
+  },
+  {
+   "name": "mobile 390: photos loaded ≥ 22/24 after scroll",
+   "ok": true,
+   "detail": "{'cards': 24, 'live': 22, 'imgs': 22, 'loaded': 22, 'cols': 2, 'brandCards': 0, 'wish': 24, 'idx': '01,02,03'}"
+  },
+  {
+   "name": "dark: obsidian canvas #0F1115",
+   "ok": true,
+   "detail": "rgb(15, 17, 21)"
+  },
+  {
+   "name": "dark: no console errors / overflow",
+   "ok": true,
+   "detail": "([], 0)"
+  },
+  {
+   "name": "/check/airpods-pro-3: v4 PDP markup intact (ck-wrap · ck-hero · ck-price · 6 cards · ck-compare)",
+   "ok": true,
+   "detail": "{'wrap': True, 'hero': True, 'price': True, 'cards': 6, 'cmp': True, 'bodyClass': 'page-check', 'hasV45': False, 'h1': '애플 에어팟 프로 3'}"
+  },
+  {
+   "name": "/check/airpods-pro-3: no v4.5 explore elements / body class unchanged",
+   "ok": true,
+   "detail": "page-check"
+  },
+  {
+   "name": "/check/airpods-pro-3: no console errors / overflow",
+   "ok": true,
+   "detail": "([], 0)"
+  }
+ ]
+}

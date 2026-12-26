@@ -463,25 +463,32 @@
       if (lbl) lbl.textContent = on ? "저장됨" : "저장";
     });
   }
-  document.querySelectorAll("[data-bookmark-toggle]").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      var slug = btn.getAttribute("data-bm-slug");
-      if (!slug) return;
-      var s = readStore();
-      if (s.bookmarks[slug]) {
-        delete s.bookmarks[slug];
-        writeStore(s);
-        toast("저장을 해제했어요");
-      } else {
-        s.bookmarks[slug] = {
-          slug: slug, name: btn.getAttribute("data-bm-name") || slug,
-          cat: btn.getAttribute("data-bm-cat") || "", score: btn.getAttribute("data-bm-score") || "", at: Date.now(),
-        };
-        writeStore(s);
-        toast("저장한 제품에 담았어요");
-      }
-      syncBookmarkButtons();
-    });
+  // v4.5: delegated bookmark handler — /explore cards (and cards swapped in by /api/fragments hydration)
+  // are clickable without rebinding after every fragment swap.
+  function toggleBookmark(btn) {
+    var slug = btn.getAttribute("data-bm-slug");
+    if (!slug) return;
+    var s = readStore();
+    if (s.bookmarks[slug]) {
+      delete s.bookmarks[slug];
+      writeStore(s);
+      toast("저장을 해제했어요");
+    } else {
+      s.bookmarks[slug] = {
+        slug: slug, name: btn.getAttribute("data-bm-name") || slug,
+        cat: btn.getAttribute("data-bm-cat") || "", score: btn.getAttribute("data-bm-score") || "", at: Date.now(),
+      };
+      writeStore(s);
+      toast("저장한 제품에 담았어요");
+    }
+    syncBookmarkButtons();
+  }
+  document.addEventListener("click", function (ev) {
+    var btn = ev.target.closest ? ev.target.closest("[data-bookmark-toggle]") : null;
+    if (!btn) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    toggleBookmark(btn);
   });
   syncBookmarkButtons();
 
@@ -818,6 +825,7 @@
         if (recentsMode && (k === "reco" || k === "ex-reco")) return;
         swap(k, res.fragments[k]);
       });
+      syncBookmarkButtons();
       if (res.attrs && typeof res.attrs.bookmarkScore === "string") {
         var bm = document.querySelector("[data-bookmark-toggle]");
         if (bm) bm.setAttribute("data-bm-score", res.attrs.bookmarkScore);

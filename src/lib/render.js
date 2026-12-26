@@ -223,9 +223,10 @@ function factScoreBlock(fs) {
   </div>`;
 }
 
-function factScoreChip(fs) {
+function factScoreChip(fs, opts = {}) {
   if (!fs || fs.score === null || fs.score === undefined) return "";
-  return `<span class="fs-chip${fs.provisional ? " is-prov" : ""}" data-fact-score-chip data-fact-score-value="${esc(String(fs.score))}" data-fact-provisional="${fs.provisional ? "1" : "0"}" title="${esc(fs.basis)}">팩트 점수 <strong>${esc(String(fs.score))}</strong>${fs.provisional ? " 잠정" : ""}</span>`;
+  const compact = !!opts.compact;
+  return `<span class="fs-chip${fs.provisional ? " is-prov" : ""}" data-fact-score-chip data-fact-score-value="${esc(String(fs.score))}" data-fact-provisional="${fs.provisional ? "1" : "0"}" title="${esc(fs.basis)}">${compact ? "팩트" : "팩트 점수"} <strong>${esc(String(fs.score))}</strong>${compact ? "" : (fs.provisional ? " 잠정" : "")}</span>`;
 }
 
 function nonPriceSlot(it) {
@@ -959,38 +960,77 @@ const GROUP_ICON = {
   food: "cart", baby: "store", pets: "compass", sports: "trophy", office: "list",
 };
 
+// v4.5: any real Google Shopping thumbnail (matched price, or photo-only exact-product match).
+// Shared by the /explore catalog cards and the “이번 주 추천” showcase only — /check keeps v4Thumb rules.
+function priceImage(price) {
+  return price && price.configured && price.image ? price.image : null;
+}
+
 function shopThumb(it, price) {
-  const live = !!(price && price.configured && price.matched && price.image);
-  if (live) {
-    return `<img class="sc-img" src="${esc(price.image)}" alt="${esc(it.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`;
+  const img = priceImage(price);
+  if (img) {
+    return `<img class="sc-img" src="${esc(img)}" alt="${esc(it.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`;
   }
   const ch = Array.from(String(it.name || "?").trim())[0] || "?";
   return `<span class="sc-ph" aria-hidden="true"><span class="sc-mono">${esc(ch)}</span>${icon(GROUP_ICON[it.group] || "bagCheck", "sc-ph-ic", 26)}</span>`;
 }
 
+function shopPriceBlock(it, price) {
+  const links = price.links || priceLinks(it.name);
+  const live = !!(price.configured && price.matched && price.amount);
+  if (live) {
+    const amount = formatWon(price.amount) || price.amountText || "";
+    const alts = (price.alternates || []).filter((a) => a && a.mall && a.price).length;
+    return `<a class="sc-price is-live" data-slot="price" data-price="live" data-price-q="${esc(it.name)}" href="${esc(price.link || links.naver)}" target="_blank" rel="noopener">
+      <strong class="sc-amount">${esc(amount)}</strong><span class="sc-mall">${esc(price.mall || "Google Shopping")}</span>${alts ? `<span class="sc-alts">외 ${alts}곳</span>` : ""}
+    </a>`;
+  }
+  return `<a class="sc-price is-compare" data-slot="price" data-price="compare" data-price-q="${esc(it.name)}" href="${esc(links.naver)}" target="_blank" rel="noopener" title="네이버 쇼핑에서 정확한 상품명으로 최저가 확인">
+    <strong class="sc-amount">가격 비교</strong><span class="sc-mall">네이버 쇼핑</span>
+  </a>`;
+}
+
+function shopMeta(it, price) {
+  const bits = [];
+  if (price.rating) bits.push(`★ ${Number(price.rating).toFixed(1)}${price.ratingCount ? ` · 리뷰 ${Number(price.ratingCount).toLocaleString("ko-KR")}` : ""}`);
+  else if (price.imageOnly && price.imageSource && price.imageSource.mall) bits.push(`사진 ${price.imageSource.mall}`);
+  const cs = it.consensus || {};
+  bits.push(`AI ${cs.mentioned ?? 0}/${cs.of || 6} 언급`);
+  return `<p class="sc-meta">${esc(bits.join(" · "))}</p>`;
+}
+
 function shopCard(it, prices, peers = [], index = null) {
   const price = priceEntry(prices, it.name);
-  const live = !!(price.configured && price.matched && price.image);
+  const live = !!priceImage(price);
   const cs = it.consensus || {};
   const of = cs.of || 6;
   const mentioned = cs.mentioned ?? 0;
   const href = checkPath(it.slug);
-  const idx = index === null || index === undefined ? "" : `<span class="sc-idx" aria-hidden="true">${String(index).padStart(2, "0")}</span>`;
+  const fs = factScoreForItem(it, prices, peers);
+  const sc = scoreShown(fs);
+  const cat = it.categoryLabel || (it.category && it.category.name) || "";
+  const idx = index === null || index === undefined ? "" : String(index).padStart(2, "0");
+  const brandEntry = isBrandEntry(it);
+  const priceHtml = brandEntry ? brandSlot(it.name, { size: "ps-sm" }) : shopPriceBlock(it, price);
   return `<article class="shop-card" data-item="${esc(it.slug)}" data-kind="product" data-cat="${esc(it.category?.key || "")}" data-thumb="${live ? "live" : "placeholder"}">
-    <a class="sc-thumb" href="${esc(href)}" aria-label="${esc(it.name)} 검증 결과 보기" tabindex="-1">${shopThumb(it, price)}</a>
+    <div class="sc-media">
+      <a class="sc-thumb" href="${esc(href)}" aria-label="${esc(it.name)} 검증 결과 보기" tabindex="-1">${shopThumb(it, price)}</a>
+      ${idx ? `<span class="sc-idx" aria-hidden="true">${idx}</span>` : ""}
+      <button class="sc-wish" type="button" data-bookmark-toggle data-bm-slug="${esc(it.slug)}" data-bm-name="${esc(it.name)}" data-bm-cat="${esc(cat)}" data-bm-score="${sc.text === null ? "" : esc(sc.text)}" aria-pressed="false" aria-label="${esc(it.name)} 찜하기"><span class="bm-ic-off">${icon("heart", "", 17)}</span><span class="bm-ic-on">${icon("heart", "", 17)}</span></button>
+    </div>
     <div class="sc-body">
-      <div class="sc-top">${idx}<span class="sc-cat">${esc(it.categoryLabel || it.category?.name || "")}</span></div>
+      <div class="sc-top"><span class="sc-cat">${esc(cat)}</span>${factScoreChip(fs, { compact: true })}</div>
       <h3 class="sc-name"><a href="${esc(href)}">${esc(it.name)}</a></h3>
-      <span class="sc-badge${mentioned === 0 ? " is-zero" : ""}">${icon("shieldCheck", "", 12)}<span>AI ${mentioned}/${of} 추천 · 광고 없음</span></span>
-      ${factScoreChip(factScoreForItem(it, prices, peers))}
-      <div class="sc-foot">${slotFor(it, prices, { size: "ps-sm" })}</div>
+      <div class="sc-foot">${priceHtml}</div>
+      ${brandEntry ? `<p class="sc-meta">AI ${mentioned}/${of} 언급</p>` : shopMeta(it, price)}
     </div>
   </article>`;
 }
 
 // ---------- v4 explore (hand-drawn sketch 2026-12-26) ----------
 
-// v4.4 editorial reco — magazine “이번 주 추천” card with an SVG score gauge that fills on load.
+// v4.5 editorial reco — magazine “이번 주 추천” card: big photo showcase + compact gauge on top,
+// name/basis/price/seller-meta below, footer line. Same data hooks as v4.4 (hydration rebuilds it).
 function exploreReco(snap, prices) {
   const def = v4RecoDefault(snap, prices);
   if (!def) return "";
@@ -998,24 +1038,36 @@ function exploreReco(snap, prices) {
   const price = priceEntry(prices, def.it.name);
   const catName = (def.it.category && def.it.category.name) || def.label;
   const pct = sc.exact === null ? 0 : Math.max(0, Math.min(100, sc.exact)) / 100;
+  const img = priceImage(price);
+  const cs = def.it.consensus || {};
+  const of = cs.of || 6, mentioned = cs.mentioned ?? 0;
+  const href = checkPath(def.it.slug);
+  const media = img
+    ? `<img class="ex-reco-img" src="${esc(img)}" alt="${esc(def.it.name)}" decoding="async" referrerpolicy="no-referrer">`
+    : `<span class="ex-reco-ill" aria-hidden="true">${illustration(thumbKind(def.it), 96)}</span>`;
+  const metaBits = [];
+  if (price.configured && price.matched && price.amount && price.mall) metaBits.push(price.mall);
+  metaBits.push(`AI ${of}곳 중 ${mentioned}곳 언급`);
   return `<section class="ex-reco" data-widget="reco" data-frag="ex-reco" data-reco-mode="popular" data-reco-slug="${esc(def.it.slug)}" data-reco-cat="${esc(def.key)}">
     <div class="ex-reco-head">
       <p class="ex-reco-kicker">이번 주 추천</p>
-      <a class="ex-reco-arrow" href="${esc(checkPath(def.it.slug))}" data-reco-arrow aria-label="추천 제품 보기">${icon("arrowRight", "", 16)}</a>
+      <a class="ex-reco-arrow" href="${esc(href)}" data-reco-arrow aria-label="추천 제품 보기">${icon("arrowRight", "", 16)}</a>
     </div>
     <p class="ex-reco-sub"><span data-reco-pre>지금 많이 찾는</span><a class="ex-reco-catlink" href="/ranking?cat=${encodeURIComponent(def.key)}" data-reco-pill>${esc(catName)}</a><span data-reco-post>1위 제품</span></p>
     <div class="ex-reco-card" data-reco-card>
-      <span class="ex-reco-thumb" data-reco-thumb>${v4Thumb(def.it, price, 40)}</span>
-      <span class="ex-reco-info">
-        <span class="ex-reco-label">팩트 점수</span>
-        <a class="ex-reco-name" href="${esc(checkPath(def.it.slug))}" data-reco-name>${esc(def.it.name)}</a>
+      <div class="ex-reco-media">
+        <span class="ex-reco-thumb" data-reco-thumb>${media}</span>
+        <span class="ex-reco-badge" aria-hidden="true">
+          <svg class="ex-gauge" viewBox="0 0 100 100" focusable="false"><circle class="ex-gauge-track" cx="50" cy="50" r="44"></circle><circle class="ex-gauge-fill" cx="50" cy="50" r="44" style="--p:${pct.toFixed(3)}"></circle></svg>
+          <span class="ex-gauge-num"><strong data-reco-score>${sc.text === null ? "-" : esc(sc.text)}</strong></span>
+        </span>
+      </div>
+      <div class="ex-reco-info">
+        <a class="ex-reco-name" href="${esc(href)}" data-reco-name>${esc(def.it.name)}</a>
         <span class="ex-reco-trend" data-reco-basis>${esc(def.basis)}</span>
         <span class="ex-reco-price" data-reco-price>${v4RecoPrice(def.it, price)}</span>
-      </span>
-      <span class="ex-reco-badge" aria-hidden="true">
-        <svg class="ex-gauge" viewBox="0 0 100 100" focusable="false"><circle class="ex-gauge-track" cx="50" cy="50" r="44"></circle><circle class="ex-gauge-fill" cx="50" cy="50" r="44" style="--p:${pct.toFixed(3)}"></circle></svg>
-        <span class="ex-gauge-num"><strong data-reco-score>${sc.text === null ? "-" : esc(sc.text)}</strong></span>
-      </span>
+        <span class="ex-reco-inforow"><span class="ex-reco-meta">${esc(metaBits.join(" · "))}</span><a class="ex-reco-more" href="${esc(href)}">상세 보기 ${icon("arrowRight", "", 13)}</a></span>
+      </div>
     </div>
     <p class="ex-reco-foot"><span>AI 6곳 합의 순위</span><span aria-hidden="true">·</span><span>GenRank ${esc(snap.meta.week_label || snap.meta.edition_label || "")} 실측</span></p>
   </section>`;

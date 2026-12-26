@@ -701,9 +701,14 @@ function exploreBase(snap, tab, sortId) {
   if (tab.id === "all") base = ix.products;
   else if (tab.isGroup) base = ix.byGroup.get(tab.group) || [];
   else base = ix.byCategory.get(tab.id) || [];
-  let arr;
-  if (sid === "popular") arr = base === ix.products ? sortedAll(ix) : base.slice().sort(compareByConsensus);
-  else arr = base.slice().sort(sid === "consensus" ? compareByBestConsensus : compareByTrending);
+  const cmp = sid === "consensus" ? compareByBestConsensus : sid === "trending" ? compareByTrending : compareByConsensus;
+  // v4.5 shopping-mall catalog: real individual products first, pure brand entries after.
+  // Brand entries stay in the catalog (same total + pagination, brand slot on their card) but no
+  // longer displace photo-bearing products on the first shopping rows; search still finds them.
+  const real = [];
+  const brand = [];
+  for (const it of base) (isBrandEntry(it) ? brand : real).push(it);
+  const arr = [...real.sort(cmp), ...brand.sort(cmp)];
   if (ix.sortCache.size < 400) ix.sortCache.set(key, arr);
   return arr;
 }

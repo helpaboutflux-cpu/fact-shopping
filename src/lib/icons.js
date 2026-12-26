@@ -43,6 +43,8 @@ const P = {
   chevronLeft: '<path d="m15 6-6 6 6 6"/>',
   close: '<path d="m6 6 12 12"/><path d="M18 6 6 18"/>',
   trash: '<path d="M5 7h14"/><path d="M9 7V5h6v2"/><path d="M7 7l1 12h8l1-12"/><path d="M10.5 10.5v5"/><path d="M13.5 10.5v5"/>',
+  // v4.5 explore wishlist (찜): heart outline; filled via CSS .sc-wish.is-on
+  heart: '<path d="M12 20s-7-4.4-7-9.6A3.9 3.9 0 0 1 12 7.8a3.9 3.9 0 0 1 7 2.6C19 15.6 12 20 12 20Z"/>',
 };
 
 export function icon(name, cls = "", size = 18) {

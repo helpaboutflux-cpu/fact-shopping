@@ -16,7 +16,7 @@ import { extractTitleFromHtml, cleanPageTitle, judgeTitle, sellerFromUrl, fetchP
 import {
   lookupPrice, priceLinks, formatWon, pickBestOffers, priceConfigured, parseKrwPrice, pickAlternateSellers,
   resolvePrices, peekPrices, peekPrice, PRICE_TTL, PRICE_NOT_FOUND_TTL, SERPER_ENDPOINT, SERPER_TIMEOUT_MS, PRICE_PROVIDER, PRICE_CACHE_VERSION,
-  reviewLinks, clearPriceMemCache,
+  reviewLinks, clearPriceMemCache, fallbackShoppingQuery, pickProductImage, offerTitleMatches,
 } from "../src/lib/price.js";
 import { priceSlot, renderCheck, renderRanking, renderExplore, renderAbout, renderHome, renderSaved, renderFragments, brandSlot } from "../src/lib/render.js";
 import {
@@ -1925,7 +1925,7 @@ await ta("v4.2 peekPrices: cache-only (no fetch), hit map + missing list for cli
   store.clear(); clearPriceMemCache();
   const n = "테스트 상품 A";
   const keyUrl = `https://cache.factshop.internal/price/v7/${encodeURIComponent(norm(n))}`;
-  await caches.default.put(new Request(keyUrl), new Response(JSON.stringify({ ok: true, configured: true, matched: true, query: n, amount: 12345, cacheTtlSeconds: PRICE_TTL }), { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=259200" } }));
+  await caches.default.put(new Request(keyUrl), new Response(JSON.stringify({ ok: true, configured: true, matched: true, query: n, title: n, amount: 12345, cacheTtlSeconds: PRICE_TTL }), { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=259200" } }));
   let calls = 0;
   globalThis.fetch = async () => { calls++; throw new Error("peek must not fetch"); };
   const out = await peekPrices({ SERPER_API_KEY: "k" }, [n, "테스트 상품 B", n]);
@@ -1969,10 +1969,17 @@ t("v4.2 explore 인기 순위 4열 + 캐러셀 are real products only; brand car
   for (const slug of rankSlugs) assert.equal(isBrandEntry(snap.items[slug]), false, `explore rank brand leak: ${slug}`);
   const unanimous = html.match(/data-slide="1"[\s\S]*?<\/article>/) || [""];
   for (const m of unanimous[0].matchAll(/data-slide-item="([^"]+)"/g)) assert.equal(isBrandEntry(snap.items[m[1]]), false, `carousel brand leak: ${m[1]}`);
-  // catalog grid still lists brand entries, but with a brand slot (data-price="brand"), never a price compare slot for them
-  const brandCard = html.match(/<article class="shop-card" data-item="([^"]+)"[^>]*data-thumb="placeholder"[\s\S]*?<\/article>/);
-  assert.ok(html.includes('data-price="brand"'), "brand slot present in catalog");
-  assert.ok(html.includes("대표 제품 보기") && !brandCard[0].includes("data-price=\"compare\""));
+  // v4.5 catalog grid: real individual products lead the shopping rows; pure brand entries stay in
+  // the catalog AFTER them (same total + pagination) with an honest brand slot — never a price compare slot.
+  const brandOnPage1 = [...html.matchAll(/<article class="shop-card" data-item="([^"]+)"/g)].map((m) => m[1]).filter((s) => isBrandEntry(snap.items[s]));
+  assert.equal(brandOnPage1.length, 0, "v4.5: first catalog page is real products with photos");
+  const lastPage = exploreItems(snap, "all", "popular", 41);
+  assert.ok(lastPage.items.length > 0 && lastPage.items.every((it) => isBrandEntry(it)), "brand entries live on the last catalog page");
+  const lastHtml = renderExplore({ snap, freshness: null, prices: {}, cat: "all", sort: "popular", page: 41 });
+  const brandCard = lastHtml.match(/<article class="shop-card" data-item="([^"]+)"[^>]*data-thumb="placeholder"[\s\S]*?<\/article>/);
+  assert.ok(brandCard && isBrandEntry(snap.items[brandCard[1]]), "brand card on the last catalog page");
+  assert.ok(lastHtml.includes('data-price="brand"'), "brand slot present in catalog");
+  assert.ok(lastHtml.includes("대표 제품 보기") && !brandCard[0].includes("data-price=\"compare\""));
   assert.ok(brandSlot("이케아").includes('data-price="brand"') && brandSlot("이케아").includes("search.shopping.naver.com"));
 });
 
@@ -2002,7 +2009,7 @@ t("v4.2 /check brand entry: 브랜드 badge + honest brand bar + '자주 추천�
 t("v4.2 hydration manifest + /api/fragments builders use the same markup as SSR", () => {
   const home = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z"), hydrate: { page: "home", price: ["테스트"], reviews: [] } });
   assert.ok(home.includes('id="fb-hydrate"') && home.includes('"p":"home"'));
-  assert.ok(home.includes('/styles.css?v=44') && home.includes('/app.js?v=44'), "versioned static assets for immutable caching");
+  assert.ok(home.includes('/styles.css?v=45') && home.includes('/app.js?v=45'), "versioned static assets for immutable caching");
   const off = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
   assert.ok(!off.includes('id="fb-hydrate"'), "no hydrate manifest when nothing is pending");
   const f = renderFragments({ snap, kind: "home", prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
@@ -2017,6 +2024,156 @@ t("v4.2 hydration manifest + /api/fragments builders use the same markup as SSR"
   assert.ok(ck.fragments["ck-analyze"].includes("data-ck-cards") && ck.fragments["ck-analyze"].includes("data-ck-panels"));
   const ul = renderFragments({ snap, kind: "check-other", payload: emptyPayload(snap, "샤오미 18 프로 맥스"), prices: {}, reviews: null });
   for (const k of ["ul-verdict", "ul-reviews", "ul-price", "ul-category"]) assert.ok(typeof ul.fragments[k] === "string" && ul.fragments[k].length > 20, `unlisted fragment ${k}`);
+});
+
+// ---------- v4.5: shopping-mall explore · product-image matching improvements ----------
+
+t("v4.5 offerTitleMatches: Korean↔English aliases + generation wording + brand omission accepted; brands/accessories guarded", () => {
+  // Bose … (2nd Gen) vs Korean title using QC / 2세대
+  assert.equal(offerTitleMatches("BOSE 이어폰 QC ULTRA EARBUDS 2세대 미드나잇 바이올렛", "Bose QuietComfort Ultra Earbuds (2nd Gen)"), true);
+  assert.equal(offerTitleMatches("BOSE 헤드폰 QC ULTRA HEADPHONES 2세대 데저트 골드", "Bose QuietComfort Ultra Earbuds (2nd Gen)"), false, "headphones must not match earbuds");
+  // Samsung brand omitted by the Korean store title; model tokens 4 + 프로 all present
+  assert.equal(offerTitleMatches("갤럭시 버즈4 프로", "Samsung Galaxy Buds 4 Pro"), true);
+  assert.equal(offerTitleMatches("지라이더 갤럭시 버즈4/ 버즈4 프로 소프트 쉴드 케이스", "Samsung Galaxy Buds 4 Pro"), false, "case still rejected");
+  // Sennheiser brand omitted in "HD 800S", Korean brand spelling 젠하이저 works too
+  assert.equal(offerTitleMatches("HD 800S", "Sennheiser HD 800 S"), true);
+  assert.equal(offerTitleMatches("젠하이저 HD800S 오픈형 하이엔드 유선 헤드폰", "Sennheiser HD 800 S"), true);
+  assert.equal(offerTitleMatches("HD 800S/820 케이블 (3m)", "Sennheiser HD 800 S"), false, "cable accessory rejected");
+  // Garmin Forerunner 165 — Korean/English both spelled in the name
+  assert.equal(offerTitleMatches("Garmin Forerunner 165", "가민 포러너 (Garmin Forerunner 165)"), true);
+  assert.equal(offerTitleMatches("가민 포러너 165 러닝 GPS 스마트워치", "가민 포러너 (Garmin Forerunner 165)"), true);
+  assert.equal(offerTitleMatches("가민 포러너 265 러닝 스마트워치", "가민 포러너 (Garmin Forerunner 165)"), false, "165 ≠ 265");
+  // brand conflict guard — Xiaomi query must never take an iPhone listing
+  assert.equal(offerTitleMatches("아이폰 18 프로 맥스 512GB", "샤오미 18 프로 맥스"), false);
+  assert.equal(offerTitleMatches("샤오미 18 프로 맥스 512GB", "샤오미 18 프로 맥스"), true);
+  // used goods
+  assert.equal(offerTitleMatches("샥즈 오픈런 프로 2 중고 A급", "샥즈 오픈런 프로 2"), false);
+  // v4.5 accessory guard additions: screen-protector / game-key-card listings
+  assert.equal(offerTitleMatches("갤럭시탭S10 FE 슈페리어 AR 고화질 액정1매 후면1매", "갤럭시탭 S10 FE"), false);
+  assert.equal(offerTitleMatches("Nintendo Switch 2 Minecraft Dungeons Ii-game-key Card", "Switch 2"), false);
+  assert.equal(offerTitleMatches("Galaxy Buds 4 Pro Case with carabiner", "Samsung Galaxy Buds 4 Pro"), false);
+  // real graphics-card listing with the Korean word 카드 is NOT an accessory
+  assert.equal(offerTitleMatches("Gigabyte Rtx 5060 Gaming Oc 8gb Gddr7 그래픽 카드", "RTX 5060"), true);
+});
+
+t("v4.5 fallbackShoppingQuery: drops bracket notes / generic suffix words, keeps model digits as requiredDigits", () => {
+  const a = fallbackShoppingQuery("레노버 LOQ 시리즈");
+  assert.ok(a && a.query === "레노버 LOQ");
+  const b = fallbackShoppingQuery("가민 포러너 (Garmin Forerunner 165)");
+  assert.ok(b && b.query === "가민 포러너" && b.requiredDigits.includes("165"));
+  assert.equal(fallbackShoppingQuery("Canon EOS R50"), null);
+  assert.equal(fallbackShoppingQuery("클리오 (샤프, 쏘 심플 워터프루프 펜슬 라이너)"), null, "never reduce to a single generic brand token");
+});
+
+t("v4.5 pickProductImage: same-product thumbnail allowed without a price; accessories/other brands never", () => {
+  const items = [
+    { title: "갤럭시 버즈4 프로 케이스", source: "케이스몰", imageUrl: "https://img.example/case.jpg", position: 1 },
+    { title: "갤럭시 버즈4 프로", source: "Samsung", imageUrl: "https://img.example/buds.jpg", position: 2 },
+  ];
+  const img = pickProductImage(items, "Samsung Galaxy Buds 4 Pro");
+  assert.ok(img && img.image === "https://img.example/buds.jpg" && img.mall === "Samsung");
+  assert.equal(pickProductImage([{ title: "갤럭시 버즈4 프로 케이스", source: "x", imageUrl: "https://img.example/case.jpg" }], "Samsung Galaxy Buds 4 Pro"), null);
+});
+
+await ta("v4.5 lookupPrice: strict price filter misses, but exact same-product image → matched:false + imageOnly:true, cached 72h (no price invented)", async () => {
+  store.clear(); clearPriceMemCache();
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return new Response(JSON.stringify({ shopping: [
+      { position: 1, title: "갤럭시 버즈4 프로", price: "가격 문의", source: "Samsung", link: "https://s.example/1", imageUrl: "https://img.example/buds.jpg" },
+    ] }), { status: 200 });
+  };
+  const p = await lookupPrice({ SERPER_API_KEY: "k" }, "Samsung Galaxy Buds 4 Pro");
+  assert.equal(p.matched, false);
+  assert.equal(p.amount, null);
+  assert.equal(p.imageOnly, true);
+  assert.equal(p.image, "https://img.example/buds.jpg");
+  assert.equal(p.imageSource && p.imageSource.mall, "Samsung");
+  assert.equal(p.cacheTtlSeconds, PRICE_TTL);
+  assert.equal(calls, 1);
+  const keys = [...store.keys()].filter((k) => k.includes("/price/v7/"));
+  assert.equal(keys.length, 1);
+  assert.ok(store.get(keys[0]).headers["cache-control"].includes("max-age=259200"));
+  const again = await lookupPrice({ SERPER_API_KEY: "k" }, "Samsung Galaxy Buds 4 Pro");
+  assert.equal(again.cached, true);
+  assert.equal(calls, 1, "72h cache reused — no second credit");
+});
+
+await ta("v4.5 lookupPrice: one simplified second query on a miss; model digits from the stripped bracket enforced", async () => {
+  store.clear(); clearPriceMemCache();
+  const qs = [];
+  globalThis.fetch = async (u, init) => {
+    const q = JSON.parse(init.body).q;
+    qs.push(q);
+    if (q === "가민 포러너") {
+      return new Response(JSON.stringify({ shopping: [
+        { position: 1, title: "가민 포러너 265 스마트워치", price: "₩399,000", source: "A몰", imageUrl: "https://img.example/265.jpg" },
+        { position: 2, title: "가민 포러너 165 러닝 GPS 스마트워치", price: "₩249,000", source: "코블스포츠", link: "https://k.example/165", imageUrl: "https://img.example/165.jpg" },
+      ] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ shopping: [
+      { position: 1, title: "가민 포러너 265 러닝 스마트워치", price: "₩399,000", source: "A몰" },
+    ] }), { status: 200 });
+  };
+  const p = await lookupPrice({ SERPER_API_KEY: "k" }, "가민 포러너 (Garmin Forerunner 165)");
+  assert.deepEqual(qs.slice(0, 2), ["가민 포러너 (Garmin Forerunner 165)", "가민 포러너"], "one simplified fallback query");
+  assert.equal(p.matched, true);
+  assert.equal(p.amount, 249000, "265 listing rejected by requiredDigits 165");
+  assert.equal(p.mall, "코블스포츠");
+  assert.equal(p.usedQuery, "가민 포러너");
+  assert.equal(p.cached, false);
+});
+
+t("v4.5 /explore shopping-mall: 6-col grid CSS (≥1400px), card photo/price/meta/wish hooks, brand entries after real products", () => {
+  const css = fs.readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
+  assert.ok(/body\.page-explore-v4 \.shop-grid \{[^}]*repeat\(2, minmax\(0, 1fr\)\)/.test(css), "mobile 2-col");
+  assert.ok(/@media \(min-width: 900px\) \{ body\.page-explore-v4 \.shop-grid \{[^}]*repeat\(4, minmax\(0, 1fr\)\)/.test(css), "DeX 4-col");
+  assert.ok(/@media \(min-width: 1400px\) \{ body\.page-explore-v4 \.shop-grid \{[^}]*repeat\(6, minmax\(0, 1fr\)\)/.test(css), "desktop 6-col");
+  const html = renderExplore({ snap, freshness: null, prices: {}, cat: "all", sort: "popular", page: 1 });
+  const cards = [...html.matchAll(/<article class="shop-card" data-item="([^"]+)"[^>]*data-thumb="([^"]+)"/g)];
+  assert.equal(cards.length, 24);
+  assert.ok(cards.every((m) => !isBrandEntry(snap.items[m[1]])), "first catalog page = real products");
+  assert.equal((html.match(/class="sc-wish"/g) || []).length, 24, "wishlist(찜) button on every card");
+  assert.equal((html.match(/<a class="sc-price /g) || []).length, 24, "price block on every card");
+  assert.equal((html.match(/<a class="sc-price [^>]*data-price-q=/g) || []).length, 24, "hydration anchor kept");
+  assert.equal((html.match(/class="sc-idx"/g) || []).length, 24);
+  assert.ok(html.includes(">01<") && html.includes(">24<"));
+  assert.ok(html.includes("ex-reco-media") && html.includes("ex-reco-inforow") && html.includes("상세 보기"));
+  // search still finds brand entries (they remain in the catalog after real products)
+  const s = exploreItems(snap, "all", "popular", 1, "이케아");
+  assert.ok(s.total >= 2 && s.items.some((it) => it.slug === "이케아" && isBrandEntry(it)), "brand entry still searchable");
+  const all = exploreItems(snap, "all", "popular", 1);
+  assert.equal(all.total, 983, "same total + pagination as before");
+  assert.equal(all.pages, 41);
+  const last = exploreItems(snap, "all", "popular", all.pages);
+  assert.ok(last.items.length > 0 && last.items.every((it) => isBrandEntry(it)), "brand entries at the end");
+});
+
+await ta("v4.5 cached-entry healing: a KV entry whose title fails today's guard is ignored and re-fetched (1 credit)", async () => {
+  store.clear(); clearPriceMemCache();
+  const stale = { ok: true, configured: true, matched: true, query: "갤럭시탭 S10 FE", amount: 42960, amountText: "42,960원", mall: "오늘의집", title: "갤럭시탭S10 FE 슈페리어 AR 고화질 액정1매 후면1매", image: "https://img.example/stale.jpg", offers: [], alternates: [], cacheTtlSeconds: PRICE_TTL };
+  const kvMap = new Map([[`price:v7:${norm("갤럭시탭 S10 FE")}`, JSON.stringify(stale)]]);
+  const kvWrites = [];
+  const kv = { async get(k) { return kvMap.has(k) ? kvMap.get(k) : null; }, async put(k, v, o) { kvWrites.push(k); kvMap.set(k, v); } };
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return new Response(JSON.stringify({ shopping: [
+    { position: 1, title: "갤럭시탭S10 FE 슈페리어 AR 고화질 액정1매 후면1매", price: "₩42,960", source: "오늘의집" },
+    { position: 2, title: "삼성 갤럭시탭 S10 FE 8GB 128GB WiFi S펜포함", price: "₩611,610", source: "G마켓", imageUrl: "https://img.example/tab.jpg" },
+  ] }), { status: 200 }); };
+  const env = { SERPER_API_KEY: "k", PRICE_CACHE: kv };
+  const p = await lookupPrice(env, "갤럭시탭 S10 FE");
+  assert.equal(calls, 1, "stale accessory entry ignored → re-fetched");
+  assert.equal(p.matched, true);
+  assert.equal(p.amount, 611610, "screen protector 42,960원 no longer accepted");
+  assert.equal(p.mall, "G마켓");
+  assert.equal(kvWrites.length, 1, "repaired entry written back to KV");
+  assert.ok(JSON.parse(kvMap.get(`price:v7:${norm("갤럭시탭 S10 FE")}`)).amount === 611610);
+  // now a valid cached entry is served without another API call
+  store.clear(); clearPriceMemCache();
+  const p2 = await lookupPrice(env, "갤럭시탭 S10 FE");
+  assert.equal(p2.cached, true);
+  assert.equal(calls, 1);
 });
 
 console.log(`\nUNIT ${passed}/${passed + fails.length} passed`);if (fails.length) { console.log(fails.join("\n")); process.exit(1); }

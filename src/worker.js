@@ -83,6 +83,7 @@ async function badgeResponse(request, payload) {
 // ---------- v4.2 HTML edge cache (Cache API, stale-while-revalidate) ----------
 
 const HTML_CACHE_ORIGIN = "https://html.factshop.internal";
+const HTML_CACHE_TAG = "v45"; // v4.5: new key prefix → no stale v4.4 HTML is served after deploy
 const HTML_FRESH_MS = 300 * 1000;        // fresh for 5 minutes
 const HTML_STALE_MS = 86400 * 1000;      // then serve stale + background refresh for up to 24h
 
@@ -91,7 +92,7 @@ function htmlCacheKey(url) {
     .filter(([k]) => k !== "sim")
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const q = params.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("&");
-  return new Request(`${HTML_CACHE_ORIGIN}/${encodeURIComponent(url.pathname)}${q ? "?" + q : ""}`);
+  return new Request(`${HTML_CACHE_ORIGIN}/${HTML_CACHE_TAG}/${encodeURIComponent(url.pathname)}${q ? "?" + q : ""}`);
 }
 
 async function htmlCacheGet(url) {
@@ -190,8 +191,10 @@ function priceNamesCheck(snap, p) {
 
 /** Cache-only price peek for SSR (never awaits Serper). Returns { prices, missing }. */
 async function peekPagePrices(env, names) {
-  // 130ms budget: Cache API hits are ~1-5ms; a slow KV fallback simply becomes client hydration.
-  try { return await peekPrices(env, names, { limit: 44, timeoutMs: 130 }); }
+  // v4.5: 350ms budget (was 130ms) — parallel Cache API + KV reads still take 100–250ms for 24 names
+  // from a cold isolate, and a wider budget lets the first HTML paint include the cached product photos.
+  // HTML pages themselves stay edge-cached (cache hits ~50ms); this only affects a cold/background render.
+  try { return await peekPrices(env, names, { limit: 44, timeoutMs: 350 }); }
   catch { return { prices: {}, missing: [] }; }
 }
 
@@ -604,7 +607,7 @@ export default {
 
       return await renderPage(request, env, ctx, url, rawPath);
     } catch (err) {
-      return html(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>잠시 오류가 났어요 | 팩트쇼핑</title><link rel="stylesheet" href="/styles.css?v=44"></head><body><main class="wrap page-wrap"><header class="page-head"><p class="eyebrow">500</p><h1>잠시 문제가 생겼어요.</h1><p class="lede">페이지를 다시 불러와 주세요.</p><p><a class="btn btn-ok" href="/">팩트쇼핑 홈</a></p></header></main></body></html>`, 500);
+      return html(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>잠시 오류가 났어요 | 팩트쇼핑</title><link rel="stylesheet" href="/styles.css?v=45"></head><body><main class="wrap page-wrap"><header class="page-head"><p class="eyebrow">500</p><h1>잠시 문제가 생겼어요.</h1><p class="lede">페이지를 다시 불러와 주세요.</p><p><a class="btn btn-ok" href="/">팩트쇼핑 홈</a></p></header></main></body></html>`, 500);
     }
   },
 };
