@@ -356,7 +356,15 @@ export default {
         let slug;
         try { slug = decodeURIComponent(mCheck[1]).toLowerCase(); } catch { return html(renderNotFound(snapshot), 404); }
         const item = getItem(snapshot, slug);
-        if (!item) return html(renderNotFound(snapshot), 404);
+        if (!item) {
+          // 슬러그 표기가 어긋난 링크(/check/apple-airpods-pro-3 등)는 단어 검색으로 한 번 더 찾아 맞는 슬러그로 보낸다.
+          let guess = null;
+          try { guess = matchSnapshot(snapshot, decodeURIComponent(mCheck[1]).replace(/[-_]+/g, " ")); } catch { guess = null; }
+          if (guess && guess.item && guess.score >= MATCH_USABLE_SCORE) {
+            return Response.redirect(new URL(checkPath(guess.item.slug), url).toString(), 301);
+          }
+          return html(renderNotFound(snapshot), 404);
+        }
         let payload = snapshotPayload(snapshot, item, { query: item.query });
         if (simError) {
           payload = {
