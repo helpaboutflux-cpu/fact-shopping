@@ -47,12 +47,12 @@
   {
    "name": "desktop 1440: reco card height matches banner (±4px)",
    "ok": true,
-   "detail": "{'banner': 413, 'reco': 413, 'media': 148, 'recoImg': True, 'recoImgLoaded': True, 'gauge': 76, 'score': '68.7', 'more': True}"
+   "detail": "{'banner': 413, 'reco': 413, 'media': 148, 'recoImg': True, 'recoImgLoaded': True, 'gauge': 76, 'score': '80.5', 'more': True}"
   },
   {
    "name": "desktop 1440: reco showcase photo + compact gauge + 상세 보기",
    "ok": true,
-   "detail": "{'banner': 413, 'reco': 413, 'media': 148, 'recoImg': True, 'recoImgLoaded': True, 'gauge': 76, 'score': '68.7', 'more': True}"
+   "detail": "{'banner': 413, 'reco': 413, 'media': 148, 'recoImg': True, 'recoImgLoaded': True, 'gauge': 76, 'score': '80.5', 'more': True}"
   },
   {
    "name": "desktop 1440: grid photos loaded after scroll ≥ 22",
