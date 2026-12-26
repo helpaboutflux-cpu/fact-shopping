@@ -19,6 +19,31 @@ GenRank.com API v2가 매주 측정한 한국어 색인 AI 6곳(Claude Haiku 5.5
 - **무엇을 해결하나**: 광고·판매량순 목록과 달리 **AI 6곳이 실제로 같은 결론에 도달했는지(합의 수·평균 순위)와 그 근거 인용 출처 1줄**, **최저가·실사용 후기**를 한 화면에 보여 줍니다. 결과 맨 위 `3초 결론`과 `팩트 점수 /100`으로 "믿고 볼 후보 / 대체 1위와 비교 추천 / AI 언급 적음"을 바로 판단하고, `최저가 보기 · 후기 보기 · 대체 1위와 비교` 3가지 다음 행동으로 이어집니다.
 - **없는 것은 지어내지 않습니다**: AI 6곳이 언급하지 않은 제품은 `순위에 없음 — AI 미언급 (신제품·미수집 가능)`으로, 브랜드명 항목은 `[브랜드]`로, 가격 미일치는 `가격 비교 ↗`로 정직하게 표시합니다.
 
+## 빠른 시작 (실행 · 테스트 · 배포)
+
+```bash
+# 요구 사항: Node.js 22+ · Cloudflare 계정(무료 플랜) · (선택) Serper.dev 무료 키
+npm install
+
+# 1) 단위·회귀 테스트 — 네트워크 0 (146/146)
+node scripts/test_unit.mjs
+
+# 2) 로컬 실행 — .dev.vars.example을 복사해 빈 값을 채운 뒤 (키 없이도 동작)
+cp .dev.vars.example .dev.vars   # GENRANK_API_KEY= / SERPER_API_KEY=
+./node_modules/.bin/wrangler dev # http://127.0.0.1:8787
+
+# 3) 배포 — Cloudflare Worker `factbadge` (비용 0원)
+./node_modules/.bin/wrangler deploy
+printf '%s' "<SERPER_API_KEY>"  | ./node_modules/.bin/wrangler secret put SERPER_API_KEY
+printf '%s' "<GENRANK_API_KEY>" | ./node_modules/.bin/wrangler secret put GENRANK_API_KEY
+
+# 4) 라이브 E2E (Playwright · v4.2에서 31/31)
+python3 scripts/e2e_v42.py
+```
+
+- 시크릿은 Cloudflare Worker 시크릿으로만 넣습니다(코드·저장소·브라우저에 값 0건). 키가 없어도 가격·리뷰 슬롯이 `가격 비교 ↗` 링크로 정직하게 폴백합니다.
+- 전체 설명은 아래 **로컬 실행 · 테스트 · 배포** 절을 참고하세요.
+
 ---
 
 ## v4.2에서 바뀐 것 (2026-12-26 — 전체 속도·렌더링 최적화 + 브랜드 항목 분리)
