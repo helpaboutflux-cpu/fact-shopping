@@ -22,6 +22,18 @@ function metaDesc(s, n = 158) {
   return t.length <= n ? t : t.slice(0, n - 1).trim() + "…";
 }
 
+// Korean particle picker (받침 유무) — keeps ‘샤오미 18 프로맥스’는 / ‘에어랩’은 natural.
+function josaKo(word, kind = "은는") {
+  const t = String(word || "").trim();
+  const ch = t[t.length - 1];
+  const pair = kind === "을를" ? ["를", "을"] : ["는", "은"];
+  if (!ch) return pair[1] + "(" + pair[0] + ")";
+  const code = ch.charCodeAt(0);
+  if (code < 0xac00 || code > 0xd7a3) return pair[1] + "(" + pair[0] + ")";
+  const hasBatchim = (code - 0xac00) % 28 !== 0;
+  return hasBatchim ? pair[1] : pair[0];
+}
+
 function topbar(active) {
   const links = NAV.map((n) => `<a href="${n.href}"${n.id === active ? ' class="is-on" aria-current="page"' : ""}>${esc(n.label)}</a>`).join("");
   return `<header class="topbar"><div class="wrap topbar-in">
@@ -961,7 +973,7 @@ function unlistedSubject(snap, p, prices, reviews = null) {
   return `<p class="crumb"><a href="/">홈</a>${icon("arrowRight", "", 12)}<a href="/verify">제품 검증</a>${icon("arrowRight", "", 12)}<span>${esc(q)}</span></p>
     <header class="page-head page-head-unlisted">
       <p class="eyebrow"><span class="kind-tag kind-unlisted" data-verdict="unlisted">순위에 없음</span> · GenRank ${esc(m.edition_label)} 기준 ${esc(total)}개 제품 목록</p>
-      <h1>‘${esc(q)}’은(는) 아직 GenRank ${esc(total)}개 검증 목록에 없는 제품이에요.</h1>
+      <h1>‘${esc(q)}’${josaKo(q, "은는")} 아직 GenRank ${esc(total)}개 검증 목록에 없는 제품이에요.</h1>
       <p class="lede"><strong>순위에 없음</strong> — AI 6곳 상위 추천 목록에 없거나 아직 미수집된 제품입니다. 비슷한 이름의 다른 브랜드 제품으로 보내지 않고 여기서 멈췄어요.</p>
     </header>
     <section class="conclusion tone-none" data-unlisted-verdict aria-label="순위에 없음 판정">
@@ -969,7 +981,7 @@ function unlistedSubject(snap, p, prices, reviews = null) {
         <div class="conclusion-main">
           <p class="kicker">판정</p>
           <p class="conclusion-badge"><span class="cb-ic">${icon("alert", "", 20)}</span><strong class="cb-label">순위에 없음</strong><span class="cb-sub">AI 6곳 상위 추천 목록에 없거나 아직 미수집된 제품</span></p>
-          <p class="conclusion-reason">GenRank.com ${esc(m.edition_label)} 기준 ${esc(total)}개 쇼핑 제품 목록에서 ‘${esc(q)}’을(를) 찾지 못했어요. 다른 브랜드 제품으로 대신 연결하지 않습니다.</p>
+          <p class="conclusion-reason">GenRank.com ${esc(m.edition_label)} 기준 ${esc(total)}개 쇼핑 제품 목록에서 ‘${esc(q)}’${josaKo(q, "을를")} 찾지 못했어요. 다른 브랜드 제품으로 대신 연결하지 않습니다.</p>
         </div>
       </div>
       ${factScoreBlock(fsUnlisted)}
@@ -1021,7 +1033,7 @@ export function renderCheck({ snap, payload: p, freshness, simQuery = "", canoni
   const totalProducts = Number((snap.meta.counts && snap.meta.counts.products) || 0);
   const description = p.matched
     ? `${p.name}: AI ${cs.of || 6}곳 중 ${cs.mentioned ?? 0}곳이 답에 넣은 ${p.category.name} ${p.category.rank}위/${p.category.total}. 인용 출처 ${(p.citation && p.citation.domain) || (p.sources[0] && p.sources[0].domain) || "GenRank.com"} · 최저가 비교 · 출처: GenRank.com ${p.editionLabel || ""}.`
-    : `‘${p.query}’은(는) 아직 GenRank ${totalProducts}개 검증 목록에 없는 제품이에요. 순위에 없음 — AI 6곳 상위 추천 목록에 없거나 아직 미수집된 제품입니다. 정확한 검색어 그대로의 가격 비교·리뷰 바로가기와 같은 카테고리 AI 6곳 합의 1~3위를 보여 드립니다.`;
+    : `‘${p.query}’${josaKo(p.query, "은는")} 아직 GenRank ${totalProducts}개 검증 목록에 없는 제품이에요. 순위에 없음 — AI 6곳 상위 추천 목록에 없거나 아직 미수집된 제품입니다. 정확한 검색어 그대로의 가격 비교·리뷰 바로가기와 같은 카테고리 AI 6곳 합의 1~3위를 보여 드립니다.`;
   const hasOg = !!(p.slug && Array.isArray(snap.meta.og_slugs) && snap.meta.og_slugs.includes(p.slug));
   const og = hasOg ? `${SITE.base}/og/check-${p.slug}.png` : `${SITE.base}/og/check.png`;
   const subject = p.matched ? `<p class="crumb"><a href="/">홈</a>${icon("arrowRight", "", 12)}<a href="/verify">제품 검증</a>${icon("arrowRight", "", 12)}<span>${esc(p.name)}</span></p>

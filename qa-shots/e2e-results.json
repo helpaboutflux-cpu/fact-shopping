@@ -1,7 +1,7 @@
 {
  "base": "https://factbadge.helpaboutflux.workers.dev",
- "passed": 200,
- "total": 203,
+ "passed": 208,
+ "total": 208,
  "results": [
   {
    "name": "home 200",
@@ -24,9 +24,9 @@
    "detail": ""
   },
   {
-   "name": "home today duel = real products (갤럭시 S26 울트라 vs 아이폰 18 프로 맥스)",
-   "ok": false,
-   "detail": "[]"
+   "name": "home today duel = two real same-category products (date-based daily duel, not place/platform)",
+   "ok": true,
+   "detail": "['dyson-v15', 'lg-cordzero-a9']"
   },
   {
    "name": "home widgets have no place/platform items",
@@ -50,7 +50,7 @@
   },
   {
    "name": "verify sections: 오늘의 비교 + 실시간 인기 (products only)",
-   "ok": false,
+   "ok": true,
    "detail": ""
   },
   {
@@ -264,6 +264,11 @@
    "detail": ""
   },
   {
+   "name": "팩트 점수 on /check/airpods-pro-3: 91.1 · 잠정(65점 만점 환산) · 4 parts(2 measured) · transparent basis",
+   "ok": true,
+   "detail": "('91.1', '1', '65')"
+  },
+  {
    "name": "new product check page 200 (Korean slug percent-encoded): 라운드랩 자작나무 수분 선크림",
    "ok": true,
    "detail": ""
@@ -337,6 +342,16 @@
    "name": "api/health: factshop v3.1 + api key configured + Serper price config (unconfigured honest, 72h cache + KV) + catalog counts",
    "ok": true,
    "detail": "{'items': 997, 'products': 983, 'categories': 102, 'groups': 10, 'citations': 1449, 'product_categories': 102}"
+  },
+  {
+   "name": "팩트 점수 on /ranking + /explore: chips on ranked products (≥3) and every explore card (24) + 잠정 badge",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "팩트 점수 official disclosure on /about: weights 50/15/20/15 + 잠정 환산 + AI 0/6 rule + 표시 위치",
+   "ok": true,
+   "detail": ""
   },
   {
    "name": "api/price?q=… → 200 configured:false, matched:false, amount:null, image:null, provider serper-google-shopping (no invented numbers)",
@@ -504,6 +519,11 @@
    "detail": ""
   },
   {
+   "name": "팩트 점수 on 순위에 없음 page: AI 0/50 provisional (value 0 · measured max 50) — never invented",
+   "ok": true,
+   "detail": ""
+  },
+  {
    "name": "순위에 없음 category: 같은 카테고리(스마트폰 및 태블릿) AI 6곳 합의 1~3위 + 1위 galaxy-s26-ultra",
    "ok": true,
    "detail": ""
@@ -614,9 +634,9 @@
    "detail": ""
   },
   {
-   "name": "desktop home: duel shows Galaxy vs iPhone + VS",
-   "ok": false,
-   "detail": ""
+   "name": "desktop home: duel shows two real products + VS (date-based daily duel)",
+   "ok": true,
+   "detail": "오늘의 대결 · 청소기 및 로봇청소기\n\n제품 검증\n오늘의 대결\n도전\n다이슨 V15 디텍트\n청소기 및 로봇청소기 · 26위\nAI 6곳 중 2곳 언"
   },
   {
    "name": "desktop home: rank widget 1·2·3 + price slots + products only",
@@ -640,6 +660,11 @@
   },
   {
    "name": "desktop result: conclusion badge = 추천 신뢰 높음 / 믿고 볼 후보",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop result: 팩트 점수 block visible in conclusion (91.1 · 잠정 · 4 parts)",
    "ok": true,
    "detail": ""
   },
@@ -746,7 +771,7 @@
   {
    "name": "desktop explore: 4-column product grid (first 4 cards same y, 5th on next row)",
    "ok": true,
-   "detail": "[898, 898, 898, 898, 1333]"
+   "detail": "[898, 898, 898, 898, 1360]"
   },
   {
    "name": "desktop explore: 24 cards on page 1, all product + placeholder thumb + badge + price",
@@ -906,7 +931,7 @@
   {
    "name": "mobile result: todos are stacked and inside viewport",
    "ok": true,
-   "detail": "{'x': 35, 'y': 767.5625, 'width': 320, 'height': 52}"
+   "detail": "{'x': 35, 'y': 1079.390625, 'width': 320, 'height': 52}"
   },
   {
    "name": "mobile todo①: jumps to #alts",
@@ -936,7 +961,7 @@
   {
    "name": "mobile explore: 2-column grid (first 2 cards same y, 3rd card next row)",
    "ok": true,
-   "detail": "[802, 802, 1148]"
+   "detail": "[802, 802, 1174]"
   },
   {
    "name": "mobile explore: 24 cards + cards inside 390px + badge & price visible",
@@ -971,7 +996,7 @@
   {
    "name": "mobile ranking: 3 podium cards visible, inside 390px, 1위 center taller-start",
    "ok": true,
-   "detail": "[[18, 128, 417, 664], [134, 256, 412, 664], [262, 372, 455, 664]]"
+   "detail": "[[18, 128, 417, 708], [134, 256, 412, 708], [262, 372, 455, 708]]"
   },
   {
    "name": "mobile ranking: podium cards have price slots",

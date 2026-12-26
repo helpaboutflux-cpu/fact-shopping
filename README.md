@@ -40,6 +40,7 @@ GenRank.com API v2가 매주 측정한 한국어 색인 AI 6곳(Claude Haiku 5.5
    - **최저가·가격 비교**: 정확한 검색어 `q` 그대로의 Serper 슬롯(`data-price-q`) + 네이버 쇼핑·다나와·쿠팡 직링크
    - **같은 카테고리 AI 6곳 합의 1~3위** 추천 비교(예: 스마트폰 및 태블릿 → 갤럭시 S26 울트라 · 갤럭시탭 S10 FE · 갤럭시 A37)
 6. **/about·FAQ·README 갱신** — `NAVER_CLIENT_ID`/`NAVER_CLIENT_SECRET` 안내를 `SERPER_API_KEY` + 72시간 캐시 안내로 바꾸고, 네이버 쇼핑 검색 API 종료(2026-07-31)를 투명하게 명시했습니다. `/api/health`에 `price`·`reviews` 캐시 설정이 노출됩니다.
+7. **팩트 점수 (100점 만점, v1.0)** — `AI 6곳 합의 50 · 순위 안정성 15 · 가격 경쟁력 20 · 실구매 평가 15`를 합산한 투명 종합 점수를 `/check/{slug}`(3초 결론 카드) · `/check?q=`(순위에 없음) · `/ranking`(시상대·목록) · `/explore`(상품 카드) · `/about`(공식 산정 방식)에 심었습니다. 키 미연결·이력 없음 항목은 채점하지 않고, 측정 가능한 항목(예: 65점 만점)만으로 100점 환산해 **잠정** 배지와 산출 근거를 함께 표시합니다. AI 0/6 · 순위에 없음은 AI 합의 0/50입니다.
 
 ---
 
@@ -122,6 +123,24 @@ printf '%s' "<SERPER_API_KEY>" | ./node_modules/.bin/wrangler secret put SERPER_
 | 저작권 원칙 | **`/images` 엔드포인트 미사용.** 상품 이미지는 `/shopping`의 Google Shopping 작은 썸네일 + 판매처명 표기만. 검색 결과의 제목·링크·출처 도메인·짧은 스니펫만 정규화해 보여 주고 리뷰 본문을 복사·저장하지 않습니다. 페이지에 영상 썸네일 `<img>`도 그리지 않습니다(응답 JSON에만 URL 포함). 배너·꾸미기 그래픽은 자체 SVG/UI 요소만 사용 |
 | 부분 실패 | `/search`만 실패하고 `/videos`가 성공하면 `partial:true`, `failed.search`에 오류만 기록하고 받은 결과는 표시 |
 
+## 팩트 점수 (100점 만점) — `lib/score.js` (v1.0)
+
+| 항목 | 배점 | 산정식 | 데이터 출처 |
+| --- | --- | --- | --- |
+| AI 6곳 합의 | **50점** | 언급한 AI 수(0~6) × 30/6 (최대 30) + 평균 순위 20 × (1 − (평균 순위 − 1)/9) (최대 20). **AI 0/6이면 정확히 0점** | GenRank.com API v2 실측 (언급 수·평균 순위) |
+| 순위 안정성 | **15점** | 최근 4주 순위 변화 8 × (변화 + 4)/8 (최대 8, 4계단 상승 이상 만점) + 4주 평균 순위 수준 7 × (1 − (평균 − 1)/19) (최대 7). 4주 이력 2주 미만이면 채점하지 않고 ‘미확인’ | GenRank.com API v2 4주 추이 `trend` |
+| 가격 경쟁력 | **20점** | 같은 카테고리 가격 중앙값 대비 rel = (중앙값 − 최저가)/중앙값 → `10 + rel×50` (0~20). 같은 카테고리 가격 표본 3개 미만이면 채점 안 함 | Serper.dev Google Shopping 최저가 (`SERPER_API_KEY` 연결 후) |
+| 실구매 평가 | **15점** | 평점 `10 × (rating − 3)/2` (3.0 미만 0 · 5.0 만점) + 리뷰 수 신뢰 가중치 `5 × log10(1+ratingCount)/log10(1001)`. 평점 없으면 채점 안 함 | Google Shopping `rating`·`ratingCount` (`SERPER_API_KEY` 연결 후) |
+
+- **잠정 환산(정직 원칙)**: `SERPER_API_KEY` 미연결이거나 가격·평점·4주 이력이 없으면 없는 숫자를 지어내지 않고, 측정 가능한 항목만으로 100점 환산해 **`잠정`** 배지와 산출 근거를 함께 표시합니다. 예: `AI 6곳 합의 47.4/50 + 순위 안정성 11.8/15 · 가격·평점 미연결 → 측정 가능 65점 만점을 100점으로 환산(잠정) = 91.1`(애플 에어팟 프로 3).
+- **가격·평점이 연결되면 100점 풀 스코어**: `measuredMax: 100`, `provisional: false`, `missing: []`.
+- **AI 0/6 · 순위에 없음**: AI 합의 0/50 (가짜 점수 0). `순위에 없음` 화면은 AI 0/50만 측정된 잠정 0점(`data-fact-score-value="0"` · `data-fact-provisional="1"` · `data-fact-measured-max="50"`).
+- **밴드**: 80+ 매우 높음 · 65+ 높음 · 50+ 보통 · 35+ 낮음 · 그 미만 매우 낮음.
+- **표시 위치**: `/check/{slug}` 3초 결론 카드 안 블록(`data-fact-score`, 4부품 바·미측정 표시·산출 근거) · `/check?q=` 순위에 없음 · `/ranking` 시상대·목록 칩 · `/explore` 상품 카드 칩(`data-fact-score-chip`) · `/about#fact-score` 공식 공개 · `/api/health.fact_score`.
+- **JSON 응답**: `computeFactScore()` → `{ version, total, weights, score, raw, measuredMax, provisional, missing, parts:{ai,stability,price,rating}, band, basis, basisShort, aiMentioned, aiOf, unlisted }`.
+
+---
+
 ## 캐시 · ETag · 폴백
 
 - 같은 이름의 `/api/badge` 판독은 5분 Cache API, 이후 GenRank `ETag`/`If-None-Match` 재검증(304면 본문 0), 응답 자체도 ETag 304.
@@ -148,6 +167,7 @@ src/
   lib/urlmeta.js         og:title/<title> 안전 조회 (4s 타임아웃, 허용 호스트, 로그인/차단 감지)
   lib/price.js           Serper.dev Google Shopping · 최저가·판매처·이미지·평점·대체 판매처 · 72h Cache API+KV · 정직 폴백
   lib/reviews.js         Serper.dev /search + /videos · 실사용 리뷰·영상 정규화 · 72h 캐시 · /images 미사용 · 3종 직링크 폴백
+  lib/score.js           팩트 점수 v1.0 (AI 합의 50 · 안정성 15 · 가격 20 · 평점 15) · 잠정 환산 · AI 0/6 0점
   lib/genrank.js         GenRank API v2 · 5분 캐시 · ETag · 스냅샷 폴백 · 엄격 pickEntity(브랜드 충돌 차단)
   lib/payload.js         스냅샷/실시간 → payload + conclusionFor()
   lib/render.js          SSR: 홈·검증·둘러보기(v3 배너/칩/정렬/그리드)·순위(제품 전용)·결과·순위에 없음·URL 실패·확장·소개·sitemap
@@ -164,7 +184,7 @@ scripts/
   merge_snapshot.py      구 29개 항목(_build/legacy_snapshot.json) + 신규 카탈로그 → src/snapshot.json
   build_snapshot.py      (v1 시드 29개용, 보존)
   curation.json · make_og.py · make_icons.py · build_zip.py · serve_local.mjs
-  test_unit.mjs          단위·회귀 테스트 114개 (네트워크 0, fetch/caches/KV 모킹)
+  test_unit.mjs          단위·회귀 테스트 124개 (네트워크 0, fetch/caches/KV 모킹)
   e2e.py                 라이브 E2E (HTTP/SSR + Playwright 데스크톱 1440×900 · 모바일 390×844)
 qa-shots/                v3-*.png · v31-*.png · e2e-results.json
 ```
@@ -190,7 +210,7 @@ export PATH=/workspace/node22/bin:$PATH
 cd /workspace/work/factbadge
 
 # 1) 단위·회귀 테스트 (네트워크 0)
-node scripts/test_unit.mjs                         # UNIT 114/114
+node scripts/test_unit.mjs                         # UNIT 124/124
 
 # 2) 로컬 실행 (선택) — .dev.vars.example을 복사해 빈 값을 채운 뒤
 cp .dev.vars.example .dev.vars
@@ -223,8 +243,8 @@ python3 scripts/collect_catalog.py --build && python3 scripts/merge_snapshot.py
 
 ## 검증 (2026-12-26, 라이브)
 
-- **단위·회귀 114 / 114** — Serper `/shopping` 모킹(요청 헤더·바디·최저가·평점·대체 판매처 3곳), KRW 가격 파싱(₩·원·쉼표·만원, 외화·할부 거부), 키 미설정·레거시 네이버 env 폴백, 429/5xx/401/타임아웃/네트워크/파싱 폴백(캐시 안 함), 72h Cache API·KV 캐시 키/헤더/`expirationTtl=259200`, `/search`·`/videos` 모킹·`/images` 미호출·부분 실패·3종 후기 직링크, 교차 브랜드 가드(`샤오미 18 프로맥스` → null, `삼성 아이폰 18`·`LG 갤럭시 S26` 오매칭 0), 정상 검색 유지(`아이폰 18 프로 맥스`·`갤럭시 S26 울트라`·`다이슨 에어랩`), `순위에 없음` 렌더(배지·리뷰·가격·카테고리 1~3위·가짜 별점 0).
-- **라이브 E2E**: E2E_PLACEHOLDER
-- **스크린샷**: SHOTS_PLACEHOLDER
-- **배포**: DEPLOY_PLACEHOLDER
+- **단위·회귀 124 / 124** — Serper `/shopping` 모킹(요청 헤더·바디·최저가·평점·대체 판매처 3곳), KRW 가격 파싱(₩·원·쉼표·만원, 외화·할부 거부), 키 미설정·레거시 네이버 env 폴백, 429/5xx/401/타임아웃/네트워크/파싱 폴백(캐시 안 함), 72h Cache API·KV 캐시 키/헤더/`expirationTtl=259200`, `/search`·`/videos` 모킹·`/images` 미호출·부분 실패·3종 후기 직링크, 교차 브랜드 가드(`샤오미 18 프로맥스` → null, `삼성 아이폰 18`·`LG 갤럭시 S26` 오매칭 0), 정상 검색 유지(`아이폰 18 프로 맥스`·`갤럭시 S26 울트라`·`다이슨 에어랩`), `순위에 없음` 렌더(배지·리뷰·가격·카테고리 1~3위·가짜 별점 0), 팩트 점수(부품 산정·잠정 환산 91.1·가격/평점 반영 100점 풀 스코어 90.5·AI 0/6 = 0/50·순위에 없음 0/50·렌더 칩/블록).
+- **라이브 E2E**: **208 / 208 통과** (`qa-shots/e2e-results.json`, `qa-shots/e2e-run.log`) — HTTP/SSR + Playwright 데스크톱 1440×900 · 모바일 390×844. 홈 검색창에 `샤오미 18 프로맥스` 입력 → `/check?q=…` 200 유지(리다이렉트 0, iPhone 결과 0) · `순위에 없음` 배지·안내 문구·후기 3종 직링크·정확한 검색어 가격 비교(네이버·다나와·쿠팡)·같은 카테고리 1~3위 · 교차 브랜드 6케이스(`샤오미 18 프로 맥스`·`Xiaomi 18 Pro Max`·`삼성 아이폰 18`·`LG 갤럭시 S26`·`애플 갤럭시 S26 울트라`·`구글 갤럭시 S26 울트라`) 리다이렉트 0 · 정상 검색 3종(`아이폰 18 프로 맥스`·`갤럭시 S26 울트라`·`다이슨 에어랩`) 302 유지 · `/api/reviews` 미연결 폴백 · `/api/health` v3.1.0 · 72h 캐시·KV · 팩트 점수(`/check/airpods-pro-3` 91.1 잠정 · 4부품 · `/ranking`·`/explore` 칩 24개 · `/about` 공개 · 순위에 없음 0/50) · 콘솔 오류 0 · 가로 오버플로 0.
+- **스크린샷**: `qa-shots/v31-desktop-unlisted-top.png`·`qa-shots/v31-desktop-unlisted.png`(순위에 없음 데스크톱 전체) · `qa-shots/v31-mobile-unlisted.png`·`qa-shots/v31-mobile-unlisted-full.png`(모바일) · `qa-shots/v3-desktop-check.png`(팩트 점수 포함 검증 결과) · `qa-shots/v3-desktop-ranking.png` · `qa-shots/v3-mobile-explore.png` 등.
+- **배포**: Worker `factbadge` · https://factbadge.helpaboutflux.workers.dev · Version ID `f2edc9e5-06a3-4210-91f5-078559b9531c` (최종) · KV `PRICE_CACHE` = `factbadge_price_cache` (`6f2c822a288946d8b81280987e5f748e`).
 - **한계**: `SERPER_API_KEY` 미등록 상태(키가 폰에 있음) → 라이브 최저가 숫자·실제 평점·리뷰 목록은 아직 미표시, `가격 비교 ↗`와 3종 후기 직링크로 정직하게 동작. `wrangler secret put SERPER_API_KEY` 한 줄로 즉시 켜집니다. GenRank 질문 하나가 카테고리 상위 10개 전부를 언급하지는 않으므로 일부 제품은 정직하게 `AI 0/6`(배지 회색)로 표시됩니다. `/explore` 전체 탭은 41페이지(24개씩)로 나뉩니다.

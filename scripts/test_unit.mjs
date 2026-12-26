@@ -810,6 +810,7 @@ t("순위에 없음 render: badge + 안내 문구 + 3 외부 후기 링크 + exa
   assert.ok(html.includes("순위에 없음"));
   assert.ok(html.includes("AI 6곳 상위 추천 목록에 없거나 아직 미수집된 제품"));
   assert.ok(html.includes("아직 GenRank 983개 검증 목록에 없는 제품이에요"));
+  assert.ok(html.includes("‘샤오미 18 프로맥스’는 아직 GenRank 983개"), "natural particle (받침 없는 스 → 는)");
   assert.ok(html.includes("data-unlisted-reviews") && html.includes("data-unlisted-price") && html.includes("data-unlisted-category"));
   for (const k of ["naver-blog", "youtube", "danawa"]) assert.ok(html.includes(`data-review-link="${k}"`), k);
   assert.ok(html.includes("data-review-links"));
