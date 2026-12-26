@@ -10,4 +10,11 @@ binding = "ASSETS"
 [vars]
 SITE_BASE = "https://factbadge.helpaboutflux.workers.dev"
 
-# 시크릿은 `wrangler secret put GENRANK_API_KEY` 로만 주입합니다. (.dev.vars.example에는 빈 값만)
+# 최저가 캐시 보조 저장소 — 무료 KV 네임스페이스 (읽기 10만/일 · 쓰기 1천/일 · 저장 1GB, 비용 0원).
+# 주 캐시는 Cloudflare Cache API(caches.default, 72시간 = 259200초)이고, 이 KV는 그 보조 캐시입니다.
+[[kv_namespaces]]
+binding = "PRICE_CACHE"
+id = "6f2c822a288946d8b81280987e5f748e"
+
+# 시크릿은 `wrangler secret put GENRANK_API_KEY` · `wrangler secret put SERPER_API_KEY` 로만 주입합니다.
+# (.dev.vars.example에는 빈 값만. 네이버 쇼핑 검색 Open API는 2026-07-31 종료돼 더 이상 쓰지 않습니다.)

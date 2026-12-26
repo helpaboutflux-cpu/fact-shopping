@@ -5,8 +5,9 @@ import { esc } from "./util.js";
 import {
   deltaText, pct, grEntityUrl, grQuestionUrl, grCategoryUrl, getItem, itemsList, productItems, categoriesOf,
   categoryTabs, checkPath, sortProducts, rankItems, exploreItems, tabById, dailyDuel, mapSearchUrl, relatedChecks,
+  unlistedRecommendations,
 } from "./data.js";
-import { priceLinks, formatWon } from "./price.js";
+import { priceLinks, formatWon, reviewLinks } from "./price.js";
 
 export { esc };
 
@@ -36,7 +37,7 @@ function footer(snap) {
       <div><p class="f-h">둘러보기</p><a href="/">팩트쇼핑 홈</a><a href="/verify">제품 검증</a><a href="/explore">둘러보기</a><a href="/ranking">순위</a></div>
       <div><p class="f-h">도구 · 데이터</p><a href="/extension">크롬 확장 프로그램</a><a href="/about">데이터·방법론</a><a href="/sitemap.xml">사이트맵</a><p class="f-plain">출처: <a href="${SITE.grBase}" target="_blank" rel="noopener">GenRank.com</a></p><p class="f-plain">${esc(m.edition_label)}</p><p class="f-plain">방법론 v${esc(m.methodology_version)} · API ${esc(m.api_version)}</p></div>
     </div>
-    <p class="footer-note">팩트쇼핑은 GenRank.com의 공식 앱이 아닌 별도 도구입니다. 모든 순위·인용은 GenRank.com API v2 실측값을 출처와 함께 인용합니다. 최저가·판매처는 네이버 쇼핑 검색 Open API가 설정된 경우에만 표시하며, 설정되지 않았거나 결과가 없으면 숫자를 지어내지 않고 ‘가격 비교’ 링크만 보여 줍니다. 개인 기록(체크리스트)은 이 브라우저에만 저장됩니다.</p>
+    <p class="footer-note">팩트쇼핑은 GenRank.com의 공식 앱이 아닌 별도 도구입니다. 모든 순위·인용은 GenRank.com API v2 실측값을 출처와 함께 인용합니다. 최저가·판매처·상품 이미지는 Serper.dev Google Shopping이 설정된 경우에만 표시하며(72시간 캐시), 설정되지 않았거나 결과가 없으면 숫자를 지어내지 않고 ‘가격 비교’ 링크만 보여 줍니다. 개인 기록(체크리스트)은 이 브라우저에만 저장됩니다.</p>
   </div></footer>`;
 }
 
@@ -110,30 +111,54 @@ function priceEntry(prices, name) {
   return { configured: false, matched: false, query: name, links: priceLinks(name) };
 }
 
+function priceErrorLabel(p) {
+  const e = String(p.error || "");
+  if (e === "timeout") return "가격 응답 지연 · 링크로 대체";
+  if (e === "network") return "가격 서비스 연결 실패 · 링크로 대체";
+  if (e === "HTTP 429") return "가격 요청 한도 초과 · 링크로 대체";
+  if (/^HTTP 5/.test(e)) return "가격 서비스 오류 · 링크로 대체";
+  if (/^HTTP (401|403)/.test(e)) return "가격 인증 오류 · 링크로 대체";
+  if (e === "parse") return "가격 응답 해석 실패 · 링크로 대체";
+  return "가격 조회 실패 · 링크로 대체";
+}
+
+function priceMetaLine(p) {
+  const bits = [];
+  if (p.rating) bits.push(`평점 ${Number(p.rating).toFixed(1)}${p.ratingCount ? ` (리뷰 ${Number(p.ratingCount).toLocaleString("ko-KR")})` : ""}`);
+  if (p.delivery) bits.push(String(p.delivery));
+  return bits.length ? `<span class="ps-rating">${esc(bits.join(" · "))}</span>` : "";
+}
+
 export function priceSlot(price, { size = "" } = {}) {
   const p = price || {};
   const links = p.links || priceLinks(p.query || "");
   if (p.configured && p.matched && p.amount) {
-    const offersN = (p.offers || []).length;
     const amount = formatWon(p.amount) || p.amountText || "";
-    const sub = p.offers && p.offers.length > 1
-      ? `네이버 쇼핑 · ${p.offers.length}곳`
-      : `${p.mall || "네이버 쇼핑"}`;
+    const alts = (p.alternates || []).filter((a) => a && a.mall && a.price).slice(0, 3);
+    const sub = alts.length
+      ? `${p.mall || "Google Shopping"} · 다른 판매처 ${alts.length}곳`
+      : `${p.mall || "Google Shopping"}`;
+    const altLine = alts.length
+      ? `<span class="ps-alt ps-alts">${alts.map((a) => `<a href="${esc(a.link || links.naver)}" target="_blank" rel="noopener" title="${esc(a.title || a.mall)} ${esc(a.priceText || formatWon(a.price) || "")}">${esc(a.mall)} ${esc(a.priceText || formatWon(a.price) || "")}</a>`).join(" · ")}</span>`
+      : `<span class="ps-alt"><a href="${esc(links.naver)}" target="_blank" rel="noopener">네이버 쇼핑</a> · <a href="${esc(links.danawa)}" target="_blank" rel="noopener">다나와</a></span>`;
     return `<div class="price-slot price-live ${size}" data-slot="price" data-price="live" data-price-amount="${esc(p.amount)}">
       <a class="ps-link" href="${esc(p.link || links.naver)}" target="_blank" rel="noopener">
         <span class="ps-head"><span class="ps-kicker">${icon("tag", "", 12)} 최저가</span>${icon("arrowUpRight", "", 13)}</span>
         <strong class="ps-amount">${esc(amount)}</strong>
         <span class="ps-mall">${esc(sub)}</span>
+        ${priceMetaLine(p)}
       </a>
-      <span class="ps-alt"><a href="${esc(links.naver)}" target="_blank" rel="noopener">네이버 쇼핑</a> · <a href="${esc(links.danawa)}" target="_blank" rel="noopener">다나와</a></span>
+      ${altLine}
     </div>`;
   }
-  return `<div class="price-slot price-compare ${size}" data-slot="price" data-price="compare" data-price-q="${esc(p.query || "")}">
+  const noteLine = p.error ? `<span class="ps-note">${esc(priceErrorLabel(p))}</span>` : "";
+  return `<div class="price-slot price-compare ${size}" data-slot="price" data-price="compare" data-price-q="${esc(p.query || "")}"${p.error ? ` data-price-error="${esc(p.error)}"` : ""}>
     <a class="ps-link" href="${esc(links.naver)}" target="_blank" rel="noopener" title="네이버 쇼핑에서 정확한 상품명으로 최저가 확인">
       <span class="ps-head"><span class="ps-kicker">${icon("tag", "", 12)} 가격</span>${icon("arrowUpRight", "", 13)}</span>
       <strong class="ps-amount">가격 비교</strong>
     </a>
     <span class="ps-alt"><a href="${esc(links.naver)}" target="_blank" rel="noopener">네이버 쇼핑</a> · <a href="${esc(links.danawa)}" target="_blank" rel="noopener">다나와</a></span>
+    ${noteLine}
   </div>`;
 }
 
@@ -382,9 +407,10 @@ function todoFor(p, prices) {
     };
   }
   const live = !!(price.configured && price.matched && price.amount);
+  const altN = (price.alternates || []).length;
   const note = live
-    ? `최저가 ${formatWon(price.amount)} · ${price.mall || "네이버 쇼핑"}${price.offers && price.offers.length > 1 ? ` 외 ${price.offers.length - 1}곳` : ""}`
-    : "가격 비교 링크로 이동해요 · 가격 숫자는 네이버 쇼핑 최저가가 연결될 때만 표시합니다.";
+    ? `최저가 ${formatWon(price.amount)} · ${price.mall || "Google Shopping"}${altN ? ` 외 판매처 ${altN}곳` : (price.offers && price.offers.length > 1 ? ` 외 ${price.offers.length - 1}곳` : "")}`
+    : "가격 비교 링크로 이동해요 · 가격 숫자는 Serper.dev Google Shopping 최저가가 연결될 때만 표시합니다.";
   return {
     label: "최저가 · 실구매 후기 확인",
     href: live ? (price.link || price.links.naver) : price.links.naver,
@@ -796,7 +822,7 @@ export function renderExplore({ snap, freshness, simQuery = "", prices = {}, cat
       <div class="shop-grid" data-shop-grid>${cards || `<p class="empty-note">이 카테고리의 제품이 아직 없어요.</p>`}</div>
       ${pager}
     </section>
-    <p class="h-note">모든 순위·합의 지표는 GenRank.com ${esc(m.edition_label)} 실측값입니다. 썸네일은 네이버 쇼핑 검색 Open API가 연결되면 실제 상품 사진으로 바뀌며, 연결되지 않으면 가짜 이미지 없이 카테고리 아이콘·모노그램으로 표시합니다. 가격 슬롯도 연결 시 ‘최저가 ○○,○○○원 · 판매처’, 미연결 시 ‘가격 비교 ↗’로 동작합니다.</p>
+    <p class="h-note">모든 순위·합의 지표는 GenRank.com ${esc(m.edition_label)} 실측값입니다. 썸네일은 Serper.dev Google Shopping이 연결되면 실제 상품 사진으로 바뀌며, 연결되지 않으면 가짜 이미지 없이 카테고리 아이콘·모노그램으로 표시합니다. 가격 슬롯도 연결 시 ‘최저가 ○○,○○○원 · 판매처’, 미연결 시 ‘가격 비교 ↗’로 동작합니다.</p>
   </div>`;
   const jsonLd = {
     "@context": "https://schema.org", "@type": "CollectionPage", name: "둘러보기 — 팩트쇼핑", url: `${SITE.base}/explore`,
@@ -842,15 +868,117 @@ export function renderRanking({ snap, freshness, simQuery = "", prices = {}, cat
   });
 }
 
-export function renderCheck({ snap, payload: p, freshness, simQuery = "", canonical, prices = {} }) {
+// "순위에 없음" screen: the product is not in the GenRank snapshot. Never jump to another brand —
+// show the exact-query price/review slots and the same category's real AI 6/6 top 1-3 instead.
+function unlistedSubject(snap, p, prices, reviews = null) {
+  const m = snap.meta;
+  const q = p.query || "";
+  if (!q) {
+    return `<p class="crumb"><a href="/">홈</a>${icon("arrowRight", "", 12)}<a href="/verify">제품 검증</a>${icon("arrowRight", "", 12)}<span>검색 결과</span></p>
+    <header class="page-head"><p class="eyebrow">검증 결과 없음</p><h1>검색어가 비어 있어요.</h1><p class="lede">${esc(p.message || "상품명·브랜드명·장소명을 입력해 주세요.")}</p></header>
+    <div class="empty-box"><p class="kicker">직접 다시 검색</p>${searchForm(snap, { id: "q2", value: "", quick: false, placeholder: "제품명 또는 스토어 링크 입력" })}</div>`;
+  }
+  const total = Number((m.counts && m.counts.products) || 0);
+  const price = priceEntry(prices, q);
+  const rec = unlistedRecommendations(snap, q, 3);
+  const links = price.links || priceLinks(q);
+  const rev = reviewLinks(q);
+  const liveAmount = !!(price.configured && price.matched && price.amount);
+  const liveRating = liveAmount && !!price.rating;
+  const revLive = !!(reviews && reviews.configured && (((reviews.reviews || []).length) || ((reviews.videos || []).length)));
+  const ratingBlock = liveRating
+    ? `<p class="ul-rating" data-review-live data-review-rating="${esc(price.rating)}"><strong>평점 ${esc(Number(price.rating).toFixed(1))}</strong>${price.ratingCount ? ` · 리뷰 ${esc(Number(price.ratingCount).toLocaleString("ko-KR"))}건` : ""}<span>${esc(price.mall || "판매처")} 기준 · Serper.dev Google Shopping 실측 응답${price.delivery ? ` · ${esc(price.delivery)}` : ""}</span></p>`
+    : `<p class="ul-rating-note">아직 실측 평점이 없어요. 가짜 별점·가짜 리뷰는 만들지 않습니다. 입력한 검색어 그대로 실제 후기를 확인하세요.</p>`;
+  const reviewRows = revLive
+    ? `<ul class="ul-revs" data-reviews-live data-review-count="${esc((reviews.reviews || []).length)}">
+        ${(reviews.reviews || []).map((r) => `<li class="ul-rev" data-review-item>
+          <a class="ul-rev-title" href="${esc(r.link)}" target="_blank" rel="noopener">${esc(r.title)} ${icon("arrowUpRight", "", 12)}</a>
+          <span class="ul-rev-meta">${esc(r.kind || "웹")} · ${esc(r.domain || "")}${r.date ? ` · ${esc(r.date)}` : ""}</span>
+          ${r.snippet ? `<p class="ul-rev-snip">${esc(r.snippet)}</p>` : ""}
+        </li>`).join("")}
+      </ul>
+      ${(reviews.videos || []).length ? `<p class="kicker">실사용 리뷰 영상</p><ul class="ul-vids" data-videos-live data-video-count="${esc(reviews.videos.length)}">
+        ${(reviews.videos || []).map((v) => `<li class="ul-vid" data-video-item>
+          <a class="ul-rev-title" href="${esc(v.link)}" target="_blank" rel="noopener">${esc(v.title)} ${icon("arrowUpRight", "", 12)}</a>
+          <span class="ul-rev-meta">${esc(v.channel || v.source || "YouTube")}${v.length ? ` · ${esc(v.length)}` : ""}${v.date ? ` · ${esc(v.date)}` : ""}</span>
+        </li>`).join("")}
+      </ul>` : ""}`
+    : "";
+  const reviewNote = reviews && reviews.error
+    ? `<p class="ul-rating-note">리뷰 서비스가 지금 응답하지 않아요(${esc(String(reviews.error))}). 아래 직링크로 대신 확인해 주세요.</p>`
+    : (reviews && reviews.configured && !revLive ? `<p class="ul-rating-note">Serper.dev에서 리뷰·영상을 찾지 못했어요. 아래 직링크로 확인해 주세요.</p>` : "");
+  const linksBlock = `<div class="ul-links" ${revLive ? "data-review-more" : "data-review-links"}>
+        <a class="btn btn-ghost" href="${esc(rev.naverBlog)}" target="_blank" rel="noopener" data-review-link="naver-blog">${icon("quote", "", 15)} 네이버 블로그 후기 ${icon("arrowUpRight", "", 13)}</a>
+        <a class="btn btn-ghost" href="${esc(rev.youtube)}" target="_blank" rel="noopener" data-review-link="youtube">${icon("search", "", 15)} 유튜브 실사용 리뷰 ${icon("arrowUpRight", "", 13)}</a>
+        <a class="btn btn-ghost" href="${esc(rev.danawa)}" target="_blank" rel="noopener" data-review-link="danawa">${icon("list", "", 15)} 다나와 상품의견 ${icon("arrowUpRight", "", 13)}</a>
+      </div>`;
+  const reviewsBody = `${ratingBlock}${reviewNote}${reviewRows}${linksBlock}`;
+  const topCards = rec.items.map((it, i) => `<li class="alt-row ul-top" data-unlisted-top="${esc(it.slug)}">
+      <span class="alt-rank">${i + 1}위</span>
+      <div class="alt-body"><a class="alt-name ul-name" href="${esc(checkPath(it.slug))}">${esc(it.name)}</a><p class="alt-meta">${esc(it.category?.name || "")} · ${consensusPill(it)}</p></div>
+      <div class="alt-side">${slotFor(it, prices, { size: "ps-sm" })}<a class="alt-link" href="${esc(checkPath(it.slug))}">검증 ${icon("arrowRight", "", 14)}</a></div>
+    </li>`).join("");
+  const catTitle = rec.category ? `${esc(rec.category.name)} · AI 6곳 합의 1~3위` : "비슷한 제품";
+  const coupang = links.coupang || `https://www.coupang.com/np/search?q=${encodeURIComponent(q)}`;
+  return `<p class="crumb"><a href="/">홈</a>${icon("arrowRight", "", 12)}<a href="/verify">제품 검증</a>${icon("arrowRight", "", 12)}<span>${esc(q)}</span></p>
+    <header class="page-head page-head-unlisted">
+      <p class="eyebrow"><span class="kind-tag kind-unlisted" data-verdict="unlisted">순위에 없음</span> · GenRank ${esc(m.edition_label)} 기준 ${esc(total)}개 제품 목록</p>
+      <h1>‘${esc(q)}’은(는) 아직 GenRank ${esc(total)}개 검증 목록에 없는 제품이에요.</h1>
+      <p class="lede"><strong>순위에 없음</strong> — AI 6곳 상위 추천 목록에 없거나 아직 미수집된 제품입니다. 비슷한 이름의 다른 브랜드 제품으로 보내지 않고 여기서 멈췄어요.</p>
+    </header>
+    <section class="conclusion tone-none" data-unlisted-verdict aria-label="순위에 없음 판정">
+      <div class="conclusion-top">
+        <div class="conclusion-main">
+          <p class="kicker">판정</p>
+          <p class="conclusion-badge"><span class="cb-ic">${icon("alert", "", 20)}</span><strong class="cb-label">순위에 없음</strong><span class="cb-sub">AI 6곳 상위 추천 목록에 없거나 아직 미수집된 제품</span></p>
+          <p class="conclusion-reason">GenRank.com ${esc(m.edition_label)} 기준 ${esc(total)}개 쇼핑 제품 목록에서 ‘${esc(q)}’을(를) 찾지 못했어요. 다른 브랜드 제품으로 대신 연결하지 않습니다.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec-tight" data-unlisted-reviews>
+      <div class="sec-head"><p class="eyebrow">리뷰 · 평가</p><h2>‘${esc(q)}’ 리뷰와 평가</h2></div>
+      <div class="panel">
+        ${reviewsBody}
+        <p class="h-note">Serper.dev Google Shopping 응답에 <code>rating</code>·<code>ratingCount</code>가 있으면 실제 평점·리뷰 수·판매처를 표시합니다. 실사용 후기·영상은 <code>/api/reviews</code>(Serper.dev <code>/search</code>·<code>/videos</code>, 72시간 캐시, <code>/images</code> 미사용)가 연결되면 제목·출처·링크만 보여 주고, 키 연결 전이거나 평점·결과가 없으면 입력한 검색어 그대로 여는 외부 후기 바로가기만 안내합니다.</p>
+      </div>
+    </section>
+
+    <section class="sec-tight" data-unlisted-price>
+      <div class="sec-head"><p class="eyebrow">최저가 · 가격 비교</p><h2>‘${esc(q)}’ 가격 비교</h2></div>
+      <div class="panel">
+        <div class="ul-price-row">${priceSlot(price, { size: "ps-lg" })}</div>
+        <div class="ul-links" data-unlisted-price-links>
+          <a class="btn btn-ghost" href="${esc(links.naver)}" target="_blank" rel="noopener" data-price-link="naver">네이버 쇼핑에서 보기 ${icon("arrowUpRight", "", 13)}</a>
+          <a class="btn btn-ghost" href="${esc(links.danawa)}" target="_blank" rel="noopener" data-price-link="danawa">다나와에서 보기 ${icon("arrowUpRight", "", 13)}</a>
+          <a class="btn btn-ghost" href="${esc(coupang)}" target="_blank" rel="noopener" data-price-link="coupang">쿠팡에서 보기 ${icon("arrowUpRight", "", 13)}</a>
+        </div>
+        <p class="h-note">검색어 ‘${esc(q)}’ 그대로 조회합니다. Serper.dev Google Shopping(<code>SERPER_API_KEY</code>)이 연결되면 이 슬롯이 실제 최저가·판매처·평점으로 바뀝니다.</p>
+      </div>
+    </section>
+
+    <section class="sec-tight" data-unlisted-category="${esc(rec.category ? rec.category.key : "")}">
+      <div class="sec-head"><p class="eyebrow">같은 카테고리 추천</p><h2>${catTitle}</h2></div>
+      <p class="h-note">‘${esc(q)}’의 순위가 아니라, 같은 카테고리에서 GenRank.com ${esc(m.edition_label)} AI 6곳이 합의한 상위 제품입니다. 비교 참고용으로 보여 드려요.</p>
+      <div class="panel"><ol class="alts ul-tops">${topCards || `<li class="alt-empty">이 카테고리의 추천을 찾지 못했어요.</li>`}</ol></div>
+      <div class="cta-row">${rec.category ? `<a class="btn btn-ghost" href="/ranking?cat=${encodeURIComponent(rec.category.key)}">${esc(rec.category.name)} 순위 전체 보기 ${icon("arrowRight", "", 14)}</a>` : ""}<a class="btn btn-ghost" href="/explore">둘러보기</a></div>
+    </section>
+
+    <div class="empty-box">
+      <p class="kicker">직접 다시 검색</p>${searchForm(snap, { id: "q2", value: "", quick: false, placeholder: "제품명 또는 스토어 링크 입력" })}
+    </div>`;
+}
+
+export function renderCheck({ snap, payload: p, freshness, simQuery = "", canonical, prices = {}, reviews = null }) {
   const related = relatedChecks(snap, p, 4);
   const title = p.matched
     ? `${p.name} — ${p.category.name} AI 6곳 합의 ${p.category.rank}위 | 팩트쇼핑`
-    : `‘${p.query}’ 검증 결과 없음 | 팩트쇼핑`;
+    : `‘${p.query}’ — 순위에 없음 | 팩트쇼핑`;
   const cs = p.consensus || {};
+  const totalProducts = Number((snap.meta.counts && snap.meta.counts.products) || 0);
   const description = p.matched
     ? `${p.name}: AI ${cs.of || 6}곳 중 ${cs.mentioned ?? 0}곳이 답에 넣은 ${p.category.name} ${p.category.rank}위/${p.category.total}. 인용 출처 ${(p.citation && p.citation.domain) || (p.sources[0] && p.sources[0].domain) || "GenRank.com"} · 최저가 비교 · 출처: GenRank.com ${p.editionLabel || ""}.`
-    : `“${p.query}”에 해당하는 항목을 GenRank.com 색인에서 찾지 못했어요. 비슷한 판독 카드와 검색어를 확인해 보세요.`;
+    : `‘${p.query}’은(는) 아직 GenRank ${totalProducts}개 검증 목록에 없는 제품이에요. 순위에 없음 — AI 6곳 상위 추천 목록에 없거나 아직 미수집된 제품입니다. 정확한 검색어 그대로의 가격 비교·리뷰 바로가기와 같은 카테고리 AI 6곳 합의 1~3위를 보여 드립니다.`;
   const hasOg = !!(p.slug && Array.isArray(snap.meta.og_slugs) && snap.meta.og_slugs.includes(p.slug));
   const og = hasOg ? `${SITE.base}/og/check-${p.slug}.png` : `${SITE.base}/og/check.png`;
   const subject = p.matched ? `<p class="crumb"><a href="/">홈</a>${icon("arrowRight", "", 12)}<a href="/verify">제품 검증</a>${icon("arrowRight", "", 12)}<span>${esc(p.name)}</span></p>
@@ -861,15 +989,7 @@ export function renderCheck({ snap, payload: p, freshness, simQuery = "", canoni
     </header>
     ${conclusionCard(p, prices)}
     <h2 class="result-h2">AI 6곳 합의 순위</h2>
-    ${verdictCard(p)}` : `<p class="crumb"><a href="/">홈</a>${icon("arrowRight", "", 12)}<a href="/verify">제품 검증</a>${icon("arrowRight", "", 12)}<span>검색 결과</span></p>
-    <header class="page-head"><p class="eyebrow">검증 결과 없음</p><h1>‘${esc(p.query)}’을(를) 찾지 못했어요.</h1><p class="lede">${esc(p.message || "상품명·브랜드명·장소명을 조금 더 정확히 입력해 보세요.")}</p></header>
-    <div class="empty-box">
-      ${p.suggestions && p.suggestions.length ? `<p class="kicker">이런 검증은 어떠세요</p><div class="item-grid item-grid-2">${p.suggestions.map((s) => {
-        const it = getItem(snap, s.slug);
-        return it ? itemCard(it, prices) : `<a class="check-card" href="${esc(s.page)}"><span class="cc-name">${esc(s.name)}</span></a>`;
-      }).join("")}</div>` : ""}
-      <p class="kicker">직접 다시 검색</p>${searchForm(snap, { id: "q2", value: "", quick: false, placeholder: "제품명 또는 스토어 링크 입력" })}
-    </div>`;
+    ${verdictCard(p)}` : unlistedSubject(snap, p, prices, reviews);
   const body = `<div class="wrap page-wrap">
     ${banner(freshness, simQuery)}
     ${subject}
@@ -1033,7 +1153,7 @@ export function renderAbout({ snap, freshness, simQuery = "" }) {
         <div class="panel"><h3>3초 결론 + 바로 할 일</h3><p>결과 맨 위에 ‘추천 신뢰 높음(믿고 볼 후보)’, ‘대체 1위와 비교 추천’, ‘AI 언급 적음 — 광고·후기 주의’ 같은 결론 배지와 ① 대체 1위와 비교 ② 최저가 · 실구매 후기 확인 ③ 구매 전 체크 저장 버튼을 배치합니다.</p></div>
         <div class="panel"><h3>AI 6곳 합의</h3><p>GenRank.com이 매주 측정하는 한국어 색인 AI 6곳의 답변을 문항별로 봅니다. 이 항목을 답에 넣은 AI가 몇 곳인지, 평균 순위가 몇 위인지, 1순위로 꼽은 곳이 몇 곳인지 보여 줍니다.</p></div>
         <div class="panel"><h3>인용 출처 1줄</h3><p>이 항목을 상위에 꼽은 AI 답변이 실제로 참조한 페이지 URL·제목·도메인을 보여 줍니다. 답변이 참조한 도메인 통계와 ‘더 보기’도 함께 표시합니다.</p></div>
-        <div class="panel"><h3>가격 슬롯 · 최저가</h3><p>네이버 쇼핑 검색 Open API가 연결되면 ‘최저가 ○○,○○○원 · 판매처’를 검증 결과·둘러보기·순위 시상대·오늘의 대결·대체 추천 카드에 모두 표시합니다. 연결되지 않으면 숫자를 지어내지 않고 ‘가격 비교 ↗’(네이버 쇼핑·다나와 검색)만 보여 줍니다.</p></div>
+        <div class="panel"><h3>가격 슬롯 · 최저가</h3><p>Serper.dev Google Shopping이 연결되면 ‘최저가 ○○,○○○원 · 판매처’와 대체 판매처·평점·상품 이미지를 검증 결과·둘러보기·순위 시상대·오늘의 대결·대체 추천 카드에 모두 표시합니다. 연결되지 않거나 응답이 느린 경우에도 숫자를 지어내지 않고 ‘가격 비교 ↗’(네이버 쇼핑·다나와 검색)만 보여 줍니다.</p></div>
       </div>
     </section>
 
@@ -1049,15 +1169,17 @@ export function renderAbout({ snap, freshness, simQuery = "" }) {
     </section>
 
     <section class="sec-tight">
-      <h2>최저가 연동 · 네이버 쇼핑 검색 Open API</h2>
+      <h2>최저가 연동 · Serper.dev Google Shopping</h2>
       <div class="table-wrap"><table class="tbl"><thead><tr><th>항목</th><th>내용</th></tr></thead><tbody>
-        <tr><td>엔드포인트</td><td><code>GET /api/price?q=상품명</code> → Worker가 <code>https://openapi.naver.com/v1/search/shop.json</code> 조회</td></tr>
-        <tr><td>시크릿</td><td><code>NAVER_CLIENT_ID</code> · <code>NAVER_CLIENT_SECRET</code> (Cloudflare Worker 시크릿)</td></tr>
-        <tr><td>캐시</td><td>5분 Cache API 캐시 · 같은 상품명은 캐시에서 즉시 응답</td></tr>
-        <tr><td>표시 형식</td><td>연결 시 <code>최저가 ○○,○○○원 · 판매처</code> / 미연결·미일치 시 <code>가격 비교 ↗</code> (네이버 쇼핑 · 다나와)</td></tr>
-        <tr><td>정직성 규칙</td><td>가짜 가격·임의 숫자 0건. 케이스·필름·거치대·중고·리퍼 상품은 최저가 후보에서 제외하고, 상품명 토큰 60% 이상이 실제 제목에 있는 상품만 사용합니다.</td></tr>
+        <tr><td>엔드포인트</td><td><code>GET /api/price?q=상품명</code> → Worker가 <code>POST https://google.serper.dev/shopping</code> 조회 (<code>gl=kr</code> · <code>hl=ko</code> · <code>num=10</code>)</td></tr>
+        <tr><td>시크릿</td><td><code>SERPER_API_KEY</code> (Cloudflare Worker 시크릿 — 클라이언트 JS·크롬 확장에는 시크릿 0건)</td></tr>
+        <tr><td>캐시</td><td><strong>72시간</strong> Cache API(<code>caches.default</code>, <code>max-age=259200</code>) + 보조 KV(<code>PRICE_CACHE</code>, 무료 네임스페이스) — 같은 상품명은 72시간 동안 다시 호출하지 않아 무료 2,500회를 아낍니다. 미설정·인증 오류·429·5xx·타임아웃 응답은 장기 캐시하지 않습니다.</td></tr>
+        <tr><td>응답 필드</td><td>최저가(<code>amount</code>·<code>amountText</code>) · 판매처(<code>mall</code>) · 대표 이미지(<code>image</code>) · 평점·리뷰 수(<code>rating</code>·<code>ratingCount</code>) · 배송(<code>delivery</code>) · 대체 판매처 최대 3곳(<code>alternates</code>) · 대체 링크(<code>fallbackLinks</code>)</td></tr>
+        <tr><td>표시 형식</td><td>연결 시 <code>최저가 ○○,○○○원 · 판매처</code> + 대체 판매처 / 미연결·미일치 시 <code>가격 비교 ↗</code> (네이버 쇼핑 · 다나와)</td></tr>
+        <tr><td>타임아웃 · 오류</td><td>6초 타임아웃 · 401/403/429/5xx/네트워크 오류 시 화면을 멈추지 않고 정직한 폴백(<code>가격 비교 ↗</code>)과 안내 문구를 표시합니다.</td></tr>
+        <tr><td>정직성 규칙</td><td>가짜 가격·임의 숫자·가짜 이미지 0건. 케이스·필름·거치대·중고·리퍼 상품은 최저가 후보에서 제외하고, 상품명 토큰 60% 이상이 실제 제목에 있는 상품만 사용합니다. 원화(₩·원)가 아닌 가격은 환율로 추정하지 않고 제외합니다.</td></tr>
       </tbody></table></div>
-      <p class="h-note">시크릿 설정: <code>wrangler secret put NAVER_CLIENT_ID</code> · <code>wrangler secret put NAVER_CLIENT_SECRET</code> — 코드 수정 없이 모든 가격 슬롯이 즉시 최저가로 바뀝니다.</p>
+      <p class="h-note">시크릿 설정: <code>wrangler secret put SERPER_API_KEY</code> — 코드 수정 없이 모든 가격 슬롯이 즉시 최저가로 바뀝니다. 네이버 쇼핑 검색 Open API는 2026-07-31 완전 종료돼 대체 API가 없으며, 팩트쇼핑은 이전 <code>NAVER_CLIENT_ID</code>·<code>NAVER_CLIENT_SECRET</code> 대신 Serper.dev Google Shopping을 사용합니다.</p>
     </section>
 
     <section class="sec-tight">
@@ -1122,7 +1244,7 @@ export function renderAbout({ snap, freshness, simQuery = "" }) {
   return layout({
     snap,
     title: "소개 — 데이터·방법론·가격 연동 | 팩트쇼핑",
-    description: "팩트쇼핑이 GenRank.com API v2의 AI 6곳 합의 순위·인용 출처를 어떻게 읽고, 스토어 링크를 안전하게 처리하며, 네이버 쇼핑 최저가를 정직하게 표시하는지 설명합니다.",
+    description: "팩트쇼핑이 GenRank.com API v2의 AI 6곳 합의 순위·인용 출처를 어떻게 읽고, 스토어 링크를 안전하게 처리하며, Serper.dev Google Shopping 최저가를 정직하게 표시하는지 설명합니다.",
     canonical: `${SITE.base}/about`, ogImage: `${SITE.base}/og/about.png`, active: "about", body,
   });
 }

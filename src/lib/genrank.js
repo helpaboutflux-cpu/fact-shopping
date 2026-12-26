@@ -1,5 +1,5 @@
 // GenRank API v2 client for FactBadge: 5-minute cache, ETag revalidation, snapshot fallback.
-import { cleanQuery, norm, tokens, matchSnapshot, looksLikeUrl, MATCH_USABLE_SCORE, queryHasUnguardedModifier } from "./data.js";
+import { cleanQuery, norm, tokens, matchSnapshot, looksLikeUrl, MATCH_USABLE_SCORE, queryHasUnguardedModifier, brandConflict } from "./data.js";
 import { snapshotPayload, emptyPayload, livePayload } from "./payload.js";
 
 export const GENRANK_BASE = "https://www.genrank.com/api/v2";
@@ -114,8 +114,11 @@ export function pickEntity(entities, query = "") {
   // A query for a phone case / used item must never resolve to the phone itself.
   const guarded = strong.filter((e) => !queryHasUnguardedModifier(query, [e.name, ...(e.aliases || [])].join(" ")));
   if (!guarded.length) return null;
+  // A brand conflict must never resolve to another brand (샤오미 18 프로맥스 ↛ 애플 아이폰 18 프로 맥스).
+  const brandSafe = guarded.filter((e) => !brandConflict(query, [e.name, ...(e.aliases || [])].join(" ")));
+  if (!brandSafe.length) return null;
   // For name matches, require real string relevance (not just an accessory listing that contains the words).
-  const relevant = guarded.filter((e) => {
+  const relevant = brandSafe.filter((e) => {
     const kind = (e.match || {}).kind;
     if (kind === "exact" || kind === "website" || kind === "domain") return true;
     if (kind === "alias") {

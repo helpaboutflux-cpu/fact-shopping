@@ -293,9 +293,10 @@ def ssr_checks():
     check("extension 200 + zip link + install steps + permissions", st == 200 and "factbadge-extension-v1.0.0.zip" in ext
           and "chrome://extensions" in ext and "activeTab" in ext and "Manifest V3" in ext and ext.count("<details") >= 5 and "data-sim" in ext)
     st, about, _ = http_get("/about")
-    check("about 200: v3 catalog routes + Naver price integration + URL handling", st == 200 and "/categories/{key}/rankings" in about
+    check("about 200: v3 catalog routes + Serper.dev Google Shopping price integration + URL handling", st == 200 and "/categories/{key}/rankings" in about
           and "/categories/{key}/questions" in about and "/categories/{key}/history" in about
-          and "NAVER_CLIENT_ID" in about and "NAVER_CLIENT_SECRET" in about and "/api/price" in about
+          and "SERPER_API_KEY" in about and "google.serper.dev/shopping" in about and "/api/price" in about
+          and "NAVER_CLIENT_ID" in about and "2026-07-31" in about and "72시간" in about
           and "스마트스토어" in about and "판매자 슬러그" in about and "출처: GenRank.com" in about)
 
     st, sm, sh = http_get("/sitemap.xml")
@@ -322,10 +323,20 @@ def ssr_checks():
     # ---- api/health ----
     st, health, _ = http_get("/api/health")
     h = json.loads(health) if st == 200 else {}
-    check("api/health: factshop v3 + api key configured + price unconfigured honest + catalog counts",
+    check("api/health: factshop v3.1 + api key configured + Serper price config (unconfigured honest, 72h cache + KV) + catalog counts",
           st == 200 and h.get("ok") is True and h.get("service") == "factshop" and h.get("brand") == "팩트쇼핑"
-          and h.get("version") == "3.0.0" and h.get("api_key_configured") is True
-          and h.get("price", {}).get("configured") is False and h.get("price", {}).get("provider") == "naver-shopping-search"
+          and h.get("version") == "3.1.0" and h.get("api_key_configured") is True
+          and h.get("price", {}).get("configured") is False and h.get("price", {}).get("provider") == "serper-google-shopping"
+          and h.get("price", {}).get("upstream") == "https://google.serper.dev/shopping" and h.get("price", {}).get("timeout_ms") == 6000
+          and h.get("price", {}).get("cache_seconds") == 259200 and h.get("price", {}).get("cache_hours") == 72
+          and h.get("price", {}).get("cache", {}).get("cache_api") is True and h.get("price", {}).get("cache", {}).get("kv") is True
+          and h.get("cache", {}).get("price_seconds") == 259200 and h.get("cache", {}).get("price_cache_hours") == 72
+          and h.get("cache", {}).get("price_cache_kv") is True and h.get("cache", {}).get("price_cache_api") is True
+          and h.get("price", {}).get("legacy_naver_shopping_api_ended") == "2026-07-31"
+          and h.get("reviews", {}).get("configured") is False and h.get("reviews", {}).get("provider") == "serper-google-reviews"
+          and h.get("reviews", {}).get("endpoints", {}).get("search") == "https://google.serper.dev/search"
+          and h.get("reviews", {}).get("endpoints", {}).get("videos") == "https://google.serper.dev/videos"
+          and h.get("reviews", {}).get("images_endpoint_used") is False and h.get("reviews", {}).get("cache_seconds") == 259200
           and h.get("counts", {}).get("products", 0) >= 900 and h.get("counts", {}).get("product_categories", 0) == 102
           and h.get("counts", {}).get("categories", 0) == 102
           and h.get("extension", {}).get("bytes", 0) > 10000, h.get("counts"))
@@ -335,13 +346,40 @@ def ssr_checks():
     q = urllib.parse.quote("삼성 갤럭시 S26 울트라")
     st, pr_body, pr_hdr = http_get(f"/api/price?q={q}")
     pr = json.loads(pr_body) if st == 200 else {}
-    check("api/price?q=… → 200 configured:false, matched:false, amount:null, image:null (no invented numbers)",
+    check("api/price?q=… → 200 configured:false, matched:false, amount:null, image:null, provider serper-google-shopping (no invented numbers)",
           st == 200 and pr.get("ok") is True and pr.get("configured") is False and pr.get("matched") is False
-          and pr.get("amount") is None and pr.get("amountText") is None and pr.get("image") is None and pr.get("offers") == [], pr.get("configured"))
-    check("api/price compare links: Naver Shopping + Danawa exact product name + CORS + cache header",
+          and pr.get("amount") is None and pr.get("amountText") is None and pr.get("image") is None and pr.get("offers") == []
+          and pr.get("alternates") == [] and pr.get("rating") is None and pr.get("ratingCount") is None
+          and pr.get("source") is None and pr.get("provider") == "serper-google-shopping" and pr.get("error") is None
+          and "SERPER_API_KEY" in (pr.get("note") or ""), pr.get("configured"))
+    check("api/price compare links: Naver Shopping + Danawa + Coupang exact product name + fallbackLinks + CORS + cache header",
           pr.get("links", {}).get("naver", "").startswith("https://search.shopping.naver.com/search/all?query=" + q)
           and pr.get("links", {}).get("danawa", "").startswith("https://search.danawa.com/dsearch.php?query=" + q)
+          and pr.get("links", {}).get("coupang", "").startswith("https://www.coupang.com/np/search?q=" + q)
+          and pr.get("fallbackLinks") == pr.get("links")
           and pr_hdr.get("access-control-allow-origin") == "*" and "max-age" in pr_hdr.get("cache-control", ""))
+    st, pr_nf, _ = http_get(f"/api/price?q={urllib.parse.quote('샤오미 18 프로맥스')}")
+    prn = json.loads(pr_nf) if st == 200 else {}
+    check("api/price 샤오미 18 프로맥스 → exact query echoed, honest unconfigured fallback (no wrong product data)",
+          st == 200 and prn.get("query") == "샤오미 18 프로맥스" and prn.get("matched") is False and prn.get("amount") is None)
+
+    # ---- api/reviews: Serper.dev /search + /videos (never /images); honest fallback when SERPER_API_KEY absent ----
+    rq_raw = "샤오미 18 프로맥스"
+    rq = urllib.parse.quote(rq_raw)
+    st, rv_body, rv_hdr = http_get(f"/api/reviews?q={rq}")
+    rvj = json.loads(rv_body) if st == 200 else {}
+    check("api/reviews?q=… → 200 configured:false, reviews[] videos[] empty, no fake reviews, provider serper-google-reviews",
+          st == 200 and rvj.get("ok") is True and rvj.get("configured") is False and rvj.get("reviews") == [] and rvj.get("videos") == []
+          and rvj.get("query") == rq_raw and rvj.get("error") is None and rvj.get("provider") == "serper-google-reviews"
+          and "SERPER_API_KEY" in (rvj.get("note") or ""), rvj.get("note"))
+    check("api/reviews links: 네이버 블로그 · 유튜브 · 다나와 with exact query + fallbackLinks + CORS + cache header",
+          rvj.get("links", {}).get("naverBlog", "").startswith("https://search.naver.com/search.naver") and rq in rvj.get("links", {}).get("naverBlog", "")
+          and rvj.get("links", {}).get("youtube", "").startswith("https://www.youtube.com/results?search_query=") and rq in rvj.get("links", {}).get("youtube", "")
+          and rvj.get("links", {}).get("danawa", "").startswith("https://search.danawa.com/dsearch.php?query=") and rq in rvj.get("links", {}).get("danawa", "")
+          and rvj.get("fallbackLinks") == rvj.get("links")
+          and rv_hdr.get("access-control-allow-origin") == "*" and "max-age" in rv_hdr.get("cache-control", ""))
+    check("api/reviews never exposes /images endpoint or thumbnail data in fallback",
+          rvj.get("images_endpoint_used") is None and "serper.dev/images" not in rv_body and "thumbnail" not in rvj)
     st, pr_html, _ = http_get(f"/api/price?q={urllib.parse.quote(SMART_URL)}")
     check("api/price with a raw store URL is not treated as a product name", st == 200 and json.loads(pr_html).get("matched") is False)
 
@@ -435,7 +473,48 @@ def ssr_checks():
         check(f"/check?q={raw} never auto-redirects to {forbidden}", not (st == 302 and forbidden in loc), f"{st} {loc[:120]}")
 
     st, unmatched, _ = http_get("/check?q=" + urllib.parse.quote("zzqqxx없는상품명98765"))
-    check("unknown product → empty state UI (찾지 못했어요 + 다시 검색)", st == 200 and "찾지 못했어요" in unmatched and "직접 다시 검색" in unmatched)
+    check("unknown product → 순위에 없음 UI (안내 + 직접 다시 검색)", st == 200 and "순위에 없음" in unmatched and "아직 GenRank 983개 검증 목록에 없는 제품이에요" in unmatched and "직접 다시 검색" in unmatched)
+
+    # ---- 2026-12-26 cross-brand mismatch bug: 샤오미 18 프로맥스 must NEVER jump to 애플 아이폰 18 프로 맥스 ----
+    xiaomi_raw = "샤오미 18 프로맥스"
+    xiaomi_q = urllib.parse.quote(xiaomi_raw)
+    st, xo, xh = http_get(f"/check?q={xiaomi_q}", redirect=False)
+    check("샤오미 18 프로맥스 → 200 (no 302) — never redirects to iphone-18-pro-max / any other brand",
+          st == 200 and not xh.get("location") and "data-result" not in xo and "iphone-18-pro-max" not in xo
+          and "애플 아이폰 18" not in xo and 'data-verdict="unlisted"' in xo, f"{st} {xh.get('location')}")
+    check("순위에 없음 screen: badge + 안내 문구 + '아직 GenRank 983개 검증 목록에 없는 제품이에요'",
+          "순위에 없음" in xo and "AI 6곳 상위 추천 목록에 없거나 아직 미수집된 제품" in xo
+          and "아직 GenRank 983개 검증 목록에 없는 제품이에요" in xo and "data-unlisted-verdict" in xo)
+    check("순위에 없음 reviews: 키 미연결 → 정확한 검색어 그대로 네이버 블로그·유튜브·다나와 후기 링크 3종, no fake rating",
+          all(f'data-review-link="{k}"' in xo for k in ("naver-blog", "youtube", "danawa"))
+          and "search.naver.com/search.naver" in xo and f"search_query={xiaomi_q}" in xo
+          and f"search.danawa.com/dsearch.php?query={xiaomi_q}" in xo
+          and 'data-review-live' not in xo and not re.search(r"평점 \d", xo))
+    check("순위에 없음 price: exact-query compare slot (Serper when key set) + Naver/Danawa/Coupang direct links",
+          f'data-price-q="{xiaomi_raw}"' in xo and f"search.shopping.naver.com/search/all?query={xiaomi_q}" in xo
+          and f"search.danawa.com/dsearch.php?query={xiaomi_q}" in xo and f"coupang.com/np/search?q={xiaomi_q}" in xo
+          and 'data-price="compare"' in xo)
+    check("순위에 없음 category: 같은 카테고리(스마트폰 및 태블릿) AI 6곳 합의 1~3위 + 1위 galaxy-s26-ultra",
+          'data-unlisted-category="products-electronics-phones"' in xo and xo.count("data-unlisted-top=") == 3
+          and 'data-unlisted-top="galaxy-s26-ultra"' in xo and "스마트폰 및 태블릿 · AI 6곳 합의 1~3위" in xo
+          and 'data-unlisted-top="iphone-18-pro-max"' not in xo)
+
+    for raw in ["샤오미 18 프로 맥스", "Xiaomi 18 Pro Max", "삼성 아이폰 18", "LG 갤럭시 S26", "애플 갤럭시 S26 울트라", "구글 갤럭시 S26 울트라"]:
+        st, _, rh = http_get("/check?q=" + urllib.parse.quote(raw), redirect=False)
+        loc = urllib.parse.unquote(rh.get("location", ""))
+        check(f"cross-brand guard: {raw} → no redirect to another brand (200 순위에 없음)",
+              st == 200 and not rh.get("location"), f"{st} {loc[:120]}")
+
+    for raw, slug in [("아이폰 18 프로 맥스", "iphone-18-pro-max"), ("갤럭시 S26 울트라", "galaxy-s26-ultra"), ("다이슨 에어랩", "dyson-airwrap")]:
+        st, _, rh = http_get("/check?q=" + urllib.parse.quote(raw), redirect=False)
+        loc = urllib.parse.unquote(rh.get("location", ""))
+        check(f"normal search intact: {raw} → 302 /check/{slug}", st == 302 and loc.endswith("/check/" + slug), f"{st} {loc[:120]}")
+
+    st, xb, _ = http_get("/api/badge?q=" + xiaomi_q)
+    xbj = json.loads(xb) if st == 200 else {}
+    check("api/badge 샤오미 18 프로맥스 → never an apple iphone payload (matched:false or real Xiaomi entity)",
+          st == 200 and "아이폰" not in str(xbj.get("name")) and (xbj.get("matched") is False or "샤오미" in str(xbj.get("name"))),
+          (st, xbj.get("matched"), xbj.get("name")))
     st, _, _ = http_get("/check/no-such-item")
     check("unknown check slug → 404", st == 404)
     st, _, _ = http_get("/no-such-page")
@@ -453,7 +532,7 @@ def ssr_checks():
         except Exception as e:  # noqa: BLE001
             ok_zip = False; names = [str(e)]
     check("existing extension zip 200 + valid MV3 + no secrets", ok_zip and (zip_bytes_expected is None or len(zb) == zip_bytes_expected)
-          and b"grk_" not in zb and b"GENRANK_API_KEY" not in zb and b"NAVER_CLIENT_SECRET" not in zb, f"{len(zb)} bytes · {len(names)} files")
+          and b"grk_" not in zb and b"GENRANK_API_KEY" not in zb and b"NAVER_CLIENT_SECRET" not in zb and b"SERPER_API_KEY" not in zb, f"{len(zb)} bytes · {len(names)} files")
 
     # OG images (legacy dedicated cards + generic check.png)
     bad = []
@@ -464,7 +543,7 @@ def ssr_checks():
     check("OG PNG assets served (incl. generic check.png for new catalog items)", not bad, bad)
 
     # design tokens / no emoji / no secret leak
-    check("no emoji in SSR pages", all(not EMOJI.search(x) for x in [home, ver, exp, exp2, exp_cat, rank, rk_phones, item, newp]))
+    check("no emoji in SSR pages", all(not EMOJI.search(x) for x in [home, ver, exp, exp2, exp_cat, rank, rk_phones, item, newp, xo]))
     st, css, _ = http_get("/styles.css")
     low = css.lower()
     check("design tokens: white / warm gray / ink / deep green / amber / blue + no gradient + Pretendard",
@@ -727,6 +806,28 @@ def run_browser():
         no_overflow("about")
         check("desktop about: mentions 102 shopping categories and product count", "102개 쇼핑 카테고리" in pg.content() and "983개 제품" in pg.content())
 
+        # 2026-12-26: home search '샤오미 18 프로맥스' → 순위에 없음 (never iPhone 18 Pro Max)
+        pg.goto(BASE + "/", wait_until="domcontentloaded"); pg.wait_for_timeout(500)
+        pg.fill("#q", "샤오미 18 프로맥스")
+        pg.click("form[data-search-form] button[type=submit]")
+        pg.wait_for_load_state("domcontentloaded"); pg.wait_for_timeout(1800)
+        check("desktop UI: search '샤오미 18 프로맥스' → /check?q=… 순위에 없음 (no iPhone redirect)",
+              "/check?q=" in pg.url and "/check/iphone-18-pro-max" not in pg.url and "data-result" not in pg.content(), pg.url[:140])
+        no_overflow("unlisted")
+        check("desktop unlisted: 순위에 없음 badge + verdict + 3 review links + price compare + category top3",
+              pg.locator('[data-verdict="unlisted"]').is_visible()
+              and "순위에 없음" in pg.locator("[data-unlisted-verdict]").inner_text()
+              and "AI 6곳 상위 추천 목록에 없거나 아직 미수집된 제품" in pg.locator("[data-unlisted-verdict]").inner_text()
+              and pg.locator("[data-review-link]").count() == 3
+              and pg.locator("[data-review-link='naver-blog']").is_visible() and pg.locator("[data-review-link='youtube']").is_visible()
+              and pg.locator("[data-review-link='danawa']").is_visible()
+              and pg.locator("[data-unlisted-price] [data-price='compare']").is_visible()
+              and pg.locator("[data-unlisted-price] [data-price-link]").count() == 3
+              and pg.locator("[data-unlisted-top]").count() == 3
+              and pg.locator("[data-unlisted-top='galaxy-s26-ultra']").count() == 1)
+        pg.screenshot(path=os.path.join(OUT, "v31-desktop-unlisted-top.png"))
+        pg.screenshot(path=os.path.join(OUT, "v31-desktop-unlisted.png"), full_page=True)
+
         check("desktop: no console errors across all flows", not errs, errs[:3])
         ctx.close()
 
@@ -810,6 +911,16 @@ def run_browser():
             if label == "verify":
                 m.screenshot(path=os.path.join(OUT, "v3-mobile-verify.png"))
                 check("mobile verify: 오늘의 비교 + 실시간 인기", m.locator("#today-compare .duel").is_visible() and m.locator("#live-popular .rank-row").count() == 5)
+
+        # 2026-12-26: mobile 순위에 없음 (샤오미 18 프로맥스)
+        m.goto(BASE + "/check?q=" + urllib.parse.quote("샤오미 18 프로맥스"), wait_until="domcontentloaded"); m.wait_for_timeout(900)
+        m_no_overflow("unlisted")
+        check("mobile unlisted: 순위에 없음 + reviews 3 links + price slot + 3 category tops (no iPhone)",
+              m.locator('[data-verdict="unlisted"]').is_visible() and m.locator("[data-review-link]").count() == 3
+              and m.locator("[data-unlisted-top]").count() == 3 and m.locator("[data-unlisted-price] [data-price='compare']").is_visible()
+              and "iphone-18-pro-max" not in m.content())
+        m.screenshot(path=os.path.join(OUT, "v31-mobile-unlisted.png"))
+        m.screenshot(path=os.path.join(OUT, "v31-mobile-unlisted-full.png"), full_page=True)
 
         # mobile URL failure page
         m.goto(BASE + "/check?q=" + urllib.parse.quote(SMART_URL), wait_until="domcontentloaded"); m.wait_for_timeout(1200)

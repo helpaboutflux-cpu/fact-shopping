@@ -1,5 +1,8 @@
 # 로컬 `wrangler dev`용 예시. 실제 값은 절대 커밋하지 마세요.
 GENRANK_API_KEY=
-# 네이버 쇼핑 검색 Open API (https://developers.naver.com/apps/#/register) — 설정하면 모든 가격 슬롯이 '최저가 ○○원 · 판매처'로 바뀝니다.
-NAVER_CLIENT_ID=
-NAVER_CLIENT_SECRET=
+# Serper.dev Google Shopping API (https://serper.dev — 무료 2,500회) — 설정하면 모든 가격 슬롯이
+# '최저가 ○○,○○○원 · 판매처' + 대체 판매처·평점·상품 이미지로 바뀝니다. 결과는 72시간 캐시됩니다.
+SERPER_API_KEY=
+# 참고: 네이버 쇼핑 검색 Open API는 2026-07-31 완전 종료됐습니다. NAVER_CLIENT_ID/SECRET은 더 이상 쓰지 않습니다.
+# NAVER_CLIENT_ID=
+# NAVER_CLIENT_SECRET=

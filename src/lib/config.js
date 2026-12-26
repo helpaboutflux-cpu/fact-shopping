@@ -8,7 +8,7 @@ export const SITE = {
   grBase: "https://www.genrank.com/ko-kr",
   grApiDocs: "https://www.genrank.com/api/v2/docs.md",
   grApiPage: "https://www.genrank.com/data/api",
-  version: "3.0.0",
+  version: "3.1.0",
   apiVersion: "2.0.0",
   tagline: "AI 6곳 합의 순위와 인용 출처, 가격 비교까지 — 광고 없는 제품 검증",
   description:
@@ -79,7 +79,7 @@ export const QUESTIONS_FAQ = [
   },
   {
     q: "최저가 가격은 어떻게 보여 주나요?",
-    a: "네이버 쇼핑 검색 Open API가 연결된 경우에만 실제 최저가와 판매처를 표시합니다. 연결되어 있지 않으면 숫자를 지어내지 않고, 정확한 상품명으로 네이버 쇼핑·다나와 검색으로 바로 가는 ‘가격 비교’ 링크만 보여 줍니다.",
+    a: "Serper.dev Google Shopping API가 연결된 경우에만 실제 최저가·판매처·상품 이미지·평점·대체 판매처를 표시합니다. 같은 상품명은 72시간 캐시해 무료 2,500회 호출 한도를 아끼고, 연결되어 있지 않거나 정확히 일치하는 상품이 없으면 숫자를 지어내지 않고 정확한 상품명으로 네이버 쇼핑·다나와 검색으로 바로 가는 ‘가격 비교’ 링크만 보여 줍니다. 네이버 쇼핑 검색 Open API는 2026-07-31 종료돼 Serper.dev Google Shopping으로 전환했습니다.",
   },
   {
     q: "GenRank.com 공식 앱인가요?",

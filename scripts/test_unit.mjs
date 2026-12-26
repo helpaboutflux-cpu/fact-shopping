@@ -8,11 +8,20 @@ import { fileURLToPath } from "node:url";
 import {
   norm, cleanQuery, looksLikeUrl, extractFromUrl, resolveInput, matchSnapshot, MATCH_USABLE_SCORE,
   dailyDuel, rankItems, exploreItems, filterItems, productItems, categoriesOf, categoryTabs,
-  sortProducts, checkPath, consensusScore,
+  sortProducts, checkPath, consensusScore, brandKeys, brandConflict, inferUnlistedCategory, unlistedRecommendations,
 } from "../src/lib/data.js";
 import { extractTitleFromHtml, cleanPageTitle, judgeTitle, sellerFromUrl, fetchPageMeta } from "../src/lib/urlmeta.js";
-import { lookupPrice, priceLinks, formatWon, pickBestOffers, priceConfigured } from "../src/lib/price.js";
-import { conclusionFor } from "../src/lib/payload.js";
+import {
+  lookupPrice, priceLinks, formatWon, pickBestOffers, priceConfigured, parseKrwPrice, pickAlternateSellers,
+  resolvePrices, PRICE_TTL, PRICE_NOT_FOUND_TTL, SERPER_ENDPOINT, SERPER_TIMEOUT_MS, PRICE_PROVIDER, PRICE_CACHE_VERSION,
+  reviewLinks,
+} from "../src/lib/price.js";
+import { priceSlot, renderCheck } from "../src/lib/render.js";
+import {
+  lookupReviews, reviewsConfigured, reviewQuery, videoQuery, normalizeOrganic, normalizeVideos, reviewKind, domainOf,
+  fallbackReviews, REVIEW_TTL, REVIEW_NOT_FOUND_TTL, REVIEW_PROVIDER, SERPER_SEARCH_ENDPOINT, SERPER_VIDEOS_ENDPOINT, REVIEW_TIMEOUT_MS,
+} from "../src/lib/reviews.js";
+import { conclusionFor, emptyPayload } from "../src/lib/payload.js";
 import { pickEntity } from "../src/lib/genrank.js";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -45,7 +54,7 @@ globalThis.caches = {
       const cc = res.headers.get("cache-control") || "";
       const m = cc.match(/max-age=(\d+)/);
       const body = await res.text();
-      store.set(k, { body, headers: { "Content-Type": "application/json" }, exp: m ? Date.now() + Number(m[1]) * 1000 : null });
+      store.set(k, { body, headers: { "Content-Type": "application/json", "cache-control": cc }, exp: m ? Date.now() + Number(m[1]) * 1000 : null });
     },
   },
 };
@@ -318,8 +327,38 @@ await ta("fetchPageMeta: timeout is abort → reason timeout", async () => {
   assert.equal(meta.reason, "timeout");
 });
 
-// ---------- price (Naver Shopping Search Open API) ----------
-t("formatWon + priceLinks", () => {
+// ---------- price (Serper.dev Google Shopping, 72h cache) ----------
+t("parseKrwPrice: KRW formats parsed; foreign currencies and installments rejected (never converted/guessed)", () => {
+  assert.equal(parseKrwPrice("₩1,790,000"), 1790000);
+  assert.equal(parseKrwPrice("1,790,000원"), 1790000);
+  assert.equal(parseKrwPrice("KRW 1,790,000"), 1790000);
+  assert.equal(parseKrwPrice("1790000"), 1790000);
+  assert.equal(parseKrwPrice(1790000), 1790000);
+  assert.equal(parseKrwPrice("₩1,790,000.00"), 1790000);
+  assert.equal(parseKrwPrice("1.79만원"), 17900);
+  assert.equal(parseKrwPrice("₩1,200,000~₩1,400,000"), 1200000);
+  assert.equal(parseKrwPrice("1,790,000원 (무료배송)"), 1790000);
+  for (const bad of ["$104.97", "€10.50", "¥12,000", "USD 99", "EUR 5", "", null, undefined, "무료배송", "₩0", "월 50,000원", "1,200,000원 / 12개월", "12개월 할부"]) {
+    assert.equal(parseKrwPrice(bad), null, `should reject ${String(bad)}`);
+  }
+});
+
+t("Serper constants: endpoint, provider, 72h TTL, 6s timeout; SERPER_API_KEY is the only switch", () => {
+  assert.equal(SERPER_ENDPOINT, "https://google.serper.dev/shopping");
+  assert.equal(PRICE_PROVIDER, "serper-google-shopping");
+  assert.equal(PRICE_TTL, 259200);
+  assert.equal(PRICE_TTL / 3600, 72);
+  assert.equal(PRICE_NOT_FOUND_TTL, 1800);
+  assert.equal(SERPER_TIMEOUT_MS, 6000);
+  assert.equal(PRICE_CACHE_VERSION, "v2");
+  assert.equal(priceConfigured({ SERPER_API_KEY: "  key  " }), true);
+  assert.equal(priceConfigured({ SERPER_API_KEY: "   " }), false);
+  assert.equal(priceConfigured({ NAVER_CLIENT_ID: "cid", NAVER_CLIENT_SECRET: "csec" }), false);
+  assert.equal(priceConfigured({}), false);
+  assert.equal(priceConfigured(null), false);
+});
+
+t("formatWon + priceLinks (fallback compare links)", () => {
   assert.equal(formatWon(1450000), "1,450,000원");
   assert.equal(formatWon(0), null);
   const l = priceLinks("삼성 갤럭시 S26 울트라");
@@ -328,80 +367,285 @@ t("formatWon + priceLinks", () => {
   assert.ok(l.naver.includes(encodeURIComponent("삼성 갤럭시 S26 울트라")));
 });
 
-t("pickBestOffers excludes accessories/used and picks the true lowest", () => {
+t("pickBestOffers (Serper shape): excludes accessories/used/non-KRW, picks true lowest; alternates = distinct sellers", () => {
   const items = [
-    { title: "<b>삼성</b> 갤럭시 S26 울트라 512GB 자급제", lprice: "1450000", mallName: "네이버쇼핑", link: "https://a" },
-    { title: "갤럭시 S26 울트라 케이스", lprice: "9900", mallName: "케이스몰", link: "https://b" },
-    { title: "삼성 갤럭시 S26 울트라 중고 A급", lprice: "900000", mallName: "중고몰", link: "https://c" },
-    { title: "삼성전자 갤럭시 S26 울트라 256GB", lprice: "1200000", mallName: "쿠팡", link: "https://d" },
+    { title: "삼성 갤럭시 S26 울트라 512GB 자급제", price: "₩1,450,000", source: "쿠팡", link: "https://a" },
+    { title: "갤럭시 S26 울트라 케이스", price: "₩9,900", source: "케이스몰", link: "https://b" },
+    { title: "삼성 갤럭시 S26 울트라 중고 A급", price: "₩900,000", source: "중고몰", link: "https://c" },
+    { title: "Samsung Galaxy S26 Ultra 512GB", price: "$999.99", source: "Amazon", link: "https://x" },
+    { title: "삼성전자 갤럭시 S26 울트라 256GB", price: "1,200,000원", source: "11번가", link: "https://d" },
+    { title: "삼성 갤럭시 S26 울트라 256GB 자급제", price: "₩1,210,000", source: "쿠팡", link: "https://e" },
+    { title: "삼성 갤럭시 S26 울트라 256GB 자급제", price: "₩1,190,000", source: "G마켓", link: "https://f" },
   ];
   const offers = pickBestOffers(items, "삼성 갤럭시 S26 울트라");
-  assert.equal(offers.length, 2);
-  assert.equal(offers[0].price, 1200000);
-  assert.equal(offers[0].mall, "쿠팡");
-  assert.equal(offers[0].title, "삼성전자 갤럭시 S26 울트라 256GB");
+  assert.equal(offers.length, 4);
+  assert.equal(offers[0].price, 1190000);
+  assert.equal(offers[0].mall, "G마켓");
+  assert.equal(offers[0].priceText, "1,190,000원");
+  const alts = pickAlternateSellers(offers, 3);
+  assert.deepEqual(alts.map((o) => o.mall), ["11번가", "쿠팡"]);
+  assert.deepEqual(pickAlternateSellers(offers.slice(0, 1)), []);
 });
 
-await ta("lookupPrice unconfigured → configured:false, amount null, compare links (no fake numbers)", async () => {
+const SERPER_OK = {
+  searchParameters: { q: "삼성 갤럭시 S26 울트라", gl: "kr", hl: "ko", type: "shopping", num: 10 },
+  shopping: [
+    { position: 1, title: "삼성 갤럭시 S26 울트라 512GB 자급제", price: "₩1,620,000", source: "쿠팡", link: "https://coupang.example/1", delivery: "무료배송", imageUrl: "https://img.example/1.jpg", rating: 4.8, ratingCount: 1200, offers: "3", productId: "p1" },
+    { position: 2, title: "삼성 갤럭시 S26 울트라 케이스", price: "₩9,900", source: "케이스몰", link: "https://case.example/1" },
+    { position: 3, title: "삼성전자 갤럭시 S26 울트라 256GB 자급제", price: "1,390,000원", source: "11번가", link: "https://11st.example/1", delivery: "무료배송", imageUrl: "https://img.example/2.jpg", rating: 4.6, ratingCount: 320 },
+    { position: 4, title: "삼성 갤럭시 S26 울트라 512GB 중고 A급", price: "₩900,000", source: "중고몰", link: "https://used.example/1" },
+    { position: 5, title: "Samsung Galaxy S26 Ultra 512GB", price: "$999.99", source: "Amazon", link: "https://amz.example/1" },
+    { position: 6, title: "삼성 갤럭시 S26 울트라 512GB 자급제", price: "₩1,410,000", source: "네이버", link: "https://naver.example/1", rating: 4.7, ratingCount: 50 },
+    { position: 7, title: "삼성 갤럭시 S26 울트라 512GB 자급제", price: "₩1,399,000", source: "G마켓", link: "https://gmarket.example/1" },
+    { position: 8, title: "삼성 갤럭시 S26 울트라 512GB 자급제", price: "₩1,405,000", source: "쿠팡", link: "https://coupang.example/2" },
+    { position: 9, title: "삼성 갤럭시 S26 울트라 512GB 자급제", price: "₩1,420,000", source: "옥션", link: "https://auction.example/1" },
+    { position: 10, title: "삼성 갤럭시 S26 울트라 512GB 자급제", price: "₩1,430,000", source: "다나와", link: "https://danawa.example/1" },
+  ],
+  credits: 1,
+};
+
+await ta("lookupPrice unconfigured → no network call, configured:false, amount null, fallbackLinks (naver·danawa), no fake image", async () => {
+  store.clear();
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new Error("should not fetch"); };
   const p = await lookupPrice({}, "삼성 갤럭시 S26 울트라");
+  assert.equal(calls, 0, "no API call without SERPER_API_KEY");
   assert.equal(p.configured, false);
   assert.equal(p.matched, false);
   assert.equal(p.amount, null);
+  assert.equal(p.image, null);
+  assert.deepEqual(p.offers, []);
+  assert.deepEqual(p.alternates, []);
   assert.ok(p.links.naver.includes("search.shopping.naver.com"));
+  assert.deepEqual(p.fallbackLinks, p.links);
+  for (const k of ["naver", "danawa", "coupang"]) assert.ok(p.fallbackLinks[k], `fallback link ${k}`);
+  assert.ok(p.fallbackLinks.coupang.includes("coupang.com"));
+  assert.ok(p.note.includes("SERPER_API_KEY"));
+  assert.equal(p.provider, "serper-google-shopping");
 });
 
-await ta("lookupPrice configured → lowest price + mall + 5-min cache hit", async () => {
+await ta("legacy NAVER_CLIENT_ID/SECRET only → NOT configured; note explains Naver API ended 2026-07-31 and we moved to Serper", async () => {
+  store.clear();
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new Error("should not fetch"); };
+  const p = await lookupPrice({ NAVER_CLIENT_ID: "cid", NAVER_CLIENT_SECRET: "csec" }, "삼성 갤럭시 S26 울트라");
+  assert.equal(calls, 0);
+  assert.equal(p.configured, false);
+  assert.equal(p.amount, null);
+  assert.ok(p.note.includes("2026-07-31"));
+  assert.ok(p.note.includes("Serper.dev Google Shopping"));
+});
+
+await ta("lookupPrice Serper success → POST body/headers verified, lowest price + seller + image + rating + up to 3 alternates; 72h Cache API hit", async () => {
   store.clear();
   let calls = 0;
   globalThis.fetch = async (u, init) => {
     calls++;
-    assert.ok(String(u).startsWith("https://openapi.naver.com/v1/search/shop.json?query="));
-    assert.equal(init.headers["X-Naver-Client-Id"], "cid");
-    assert.equal(init.headers["X-Naver-Client-Secret"], "csec");
-    return new Response(JSON.stringify({ items: [
-      { title: "<b>삼성</b> 갤럭시 S26 울트라 512GB", lprice: "1450000", mallName: "네이버쇼핑", link: "https://naver.example/1", image: "https://shopping-phinf.pstatic.net/main_1.jpg" },
-      { title: "삼성 갤럭시 S26 울트라 케이스", lprice: "9900", mallName: "케이스몰", link: "https://case.example" },
-      { title: "삼성전자 갤럭시 S26 울트라 256GB", lprice: "1200000", mallName: "쿠팡", link: "https://coupang.example/1", image: "https://shopping-phinf.pstatic.net/main_2.jpg" },
-    ] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    assert.equal(String(u), "https://google.serper.dev/shopping");
+    assert.equal(init.method, "POST");
+    assert.equal(init.headers["X-API-KEY"], "test-serper-key");
+    assert.equal(init.headers["Content-Type"], "application/json");
+    assert.ok(init.signal, "AbortController signal passed");
+    assert.deepEqual(JSON.parse(init.body), { q: "삼성 갤럭시 S26 울트라", gl: "kr", hl: "ko", num: 10 });
+    return new Response(JSON.stringify(SERPER_OK), { status: 200, headers: { "Content-Type": "application/json" } });
   };
-  const env = { NAVER_CLIENT_ID: "cid", NAVER_CLIENT_SECRET: "csec" };
+  const env = { SERPER_API_KEY: "  test-serper-key  " };
   assert.equal(priceConfigured(env), true);
   const p1 = await lookupPrice(env, "삼성 갤럭시 S26 울트라");
   assert.equal(p1.configured, true);
   assert.equal(p1.matched, true);
-  assert.equal(p1.amount, 1200000);
-  assert.equal(p1.amountText, "1,200,000원");
-  assert.equal(p1.mall, "쿠팡");
-  assert.equal(p1.offers.length, 2);
-  assert.equal(p1.image, "https://shopping-phinf.pstatic.net/main_2.jpg");
-  assert.equal(p1.offers[0].image, "https://shopping-phinf.pstatic.net/main_2.jpg");
+  assert.equal(p1.amount, 1390000);
+  assert.equal(p1.amountText, "1,390,000원");
+  assert.equal(p1.mall, "11번가");
+  assert.equal(p1.title, "삼성전자 갤럭시 S26 울트라 256GB 자급제");
+  assert.equal(p1.link, "https://11st.example/1");
+  assert.equal(p1.image, "https://img.example/2.jpg");
+  assert.equal(p1.rating, 4.6);
+  assert.equal(p1.ratingCount, 320);
+  assert.equal(p1.delivery, "무료배송");
+  assert.equal(p1.offers.length, 3);
+  assert.deepEqual(p1.offers.map((o) => o.price), [1390000, 1399000, 1405000]);
+  assert.equal(p1.alternates.length, 3, "alternates up to 3");
+  assert.deepEqual(p1.alternates.map((a) => a.mall), ["G마켓", "쿠팡", "네이버"]);
+  assert.ok(p1.alternates.every((a) => a.link && a.priceText));
   assert.equal(p1.cached, false);
+  assert.equal(p1.cacheSource, null);
+  assert.equal(p1.cacheTtlSeconds, 259200);
+  assert.equal(p1.source, "Serper.dev Google Shopping");
+  assert.equal(p1.provider, "serper-google-shopping");
+  assert.equal(p1.error, null);
+  assert.equal(p1.note, null);
+  assert.ok(p1.fetchedAt);
+  // 72h Cache API entry under the v2 key
+  const keys = [...store.keys()].filter((k) => k.includes("/price/v2/"));
+  assert.equal(keys.length, 1, `cache keys: ${[...store.keys()]}`);
+  assert.ok(store.get(keys[0]).headers["cache-control"].includes("max-age=259200"));
   const p2 = await lookupPrice(env, "삼성 갤럭시 S26 울트라");
   assert.equal(p2.cached, true);
-  assert.equal(p2.amount, 1200000);
-  assert.equal(calls, 1, "second call should be served from the 5-min cache");
+  assert.equal(p2.cacheSource, "cache-api");
+  assert.equal(p2.amount, 1390000);
+  assert.equal(p2.alternates.length, 3);
+  assert.equal(calls, 1, "second call served from the 72h cache");
 });
 
-await ta("lookupPrice configured but only accessories → matched:false (honest compare link)", async () => {
+await ta("lookupPrice KV secondary cache: writes with expirationTtl 259200, KV hit → cached cacheSource 'kv' without API call", async () => {
   store.clear();
-  globalThis.fetch = async () => new Response(JSON.stringify({ items: [
-    { title: "갤럭시 S26 울트라 케이스", lprice: "9900", mallName: "케이스몰" },
-    { title: "갤럭시 S26 울트라 필름", lprice: "5000", mallName: "필름몰" },
-  ] }), { status: 200, headers: { "Content-Type": "application/json" } });
-  const p = await lookupPrice({ NAVER_CLIENT_ID: "cid", NAVER_CLIENT_SECRET: "csec" }, "삼성 갤럭시 S26 울트라");
+  const kvMap = new Map();
+  const kvWrites = [];
+  const kv = {
+    async get(k) { return kvMap.has(k) ? kvMap.get(k) : null; },
+    async put(k, v, opts) { kvWrites.push({ k, opts }); kvMap.set(k, v); },
+  };
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return new Response(JSON.stringify(SERPER_OK), { status: 200 }); };
+  const env = { SERPER_API_KEY: "k", PRICE_CACHE: kv };
+  const p1 = await lookupPrice(env, "삼성 갤럭시 S26 울트라");
+  assert.equal(p1.cached, false);
+  assert.equal(kvWrites.length, 1);
+  assert.equal(kvWrites[0].opts.expirationTtl, 259200);
+  assert.ok(kvWrites[0].k.startsWith("price:v2:"));
+  store.clear(); // drop the Cache API entry → KV must answer
+  const p2 = await lookupPrice(env, "삼성 갤럭시 S26 울트라");
+  assert.equal(p2.cached, true);
+  assert.equal(p2.cacheSource, "kv");
+  assert.equal(p2.amount, 1390000);
+  assert.equal(p2.alternates.length, 3);
+  assert.equal(calls, 1);
+});
+
+await ta("lookupPrice configured but only accessories/foreign-currency items → matched:false, no invented number/image, 30m negative cache (not 72h)", async () => {
+  store.clear();
+  globalThis.fetch = async () => new Response(JSON.stringify({ shopping: [
+    { title: "갤럭시 S26 울트라 케이스", price: "₩9,900", source: "케이스몰" },
+    { title: "갤럭시 S26 울트라 필름", price: "₩5,000", source: "필름몰" },
+    { title: "Samsung Galaxy S26 Ultra 512GB", price: "$999.99", source: "Amazon" },
+  ] }), { status: 200 });
+  const p = await lookupPrice({ SERPER_API_KEY: "k" }, "삼성 갤럭시 S26 울트라");
   assert.equal(p.configured, true);
   assert.equal(p.matched, false);
   assert.equal(p.amount, null);
+  assert.equal(p.image, null);
   assert.ok(p.note.includes("정확히 일치"));
+  assert.equal(p.cacheTtlSeconds, PRICE_NOT_FOUND_TTL);
+  const key = [...store.keys()].find((k) => k.includes("/price/v2/"));
+  assert.ok(key && store.get(key).headers["cache-control"].includes("max-age=1800"));
+  assert.ok(!store.get(key).headers["cache-control"].includes("259200"));
 });
 
-await ta("lookupPrice API error → honest fallback, no throw", async () => {
+await ta("lookupPrice 429 (quota) → honest note, retryable, NOT cached (next call hits the API again)", async () => {
   store.clear();
-  globalThis.fetch = async () => new Response("unauthorized", { status: 401 });
-  const p = await lookupPrice({ NAVER_CLIENT_ID: "cid", NAVER_CLIENT_SECRET: "bad" }, "애플 에어팟 프로 3");
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return new Response(JSON.stringify({ message: "Not enough credits" }), { status: 429 }); };
+  const env = { SERPER_API_KEY: "k" };
+  const p = await lookupPrice(env, "애플 에어팟 프로 3");
   assert.equal(p.configured, true);
   assert.equal(p.matched, false);
-  assert.equal(p.error, "HTTP 401");
+  assert.equal(p.amount, null);
+  assert.equal(p.error, "HTTP 429");
+  assert.equal(p.httpStatus, 429);
+  assert.equal(p.retryable, true);
+  assert.ok(p.note.includes("한도"));
+  assert.equal(store.size, 0, "error responses must not be cached");
+  await lookupPrice(env, "애플 에어팟 프로 3");
+  assert.equal(calls, 2, "no negative/error cache entry");
+});
+
+await ta("lookupPrice 500 / 401 → honest fallback note, no cache, no throw", async () => {
+  store.clear();
+  globalThis.fetch = async () => new Response("oops", { status: 500 });
+  const p5 = await lookupPrice({ SERPER_API_KEY: "k" }, "애플 에어팟 프로 3");
+  assert.equal(p5.error, "HTTP 500");
+  assert.equal(p5.retryable, true);
+  assert.ok(p5.note.includes("500"));
+  assert.equal(store.size, 0);
+  globalThis.fetch = async () => new Response("unauthorized", { status: 401 });
+  const p4 = await lookupPrice({ SERPER_API_KEY: "bad" }, "애플 에어팟 프로 3");
+  assert.equal(p4.error, "HTTP 401");
+  assert.equal(p4.retryable, false);
+  assert.ok(p4.note.includes("인증"));
+  assert.equal(p4.amount, null);
+  assert.equal(store.size, 0);
+});
+
+await ta("lookupPrice timeout (AbortController) → error 'timeout', honest note, not cached", async () => {
+  store.clear();
+  globalThis.fetch = (u, init) => new Promise((resolve, reject) => {
+    init.signal.addEventListener("abort", () => { const e = new Error("aborted"); e.name = "AbortError"; reject(e); });
+  });
+  const t0 = Date.now();
+  const p = await lookupPrice({ SERPER_API_KEY: "k" }, "애플 에어팟 프로 3", { timeoutMs: 25 });
+  assert.ok(Date.now() - t0 < 2000, "aborted quickly by timeoutMs override");
+  assert.equal(p.error, "timeout");
+  assert.equal(p.retryable, true);
+  assert.equal(p.matched, false);
+  assert.equal(p.amount, null);
+  assert.ok(p.note.includes("오지 않아"));
+  assert.equal(store.size, 0);
+});
+
+await ta("lookupPrice network error + malformed JSON → honest fallback (network / parse), no cache", async () => {
+  store.clear();
+  globalThis.fetch = async () => { throw new TypeError("network down"); };
+  const pn = await lookupPrice({ SERPER_API_KEY: "k" }, "애플 에어팟 프로 3");
+  assert.equal(pn.error, "network");
+  assert.ok(pn.note.includes("연결하지 못해"));
+  assert.equal(store.size, 0);
+  globalThis.fetch = async () => new Response("<html>not json</html>", { status: 200 });
+  const pp = await lookupPrice({ SERPER_API_KEY: "k" }, "애플 에어팟 프로 3");
+  assert.equal(pp.error, "parse");
+  assert.equal(pp.matched, false);
+  assert.ok(pp.note.includes("해석하지 못해"));
+  assert.equal(store.size, 0);
+});
+
+await ta("lookupPrice empty shopping[] → matched:false with honest note (no fake numbers)", async () => {
+  store.clear();
+  globalThis.fetch = async () => new Response(JSON.stringify({ shopping: [] }), { status: 200 });
+  const p = await lookupPrice({ SERPER_API_KEY: "k" }, "없는상품명테스트98765");
+  assert.equal(p.configured, true);
+  assert.equal(p.matched, false);
+  assert.equal(p.amount, null);
+  assert.equal(p.error, null);
+});
+
+await ta("resolvePrices unconfigured → honest fallback per name, zero network calls", async () => {
+  store.clear();
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new Error("should not fetch"); };
+  const out = await resolvePrices({}, ["삼성 갤럭시 S26 울트라", "애플 에어팟 프로 3"]);
+  assert.equal(calls, 0);
+  assert.equal(Object.keys(out).length, 2);
+  assert.ok(Object.values(out).every((p) => p.configured === false && p.amount === null && p.links.naver));
+});
+
+t("priceSlot: compare state keeps 가격 비교 ↗ + Naver/Danawa links; error state adds a short honest note", () => {
+  const compare = priceSlot({ configured: false, matched: false, query: "에어팟 프로 3", links: priceLinks("에어팟 프로 3"), error: null });
+  assert.ok(compare.includes('data-price="compare"'));
+  assert.ok(compare.includes("가격 비교"));
+  assert.ok(compare.includes("search.shopping.naver.com") && compare.includes("search.danawa.com"));
+  assert.ok(!compare.includes("ps-note"));
+  assert.ok(!compare.includes("data-price-error"));
+  const timedOut = priceSlot({ configured: true, matched: false, query: "에어팟 프로 3", links: priceLinks("에어팟 프로 3"), error: "timeout", note: "long note" });
+  assert.ok(timedOut.includes('data-price-error="timeout"'));
+  assert.ok(timedOut.includes('class="ps-note"') && timedOut.includes("가격 응답 지연"));
+  assert.ok(!timedOut.includes("long note"), "slot shows a short label, not the long note");
+});
+
+await ta("priceSlot live state → 최저가 amount · seller · other sellers (up to 3) · rating · delivery, linked to Serper offer", async () => {
+  store.clear();
+  globalThis.fetch = async () => new Response(JSON.stringify(SERPER_OK), { status: 200 });
+  const p = await lookupPrice({ SERPER_API_KEY: "k" }, "삼성 갤럭시 S26 울트라");
+  const html = priceSlot(p, { size: "ps-sm" });
+  assert.ok(html.includes('data-price="live"'));
+  assert.ok(html.includes('data-price-amount="1390000"'));
+  assert.ok(html.includes("1,390,000원"));
+  assert.ok(html.includes("11번가 · 다른 판매처 3곳"));
+  assert.ok(html.includes("평점 4.6 (리뷰 320)"));
+  assert.ok(html.includes("무료배송"));
+  assert.ok(html.includes('href="https://11st.example/1"'));
+  for (const m of ["G마켓", "쿠팡", "네이버"]) assert.ok(html.includes(m), `alternate ${m}`);
+  assert.ok(html.includes("https://gmarket.example/1"));
+  assert.ok(!html.includes("가격 비교"));
 });
 
 // ---------- conclusion badges ----------
@@ -458,5 +702,398 @@ t("pickEntity picks Apple AirPods Pro 3 for 에어팟 프로 3 (alias, most ques
   assert.equal(pickEntity(ents, "에어팟 프로 3").id, "apple");
 });
 
+// ---------- cross-brand mismatch guard (2026-12-26 bug: 샤오미 18 프로맥스 → 애플 아이폰 18 프로 맥스) ----------
+t("brandKeys/brandConflict: 샤오미 vs 애플 conflict; same brand and brandless candidates do not conflict", () => {
+  assert.ok(brandKeys("샤오미 18 프로맥스").has("xiaomi"));
+  assert.ok(brandKeys("애플 아이폰 18 프로 맥스").has("apple"));
+  assert.equal(brandConflict("샤오미 18 프로맥스", "애플 아이폰 18 프로 맥스"), true);
+  assert.equal(brandConflict("샤오미 18 프로맥스", "아이폰 18 프로맥스"), true);
+  assert.equal(brandConflict("LG 갤럭시 S26", "삼성 갤럭시 S26 울트라"), true);
+  assert.equal(brandConflict("삼성 갤럭시 S26 울트라", "삼성 갤럭시 S26 울트라 갤럭시 S26 울트라"), false);
+  assert.equal(brandConflict("갤럭시 S26 울트라", "삼성 갤럭시 S26 울트라"), false);
+  assert.equal(brandConflict("다이슨 에어랩", "다이슨 에어랩"), false);
+  assert.equal(brandConflict("라운드랩 자작나무 선크림", "라운드랩 자작나무 수분 선크림"), false);
+  assert.equal(brandConflict("샤오미 18", "보조배터리 20000mAh"), false, "brandless candidate is not a brand conflict");
+});
+
+const BRAND_BUGS = [
+  ["샤오미 18 프로맥스", "iphone-18-pro-max"],
+  ["샤오미 18 프로 맥스", "iphone-18-pro-max"],
+  ["샤오미 18 프로맥스 512GB", "iphone-18-pro-max"],
+  ["Xiaomi 18 Pro Max", "iphone-18-pro-max"],
+  ["샤오미 아이폰 18 프로 맥스", "iphone-18-pro-max"],
+  ["삼성 아이폰 18", "iphone-18-pro-max"],
+  ["애플 갤럭시 S26 울트라", "galaxy-s26-ultra"],
+  ["LG 갤럭시 S26", "galaxy-s26-ultra"],
+  ["구글 갤럭시 S26 울트라", "galaxy-s26-ultra"],
+  ["모토로라 아이폰 18", "iphone-18-pro-max"],
+  ["화웨이 갤럭시 S26", "galaxy-s26-ultra"],
+  ["레드미 아이폰 18 프로", "iphone-18-pro-max"],
+];
+for (const [q, wrongSlug] of BRAND_BUGS) {
+  t(`cross-brand guard: "${q}" never redirects to ${wrongSlug}`, () => {
+    const m = matchSnapshot(snap, q);
+    assert.ok(!m || m.score < MATCH_USABLE_SCORE, `wrongly usable: ${m && m.item.slug} @ ${m && m.score} (${m && m.how})`);
+    assert.ok(!m || m.item.slug !== wrongSlug, `jumped to ${wrongSlug}`);
+  });
+}
+
+t("reported bug: 샤오미 18 프로맥스 → no snapshot match (never apple iphone-18-pro-max)", () => {
+  for (const q of ["샤오미 18 프로맥스", "샤오미 18 프로 맥스", "샤오미18 프로맥스", "샤오미 18 프로맥스 자급제", "샤오미 18프로맥스"]) {
+    const m = matchSnapshot(snap, q);
+    assert.equal(m, null, `${q} → ${m && m.item.slug} @ ${m && m.score}`);
+  }
+});
+
+t("normal searches still match: 아이폰 18 프로 맥스 · 갤럭시 S26 울트라 · 다이슨 에어랩 · 에어팟 프로 3", () => {
+  const expect = [
+    ["아이폰 18 프로 맥스", "iphone-18-pro-max"],
+    ["갤럭시 S26 울트라", "galaxy-s26-ultra"],
+    ["다이슨 에어랩", "dyson-airwrap"],
+    ["에어팟 프로 3", "airpods-pro-3"],
+    ["애플 에어팟 프로 3", "airpods-pro-3"],
+    ["삼성 갤럭시 S26 울트라", "galaxy-s26-ultra"],
+    ["삼성 갤럭시 S26 울트라 512GB 자급제", "galaxy-s26-ultra"],
+  ];
+  for (const [q, slug] of expect) {
+    const m = matchSnapshot(snap, q);
+    assert.ok(m && m.item.slug === slug && m.score >= MATCH_USABLE_SCORE, `${q} → ${m && m.item.slug} @ ${m && m.score}`);
+  }
+});
+
+t("partial model name alone stays unusable: '아이폰 18' ↛ 아이폰 18 프로 맥스", () => {
+  const m = matchSnapshot(snap, "아이폰 18");
+  assert.ok(!m || m.score < MATCH_USABLE_SCORE, `아이폰 18 → ${m && m.item.slug} @ ${m && m.score}`);
+});
+
+t("pickEntity rejects cross-brand live GenRank entities (샤오미 query ↛ 애플 entity via alias '18 프로맥스')", () => {
+  const ents = [
+    { id: "apple", name: "애플 아이폰 18 프로 맥스", aliases: ["아이폰 18 프로 맥스", "18 프로맥스", "iPhone 18 Pro Max"], categories: [{ key: "products-electronics-phones", level: 2 }], match: { kind: "alias", score: 0.9 }, score_summary: { questions: 5, inclusion_rate_4w: 0.5 } },
+  ];
+  assert.equal(pickEntity(ents, "샤오미 18 프로맥스"), null);
+  assert.equal(pickEntity(ents, "삼성 아이폰 18 프로 맥스"), null);
+  assert.equal(pickEntity(ents, "LG 아이폰 18 프로 맥스"), null);
+  const ok = pickEntity(ents, "아이폰 18 프로 맥스");
+  assert.ok(ok && ok.id === "apple", "same product with its own name still resolves");
+  const xiaomi = { id: "xm", name: "샤오미 18 프로 맥스", aliases: [], categories: [{ key: "products-electronics-phones", level: 2 }], match: { kind: "name", score: 0.95 }, score_summary: { questions: 2, inclusion_rate_4w: 0.3 } };
+  assert.equal(pickEntity([xiaomi, ...ents], "샤오미 18 프로맥스").id, "xm", "a real Xiaomi entity would still be accepted");
+});
+
+// ---------- "순위에 없음" screen ----------
+t("unlistedRecommendations: 샤오미 18 프로맥스 → 스마트폰 및 태블릿 category + real top 3 (never iPhone 18 Pro Max)", () => {
+  const cat = inferUnlistedCategory(snap, "샤오미 18 프로맥스");
+  assert.ok(cat && cat.key === "products-electronics-phones" && cat.name === "스마트폰 및 태블릿", JSON.stringify(cat && [cat.key, cat.name]));
+  const rec = unlistedRecommendations(snap, "샤오미 18 프로맥스", 3);
+  assert.equal(rec.items.length, 3);
+  assert.equal(rec.items[0].slug, "galaxy-s26-ultra");
+  assert.ok(rec.items.every((it) => it.kind === "product" && it.category.key === "products-electronics-phones"));
+  assert.ok(!rec.items.some((it) => it.slug === "iphone-18-pro-max"));
+  assert.ok(rec.items.every((it) => it.consensus && it.consensus.mentioned >= 1));
+});
+
+t("reviewLinks: exact query for 네이버 블로그 · 유튜브 · 다나와 (no invented stars/reviews)", () => {
+  const enc = encodeURIComponent("샤오미 18 프로맥스");
+  const r = reviewLinks("샤오미 18 프로맥스");
+  assert.ok(r.naverBlog.startsWith("https://search.naver.com/search.naver") && r.naverBlog.includes(enc));
+  assert.ok(r.youtube.startsWith("https://www.youtube.com/results?search_query=") && r.youtube.includes(enc));
+  assert.ok(r.danawa.startsWith("https://search.danawa.com/dsearch.php?query=") && r.danawa.includes(enc));
+});
+
+t("순위에 없음 render: badge + 안내 문구 + 3 외부 후기 링크 + exact-query price(compare) + category top 3, no fake rating", () => {
+  const payload = emptyPayload(snap, "샤오미 18 프로맥스");
+  const html = renderCheck({ snap, payload, freshness: null, canonical: "https://factbadge.helpaboutflux.workers.dev/check?q=x", prices: {} });
+  assert.ok(html.includes('data-verdict="unlisted"'));
+  assert.ok(html.includes("순위에 없음"));
+  assert.ok(html.includes("AI 6곳 상위 추천 목록에 없거나 아직 미수집된 제품"));
+  assert.ok(html.includes("아직 GenRank 983개 검증 목록에 없는 제품이에요"));
+  assert.ok(html.includes("data-unlisted-reviews") && html.includes("data-unlisted-price") && html.includes("data-unlisted-category"));
+  for (const k of ["naver-blog", "youtube", "danawa"]) assert.ok(html.includes(`data-review-link="${k}"`), k);
+  assert.ok(html.includes("data-review-links"));
+  assert.ok(!html.includes("data-review-live"), "no live rating when Serper is unconfigured");
+  assert.ok(!/평점 \d/.test(html), "no invented numeric rating");
+  const enc = encodeURIComponent("샤오미 18 프로맥스");
+  assert.ok(html.includes('data-price="compare"'));
+  assert.ok(html.includes('data-price-q="샤오미 18 프로맥스"'));
+  assert.ok(html.includes(`search.shopping.naver.com/search/all?query=${enc}`));
+  assert.ok(html.includes(`search.danawa.com/dsearch.php?query=${enc}`));
+  assert.ok(html.includes(`coupang.com/np/search?q=${enc}`));
+  assert.ok(html.includes('data-unlisted-category="products-electronics-phones"'));
+  assert.ok(html.includes('data-unlisted-top="galaxy-s26-ultra"'));
+  assert.ok(html.includes("스마트폰 및 태블릿 · AI 6곳 합의 1~3위"));
+  assert.ok(!html.includes('data-unlisted-top="iphone-18-pro-max"'));
+  assert.ok(!html.includes("토리든"));
+  assert.ok(!html.includes('data-price="live"'));
+  // the iPhone result page itself is NOT rendered: no conclusion card / AI consensus verdict
+  assert.ok(!html.includes("AI 6곳 합의 순위"));
+});
+
+t("순위에 없음 render with Serper live rating → actual rating/review count shown (review links stay as fallback)", () => {
+  const payload = emptyPayload(snap, "샤오미 18 프로맥스");
+  const livePrice = {
+    ok: true, configured: true, query: "샤오미 18 프로맥스", matched: true, amount: 1090000, amountText: "1,090,000원",
+    mall: "쿠팡", title: "Xiaomi 18 Pro Max", link: "https://coupang.example/x", image: "https://img.example/x.jpg",
+    rating: 4.6, ratingCount: 1280, delivery: "무료배송",
+    offers: [{ price: 1090000, priceText: "1,090,000원", mall: "쿠팡", title: "Xiaomi 18 Pro Max", link: "https://coupang.example/x" }],
+    alternates: [], links: priceLinks("샤오미 18 프로맥스"), error: null, note: null,
+  };
+  const html = renderCheck({ snap, payload, freshness: null, canonical: "https://factbadge.helpaboutflux.workers.dev/check?q=x", prices: { "샤오미 18 프로맥스": livePrice } });
+  assert.ok(html.includes("data-review-live") && html.includes("평점 4.6") && html.includes("리뷰 1,280건"));
+  assert.ok(html.includes("쿠팡 기준") && html.includes("무료배송"));
+  assert.ok(html.includes("data-review-links"), "review links remain the fallback when /api/reviews has no data");
+  assert.ok(!html.includes("data-reviews-live"), "no fabricated review list");
+  assert.ok(html.includes('data-price="live"') && html.includes("1,090,000원"));
+});
+
+// ---------- /api/reviews (Serper.dev /search + /videos; never /images; 72h cache) ----------
+t("reviews constants: /search + /videos endpoints only, 72h TTL, 6s timeout, queries", () => {
+  assert.equal(SERPER_SEARCH_ENDPOINT, "https://google.serper.dev/search");
+  assert.equal(SERPER_VIDEOS_ENDPOINT, "https://google.serper.dev/videos");
+  assert.equal(REVIEW_TTL, 259200);
+  assert.equal(REVIEW_TTL / 3600, 72);
+  assert.equal(REVIEW_NOT_FOUND_TTL, 1800);
+  assert.equal(REVIEW_PROVIDER, "serper-google-reviews");
+  assert.equal(REVIEW_TIMEOUT_MS, 6000);
+  assert.equal(reviewQuery("샤오미 18 프로맥스"), "샤오미 18 프로맥스 내돈내산 후기 단점");
+  assert.equal(videoQuery("샤오미 18 프로맥스"), "샤오미 18 프로맥스 리뷰");
+  assert.equal(reviewsConfigured({ SERPER_API_KEY: " k " }), true);
+  assert.equal(reviewsConfigured({ SERPER_API_KEY: "" }), false);
+  assert.equal(reviewsConfigured({}, " "), false);
+  assert.ok(!SERPER_SEARCH_ENDPOINT.includes("/images") && !SERPER_VIDEOS_ENDPOINT.includes("/images"));
+});
+
+t("normalizeOrganic: title/snippet/source domain/link/kind, drops junk, caps at 6", () => {
+  assert.equal(domainOf("https://blog.naver.com/foo/123?x=1"), "blog.naver.com");
+  assert.equal(domainOf("not a url"), null);
+  assert.equal(reviewKind("blog.naver.com"), "네이버 블로그");
+  assert.equal(reviewKind("cafe.naver.com"), "네이버 카페");
+  assert.equal(reviewKind("www.clien.net"), "커뮤니티");
+  const rows = normalizeOrganic([
+    { title: "샤오미 18 프로맥스 2주 사용 후기 — 단점 3가지", link: "https://blog.naver.com/a/1", snippet: "배터리는 좋은데 발열이…", position: 1 },
+    { title: "샤오미 18 프로맥스 내돈내산 후기", link: "https://cafe.naver.com/b/2", snippet: "카페 후기" },
+    { title: "", link: "https://x.com/1" },
+    { title: "no link" },
+    { title: "bad link", link: "javascript:alert(1)" },
+    { title: "tistory review", link: "https://dev.tistory.com/3" },
+    { title: "four", link: "https://www.youtube.com/watch?v=1" },
+    { title: "five", link: "https://blog.naver.com/e/5" },
+    { title: "six", link: "https://example.com/6" },
+    { title: "seven", link: "https://example.com/7" },
+  ]);
+  assert.equal(rows.length, 6);
+  assert.equal(rows[0].domain, "blog.naver.com");
+  assert.equal(rows[0].kind, "네이버 블로그");
+  assert.ok(rows[0].snippet.includes("발열"));
+  assert.equal(rows[1].domain, "cafe.naver.com");
+  assert.equal(rows[1].kind, "네이버 카페");
+  assert.ok(rows.every((r) => r.title && r.link && r.domain && r.kind));
+});
+
+t("normalizeVideos: title/channel/length/thumbnail/link, caps at 4", () => {
+  const vids = normalizeVideos([
+    { title: "샤오미 18 프로맥스 1개월 실사용 리뷰", link: "https://www.youtube.com/watch?v=abc", channel: "테크몽", source: "YouTube", duration: "12:34", imageUrl: "https://i.ytimg.com/vi/abc/hq.jpg", date: "2주 전", position: 1 },
+    { title: "리뷰2", link: "https://www.youtube.com/watch?v=def", channel: "채널B", duration: "8:01" },
+    { title: "리뷰3", link: "https://www.youtube.com/watch?v=ghi", channel: "채널C", duration: "3:00" },
+    { title: "리뷰4", link: "https://www.youtube.com/watch?v=jkl", channel: "채널D", duration: "4:00" },
+    { title: "리뷰5", link: "https://www.youtube.com/watch?v=mno", channel: "채널E", duration: "5:00" },
+    { title: "", link: "https://www.youtube.com/watch?v=x" },
+  ]);
+  assert.equal(vids.length, 4);
+  assert.equal(vids[0].channel, "테크몽");
+  assert.equal(vids[0].length, "12:34");
+  assert.equal(vids[0].duration, "12:34");
+  assert.equal(vids[0].thumbnail, "https://i.ytimg.com/vi/abc/hq.jpg");
+  assert.equal(vids[0].link, "https://www.youtube.com/watch?v=abc");
+});
+
+await ta("lookupReviews unconfigured → configured:false, empty lists, 3 exact-query review links, no fetch", async () => {
+  store.clear();
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new Error("should not fetch"); };
+  const r = await lookupReviews({}, "샤오미 18 프로맥스");
+  assert.equal(calls, 0);
+  assert.equal(r.configured, false);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.reviews, []);
+  assert.deepEqual(r.videos, []);
+  assert.equal(r.query, "샤오미 18 프로맥스");
+  assert.ok(r.note.includes("SERPER_API_KEY"));
+  const enc = encodeURIComponent("샤오미 18 프로맥스");
+  assert.ok(r.links.naverBlog.includes(enc) && r.links.youtube.includes(enc) && r.links.danawa.includes(enc));
+  assert.deepEqual(r.fallbackLinks, r.links);
+  assert.equal(r.error, null);
+  const fb = fallbackReviews("샤오미 18 프로맥스", {});
+  assert.equal(fb.configured, false);
+});
+
+await ta("lookupReviews success → POST /search (num 6) + /videos (num 4) only, never /images; normalized; 72h Cache API hit", async () => {
+  store.clear();
+  const seen = [];
+  globalThis.fetch = async (u, init) => {
+    seen.push(String(u));
+    assert.equal(init.method, "POST");
+    assert.equal(init.headers["X-API-KEY"], "rev-key");
+    assert.equal(init.headers["Content-Type"], "application/json");
+    assert.ok(init.signal);
+    const body = JSON.parse(init.body);
+    if (String(u) === "https://google.serper.dev/search") {
+      assert.deepEqual(body, { q: "샤오미 18 프로맥스 내돈내산 후기 단점", gl: "kr", hl: "ko", num: 6 });
+      return new Response(JSON.stringify({ organic: [
+        { title: "샤오미 18 프로맥스 한 달 사용 후기 (단점 포함)", link: "https://blog.naver.com/xo/123", snippet: "카메라 색감은 좋은데 발열이 조금 있어요", date: "2026-12-20", position: 1 },
+        { title: "샤오미 18 프로맥스 내돈내산 솔직 후기", link: "https://cafe.naver.com/phone/55", snippet: "가성비는 확실합니다", position: 2 },
+        { title: "샤오미 18 프로맥스 커뮤니티 후기", link: "https://www.clien.net/service/board/park/1", snippet: "실사용자 정리", position: 3 },
+      ] }), { status: 200 });
+    }
+    if (String(u) === "https://google.serper.dev/videos") {
+      assert.deepEqual(body, { q: "샤오미 18 프로맥스 리뷰", gl: "kr", hl: "ko", num: 4 });
+      return new Response(JSON.stringify({ videos: [
+        { title: "샤오미 18 프로맥스 실사용 리뷰", link: "https://www.youtube.com/watch?v=xo18", channel: "테크리뷰어", source: "YouTube", duration: "14:20", imageUrl: "https://i.ytimg.com/vi/xo18/hq.jpg", date: "3일 전", position: 1 },
+        { title: "2주 써본 후기", link: "https://www.youtube.com/watch?v=xo18b", channel: "폰덕", duration: "9:05", position: 2 },
+      ] }), { status: 200 });
+    }
+    throw new Error("unexpected endpoint " + u);
+  };
+  const env = { SERPER_API_KEY: "rev-key" };
+  const r1 = await lookupReviews(env, "샤오미 18 프로맥스");
+  assert.deepEqual(seen.sort(), ["https://google.serper.dev/search", "https://google.serper.dev/videos"]);
+  assert.ok(seen.every((u) => !u.includes("/images")), "/images must never be called");
+  assert.equal(r1.configured, true);
+  assert.equal(r1.error, null);
+  assert.equal(r1.reviews.length, 3);
+  assert.equal(r1.videos.length, 2);
+  assert.deepEqual(r1.counts, { reviews: 3, videos: 2 });
+  assert.equal(r1.reviews[0].domain, "blog.naver.com");
+  assert.equal(r1.reviews[0].kind, "네이버 블로그");
+  assert.ok(r1.reviews[0].snippet.includes("발열"));
+  assert.equal(r1.reviews[1].kind, "네이버 카페");
+  assert.equal(r1.reviews[2].kind, "커뮤니티");
+  assert.equal(r1.videos[0].channel, "테크리뷰어");
+  assert.equal(r1.videos[0].length, "14:20");
+  assert.equal(r1.videos[0].thumbnail, "https://i.ytimg.com/vi/xo18/hq.jpg");
+  assert.equal(r1.videos[0].link, "https://www.youtube.com/watch?v=xo18");
+  assert.equal(r1.partial, false);
+  assert.equal(r1.cached, false);
+  assert.equal(r1.cacheTtlSeconds, 259200);
+  const keys = [...store.keys()].filter((k) => k.includes("/reviews/v2/"));
+  assert.equal(keys.length, 1);
+  assert.ok(store.get(keys[0]).headers["cache-control"].includes("max-age=259200"));
+  const r2 = await lookupReviews(env, "샤오미 18 프로맥스");
+  assert.equal(r2.cached, true);
+  assert.equal(r2.cacheSource, "cache-api");
+  assert.equal(r2.reviews.length, 3);
+  assert.equal(seen.length, 2, "cached call must not hit Serper again");
+});
+
+await ta("lookupReviews KV secondary cache: expirationTtl 259200, kv hit → cacheSource 'kv'", async () => {
+  store.clear();
+  const kvMap = new Map();
+  const writes = [];
+  const kv = { async get(k) { return kvMap.get(k) ?? null; }, async put(k, v, o) { writes.push({ k, o }); kvMap.set(k, v); } };
+  let calls = 0;
+  globalThis.fetch = async (u) => {
+    calls++;
+    if (String(u).endsWith("/search")) return new Response(JSON.stringify({ organic: [{ title: "후기", link: "https://blog.naver.com/a/1", snippet: "s" }] }), { status: 200 });
+    return new Response(JSON.stringify({ videos: [] }), { status: 200 });
+  };
+  const env = { SERPER_API_KEY: "k", PRICE_CACHE: kv };
+  const r1 = await lookupReviews(env, "샤오미 18 프로맥스");
+  assert.equal(r1.cached, false);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].o.expirationTtl, 259200);
+  assert.ok(writes[0].k.startsWith("reviews:v2:"));
+  store.clear();
+  const r2 = await lookupReviews(env, "샤오미 18 프로맥스");
+  assert.equal(r2.cached, true);
+  assert.equal(r2.cacheSource, "kv");
+  assert.equal(r2.reviews.length, 1);
+  assert.equal(calls, 2);
+});
+
+await ta("lookupReviews partial failure (search 500, videos ok) → partial:true, videos kept, no throw", async () => {
+  store.clear();
+  globalThis.fetch = async (u) => {
+    if (String(u).endsWith("/search")) return new Response("bad", { status: 500 });
+    return new Response(JSON.stringify({ videos: [{ title: "리뷰 영상", link: "https://www.youtube.com/watch?v=a", channel: "채널", duration: "1:00" }] }), { status: 200 });
+  };
+  const r = await lookupReviews({ SERPER_API_KEY: "k" }, "샤오미 18 프로맥스");
+  assert.equal(r.configured, true);
+  assert.equal(r.partial, true);
+  assert.equal(r.failed.search, "HTTP 500");
+  assert.equal(r.failed.videos, null);
+  assert.equal(r.reviews.length, 0);
+  assert.equal(r.videos.length, 1);
+  assert.equal(r.error, null);
+});
+
+await ta("lookupReviews both 429 → honest fallback note, retryable, not cached", async () => {
+  store.clear();
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return new Response(JSON.stringify({ message: "credits" }), { status: 429 }); };
+  const r = await lookupReviews({ SERPER_API_KEY: "k" }, "샤오미 18 프로맥스");
+  assert.equal(r.error, "HTTP 429");
+  assert.equal(r.retryable, true);
+  assert.ok(r.note.includes("한도"));
+  assert.deepEqual(r.reviews, []);
+  assert.equal(store.size, 0);
+  await lookupReviews({ SERPER_API_KEY: "k" }, "샤오미 18 프로맥스");
+  assert.equal(calls, 4, "two calls per lookup, nothing cached on error");
+});
+
+await ta("lookupReviews timeout → error timeout, honest note, not cached", async () => {
+  store.clear();
+  globalThis.fetch = (u, init) => new Promise((resolve, reject) => {
+    init.signal.addEventListener("abort", () => { const e = new Error("aborted"); e.name = "AbortError"; reject(e); });
+  });
+  const r = await lookupReviews({ SERPER_API_KEY: "k" }, "샤오미 18 프로맥스", { timeoutMs: 25 });
+  assert.equal(r.error, "timeout");
+  assert.equal(r.retryable, true);
+  assert.ok(r.note.includes("오지 않아"));
+  assert.equal(store.size, 0);
+});
+
+await ta("lookupReviews configured but zero results → 30-minute negative cache (not 72h)", async () => {
+  store.clear();
+  globalThis.fetch = async (u) => new Response(JSON.stringify(String(u).endsWith("/search") ? { organic: [] } : { videos: [] }), { status: 200 });
+  const r = await lookupReviews({ SERPER_API_KEY: "k" }, "없는상품리뷰98765");
+  assert.equal(r.configured, true);
+  assert.equal(r.error, null);
+  assert.equal(r.reviews.length, 0);
+  assert.equal(r.cacheTtlSeconds, REVIEW_NOT_FOUND_TTL);
+  const key = [...store.keys()].find((k) => k.includes("/reviews/v2/"));
+  assert.ok(key && store.get(key).headers["cache-control"].includes("max-age=1800"));
+});
+
+await ta("순위에 없음 render with live reviews → review list + video list shown, links become '더 찾아보기'", async () => {
+  store.clear();
+  globalThis.fetch = async (u) => {
+    if (String(u).endsWith("/search")) return new Response(JSON.stringify({ organic: [{ title: "샤오미 18 프로맥스 한 달 사용 후기", link: "https://blog.naver.com/xo/123", snippet: "발열은 조금 있지만 가성비 좋아요" }] }), { status: 200 });
+    return new Response(JSON.stringify({ videos: [{ title: "샤오미 18 프로맥스 실사용 리뷰", link: "https://www.youtube.com/watch?v=xo18", channel: "테크리뷰어", duration: "14:20" }] }), { status: 200 });
+  };
+  const rv = await lookupReviews({ SERPER_API_KEY: "k" }, "샤오미 18 프로맥스");
+  const payload = emptyPayload(snap, "샤오미 18 프로맥스");
+  const html = renderCheck({ snap, payload, freshness: null, canonical: "https://factbadge.helpaboutflux.workers.dev/check?q=x", prices: {}, reviews: rv });
+  assert.ok(html.includes("data-reviews-live") && html.includes('data-review-count="1"'));
+  assert.ok(html.includes("샤오미 18 프로맥스 한 달 사용 후기") && html.includes("https://blog.naver.com/xo/123"));
+  assert.ok(html.includes("네이버 블로그 · blog.naver.com") && html.includes("발열은 조금 있지만"));
+  assert.ok(html.includes("data-videos-live") && html.includes('data-video-count="1"'));
+  assert.ok(html.includes("샤오미 18 프로맥스 실사용 리뷰") && html.includes("테크리뷰어 · 14:20"));
+  assert.ok(html.includes("data-review-more") && !html.includes("data-review-links"));
+  assert.ok(html.includes('data-review-link="naver-blog"') && html.includes('data-review-link="youtube"') && html.includes('data-review-link="danawa"'));
+  // no <img> thumbnails (copyright-safe: shopping small thumbnail is the only image source)
+  assert.ok(!/<img[^>]+ytimg/.test(html));
+  assert.ok(!html.includes("data-price=\"live\""));
+});
+
+await ta("순위에 없음 render with reviews error → honest note + 3 review links, no fake lists", async () => {
+  store.clear();
+  globalThis.fetch = async () => new Response("err", { status: 503 });
+  const rv = await lookupReviews({ SERPER_API_KEY: "k" }, "샤오미 18 프로맥스");
+  const payload = emptyPayload(snap, "샤오미 18 프로맥스");
+  const html = renderCheck({ snap, payload, freshness: null, canonical: "https://factbadge.helpaboutflux.workers.dev/check?q=x", prices: {}, reviews: rv });
+  assert.ok(!html.includes("data-reviews-live") && !html.includes("data-videos-live"));
+  assert.ok(html.includes("data-review-links"));
+  assert.ok(html.includes("리뷰 서비스가 지금 응답하지 않아요"));
+});
+
 console.log(`\nUNIT ${passed}/${passed + fails.length} passed`);
 if (fails.length) { console.log(fails.join("\n")); process.exit(1); }
+

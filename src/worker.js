@@ -8,8 +8,16 @@ import { snapshotPayload, emptyPayload } from "./lib/payload.js";
 import {
   getItem, resolveInput, matchSnapshot, cleanQuery, rankItems, exploreItems, dailyDuel,
   productItems, categoriesOf, checkPath, relatedChecks, looksLikeUrl, MATCH_USABLE_SCORE,
+  unlistedRecommendations,
 } from "./lib/data.js";
-import { resolvePrices, lookupPrice, priceConfigured, fallbackPrice } from "./lib/price.js";
+import {
+  resolvePrices, lookupPrice, priceConfigured, fallbackPrice,
+  PRICE_TTL, PRICE_NOT_FOUND_TTL, PRICE_PROVIDER, SERPER_ENDPOINT, SERPER_TIMEOUT_MS,
+} from "./lib/price.js";
+import {
+  lookupReviews, reviewsConfigured, fallbackReviews, REVIEW_TTL, REVIEW_PROVIDER,
+  SERPER_SEARCH_ENDPOINT, SERPER_VIDEOS_ENDPOINT, REVIEW_TIMEOUT_MS, REVIEWS_USES_IMAGES_ENDPOINT,
+} from "./lib/reviews.js";
 import { fetchPageMeta } from "./lib/urlmeta.js";
 import {
   renderHome, renderVerify, renderExplore, renderRanking, renderCheck, renderUrlUnreadable,
@@ -98,6 +106,13 @@ function priceNamesCheck(snap, p) {
   if (p.matched && p.kind === "product" && p.name) names.push(p.name);
   if (p.matched && p.kind === "product") for (const a of p.alternatives || []) if (a && a.name) names.push(a.name);
   for (const it of relatedChecks(snap, p, 4)) if (it.kind === "product") names.push(it.name);
+  if (!p.matched && p.query) {
+    // "순위에 없음" screen: price the exact query itself + the same-category top 1-3.
+    names.push(p.query);
+    for (const it of unlistedRecommendations(snap, p.query, 3).items || []) {
+      if (it && it.kind === "product" && it.name) names.push(it.name);
+    }
+  }
   return names;
 }
 
@@ -147,15 +162,33 @@ export default {
           methodology_version: snapshot.meta.methodology_version, api_version: snapshot.meta.api_version,
           counts: { ...snapshot.meta.counts, groups: snapshot.meta.groups.length, product_categories: categoriesOf(snapshot).length },
           extension: { version: SITE.extVersion, zip: SITE.zip, bytes: libMeta.zipBytes || null },
-          cache: { badge_seconds: 300, price_seconds: 300, runs_seconds: 3600, etag: true, fallback_snapshot: true },
+          cache: {
+            badge_seconds: 300, price_seconds: PRICE_TTL, price_cache_hours: Math.round(PRICE_TTL / 3600),
+            price_not_found_seconds: PRICE_NOT_FOUND_TTL, price_cache_api: true, price_cache_kv: !!env.PRICE_CACHE,
+            runs_seconds: 3600, etag: true, fallback_snapshot: true,
+          },
           api_key_configured: !!env.GENRANK_API_KEY,
-          price: { configured: priceConfigured(env), provider: "naver-shopping-search", endpoint: "/api/price", cache_seconds: 300, fallback: "compare_link" },
+          price: {
+            configured: priceConfigured(env), provider: PRICE_PROVIDER, endpoint: "/api/price",
+            upstream: SERPER_ENDPOINT, timeout_ms: SERPER_TIMEOUT_MS,
+            cache_seconds: PRICE_TTL, cache_hours: Math.round(PRICE_TTL / 3600),
+            cache: { cache_api: true, kv: !!env.PRICE_CACHE },
+            fallback: "compare_link", legacy_naver_shopping_api_ended: "2026-07-31",
+          },
+          reviews: {
+            configured: reviewsConfigured(env), provider: REVIEW_PROVIDER, endpoint: "/api/reviews",
+            endpoints: { search: SERPER_SEARCH_ENDPOINT, videos: SERPER_VIDEOS_ENDPOINT },
+            images_endpoint_used: REVIEWS_USES_IMAGES_ENDPOINT, timeout_ms: REVIEW_TIMEOUT_MS,
+            cache_seconds: REVIEW_TTL, cache_hours: Math.round(REVIEW_TTL / 3600),
+            cache: { cache_api: true, kv: !!env.PRICE_CACHE },
+            fallback: "review_links",
+          },
           url_resolution: { timeout_ms: 4000, og_title: true, seller_slug_never_used: true },
           time: new Date().toISOString(),
         }, 200, { "Cache-Control": "public, max-age=0, s-maxage=60" });
       }
 
-      // ---- price API (Naver Shopping Search Open API; honest fallback when unconfigured) ----
+      // ---- price API (Serper.dev Google Shopping; 72h cache; honest fallback when unconfigured/error) ----
       if (rawPath === "/api/price") {
         const rawQ = url.searchParams.get("q") || url.searchParams.get("name") || "";
         let q = "";
@@ -172,7 +205,27 @@ export default {
           q = cleanQuery(rawQ);
         }
         const price = q ? await lookupPrice(env, q) : fallbackPrice("", env, { note: "가격을 조회할 상품명(q)이 비어 있어요." });
-        return json(price, 200, { "Cache-Control": price.configured ? "public, max-age=300, s-maxage=300" : "public, max-age=60, s-maxage=300" });
+        // Matched → edge cache aligned with the 72h lookup cache (browser 5 min).
+        // Unconfigured → short shared cache. API errors/timeouts → never cached.
+        const cc = price.matched
+          ? `public, max-age=300, s-maxage=${PRICE_TTL}, stale-while-revalidate=3600`
+          : (price.error ? "no-store" : "public, max-age=60, s-maxage=300");
+        return json(price, 200, { "Cache-Control": cc });
+      }
+
+      // ---- reviews API (Serper.dev /search + /videos; never /images; 72h cache; honest fallback) ----
+      if (rawPath === "/api/reviews") {
+        const rawQ = url.searchParams.get("q") || url.searchParams.get("name") || "";
+        let q = cleanQuery(rawQ);
+        if (looksLikeUrl(rawQ)) {
+          const r = await resolveUrl(rawQ, simError);
+          q = r.resolved.query || "";
+        }
+        const rev = q ? await lookupReviews(env, q) : fallbackReviews("", env, { note: "리뷰를 조회할 상품명(q)이 비어 있어요." });
+        const cc = (rev.reviews.length || rev.videos.length)
+          ? `public, max-age=300, s-maxage=${REVIEW_TTL}, stale-while-revalidate=3600`
+          : (rev.error ? "no-store" : "public, max-age=60, s-maxage=300");
+        return json(rev, 200, { "Cache-Control": cc });
       }
 
       // ---- URL resolution diagnostics (og:title fetch, tracking removal) ----
@@ -271,8 +324,9 @@ export default {
         }
         const { payload } = await lookupBadge(env, snapshot, query, { simError });
         const prices = await buildPrices(env, priceNamesCheck(snapshot, payload));
+        const reviews = payload.matched ? null : await lookupReviews(env, payload.query || query).catch(() => null);
         return html(renderCheck({
-          snap: snapshot, payload, freshness, simQuery, prices,
+          snap: snapshot, payload, freshness, simQuery, prices, reviews,
           canonical: `${SITE.base}/check?q=${encodeURIComponent(query)}`,
         }));
       }

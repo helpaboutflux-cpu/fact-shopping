@@ -1,6 +1,6 @@
 # 팩트쇼핑 (FACT shopping) — 정말로 괜찮은 제품일까요?
 
-**AI 6곳 합의 순위 · 인용 출처 1줄 · 최저가 비교로 고르는 광고 없는 제품 검증 서비스.** (2026-12-25 v3 — 실제 쇼핑몰형 둘러보기 · 102개 쇼핑 카테고리 · 제품 전용 순위)
+**AI 6곳 합의 순위 · 인용 출처 1줄 · 최저가 비교로 고르는 광고 없는 제품 검증 서비스.** (2026-12-26 v3.1 — Serper.dev Google Shopping 최저가 + 72시간 캐시 + 실사용 리뷰·영상 API + 교차 브랜드 오매칭 차단 + `순위에 없음` 화면)
 
 GenRank.com API v2가 매주 측정한 한국어 색인 AI 6곳(Claude Haiku 5.5 · Gemini 3.5 Flash-Lite · GPT-6 Luna · Google AI Overviews · Naver AI Tab · Naver AI Briefing)의 답변에서 합의 순위·인용 출처·대체 1위를 뽑고, 결과 맨 위에 **3초 결론 + 바로 할 일 3버튼 + 가격 슬롯**을 배치한 **웹 서비스 + 크롬 확장(MV3)** 세트입니다.
 
@@ -28,17 +28,32 @@ GenRank.com API v2가 매주 측정한 한국어 색인 AI 6곳(Claude Haiku 5.5
 
 ---
 
+## v3.1에서 바뀐 것 (2026-12-26)
+
+1. **최저가 연동을 Serper.dev Google Shopping으로 전환** — 네이버 쇼핑 검색 Open API는 2026-07-31 완전 종료돼 대체 API가 없습니다. 이제 `SERPER_API_KEY` 하나만 넣으면 `POST https://google.serper.dev/shopping`(`gl=kr`, `hl=ko`, `num=10`)으로 최저가·판매처·대표 이미지(Google Shopping 작은 썸네일)·평점·리뷰 수·배송·대체 판매처 최대 3곳이 모든 가격 슬롯에 켜집니다.
+2. **72시간 캐시** — 결과는 Cloudflare Cache API(`caches.default`, `max-age=259200`) + 무료 KV 네임스페이스(`PRICE_CACHE`)에 72시간 저장해 무료 2,500회 호출을 아낍니다. 키 미설정·오류·타임아웃 응답은 장기 캐시하지 않습니다(미일치 성공 응답만 30분). 6초 타임아웃, 401/403/429/5xx/네트워크 오류 시 화면을 멈추지 않고 정직한 `가격 비교 ↗` 폴백과 짧은 안내를 보여 줍니다.
+3. **실사용 리뷰·영상 API `/api/reviews`** — 같은 `SERPER_API_KEY`로 `POST /search`(블로그·카페·커뮤니티 실사용 후기 제목·스니펫·출처 도메인·링크)와 `POST /videos`(유튜브/영상 리뷰 제목·채널·길이·링크)를 조회합니다(72시간 캐시). **`/images` 엔드포인트는 사용하지 않습니다** — 상품 이미지는 `/shopping`의 작은 썸네일 + 판매처명 표기만. 키가 없으면 `configured:false`와 정확한 검색어 그대로의 3종 직링크(네이버 블로그 후기 · 유튜브 실사용 리뷰 · 다나와 상품의견)를 반환합니다. 가짜 리뷰·가짜 별점·가짜 영상 0건.
+4. **교차 브랜드 오매칭 차단 (2026-12-26 사용자 제보 버그)** — `샤오미 18 프로맥스`가 `애플 아이폰 18 프로 맥스`로 튀던 문제를 수정했습니다. 브랜드 어휘집(`BRAND_GROUPS`: 애플/삼성/샤오미/LG/구글/소니/다이슨 …)으로 검색어와 후보의 브랜드 집합이 다르면 매칭 점수 0, 부분 문자열 포함 매칭은 남는 토큰이 규격·색상뿐일 때만 허용, 모델 수식어(울트라·프로·맥스·플러스·미니 …)가 후보에만 있으면 탈락시킵니다. 실시간 GenRank `pickEntity`에도 같은 브랜드 충돌 검사를 넣었습니다.
+5. **`순위에 없음` 화면** — 목록에 없는 제품(`샤오미 18 프로맥스` 등)을 검색하면 다른 브랜드로 보내지 않고 200 그대로:
+   - 상단 배지·헤더 **`순위에 없음`** + “AI 6곳 상위 추천 목록에 없거나 아직 미수집된 제품” + “아직 GenRank 983개 검증 목록에 없는 제품이에요”
+   - **리뷰·평가** 섹션: Serper 응답의 실제 평점·리뷰 수·판매처(키 연결 후) 또는 정확한 검색어 그대로의 3종 후기 직링크(키 연결 전). `/api/reviews`의 실사용 후기·영상 목록도 같은 섹션에 표시.
+   - **최저가·가격 비교**: 정확한 검색어 `q` 그대로의 Serper 슬롯(`data-price-q`) + 네이버 쇼핑·다나와·쿠팡 직링크
+   - **같은 카테고리 AI 6곳 합의 1~3위** 추천 비교(예: 스마트폰 및 태블릿 → 갤럭시 S26 울트라 · 갤럭시탭 S10 FE · 갤럭시 A37)
+6. **/about·FAQ·README 갱신** — `NAVER_CLIENT_ID`/`NAVER_CLIENT_SECRET` 안내를 `SERPER_API_KEY` + 72시간 캐시 안내로 바꾸고, 네이버 쇼핑 검색 API 종료(2026-07-31)를 투명하게 명시했습니다. `/api/health`에 `price`·`reviews` 캐시 설정이 노출됩니다.
+
+---
+
 ## 화면
 
 | 갈래 | 경로 | 내용 |
 | --- | --- | --- |
 | **팩트쇼핑(홈)** | `/` | “오늘은 무엇을 찾아볼까요?” + 통합 검색. 3카드 위젯: **오늘의 대결**(실측 같은 카테고리 제품 맞대결) · **순위**(이주의 인기 제품 1·2·3위, 제품만) · **둘러보기**(대표 인기 제품). |
 | **제품 검증** | `/verify` | “정말로 괜찮은 제품일까요?” + 스토어 링크/제품명 입력. 오늘의 비교(제품) · 실시간 인기(top 5, 제품). |
-| **검증 결과** | `/check/{slug}` (997개) · `/check?q=…` | 3초 결론 + 가격 슬롯 + 할 일 3버튼 → AI 6곳 합의 순위(제품별 질문·모델별 순위) → 인용 출처 1줄 + 더 보기 → 순위 변화(4주) → 대체 1위 비교 → 구매 전 체크리스트(localStorage) → 관련 제품. 새 카탈로그 제품은 전용 OG가 없어 공용 `/og/check.png` 사용. |
+| **검증 결과** | `/check/{slug}` (997개) · `/check?q=…` | 3초 결론 + 가격 슬롯 + 할 일 3버튼 → AI 6곳 합의 순위(제품별 질문·모델별 순위) → 인용 출처 1줄 + 더 보기 → 순위 변화(4주) → 대체 1위 비교 → 구매 전 체크리스트(localStorage) → 관련 제품. 목록에 없는 제품(`샤오미 18 프로맥스` 등)은 다른 브랜드로 보내지 않고 `순위에 없음` 화면(리뷰·평가 → 최저가·가격 비교 → 같은 카테고리 1~3위)으로 안내. 새 카탈로그 제품은 전용 OG가 없어 공용 `/og/check.png` 사용. |
 | **둘러보기** | `/explore` | 메인 배너 캐러셀(3) · 띠배너 · 카테고리 칩 103 · 정렬 3종 · 상품 그리드(2/3/4열) · 더 보기 페이지. |
 | **순위** | `/ranking` | `전체` + 102개 쇼핑 카테고리 탭(가로 스크롤) · 시상대 `2위·1위·3위` + 4위 이하 리스트 · 가격 슬롯. |
 | **확장·소개** | `/extension`, `/about` | 확장 zip·5단계 설치·시뮬레이터 유지. `/about`에 v3 카탈로그 API 경로 추가. |
-| **기타** | `/api/badge`, `/api/price`, `/api/resolve-url`, `/api/health`, `/sitemap.xml`, `/robots.txt`, `/og/*.png` | `?sim=error` 폴백 배너 유지. 모든 카드에 `출처: GenRank.com`·에디션·방법론 v7.2. |
+| **기타** | `/api/badge`, `/api/price`, `/api/reviews`, `/api/resolve-url`, `/api/health`, `/sitemap.xml`, `/robots.txt`, `/og/*.png` | `?sim=error` 폴백 배너 유지. 모든 카드에 `출처: GenRank.com`·에디션·방법론 v7.2. |
 
 ### 수집한 쇼핑 카테고리 102개 (GenRank `name_ko`)
 
@@ -72,27 +87,40 @@ GenRank.com API v2가 매주 측정한 한국어 색인 AI 6곳(Claude Haiku 5.5
 
 ---
 
-## 최저가 + 썸네일 표시 · 네이버 쇼핑 검색 Open API
+## 최저가 + 썸네일 · 평점 · 대체 판매처 — Serper.dev Google Shopping
 
 | 항목 | 내용 |
 | --- | --- |
-| 엔드포인트 | `GET /api/price?q=상품명` → Worker가 `https://openapi.naver.com/v1/search/shop.json?query=…&display=12&sort=asc` 조회 |
-| 시크릿 | `NAVER_CLIENT_ID` · `NAVER_CLIENT_SECRET` (Cloudflare Worker 시크릿) |
-| 캐시 | Cache API **5분** (`price_seconds: 300`) + 페이지 `s-maxage=300` |
-| 응답 | `{ ok, configured, matched, amount, amountText, mall, title, link, image, offers[3], links:{naver,danawa}, source, cached, note }` |
-| 연결 시 표시 | 가격 슬롯 **`최저가 ○○,○○○원 · 판매처`** + 둘러보기 카드 1:1 썸네일에 실제 상품 사진(`image`) 자동 표시 |
+| 엔드포인트 | `GET /api/price?q=상품명` → Worker가 `POST https://google.serper.dev/shopping` (`gl=kr`, `hl=ko`, `num=10`, `X-API-KEY: SERPER_API_KEY`) 조회 |
+| 시크릿 | **`SERPER_API_KEY`** (Cloudflare Worker 시크릿 하나만) — 클라이언트 JS·크롬 확장·공개 HTML에는 0건 |
+| 캐시 | **72시간**(259200초) Cache API(`caches.default`) + 보조 KV `PRICE_CACHE`(무료 네임스페이스 `factbadge_price_cache`, `6f2c822a288946d8b81280987e5f748e`). 미일치 성공 응답은 30분. 미설정·오류·타임아웃 응답은 캐시하지 않음(또는 `no-store`) |
+| 응답 | `{ ok, configured, matched, query, amount, amountText, mall, title, link, image, rating, ratingCount, delivery, offers[3], alternates[3], links:{naver,danawa,coupang}, fallbackLinks, source, provider:"serper-google-shopping", cached, cacheSource, cacheTtlSeconds, error, retryable, note }` |
+| 연결 시 표시 | 가격 슬롯 **`최저가 ○○,○○○원 · 판매처 · 다른 판매처 N곳`** + 평점·리뷰 수·배송 한 줄 + 대체 판매처(최대 3곳) 링크, 둘러보기 카드 1:1 썸네일에 Google Shopping 작은 썸네일(`imageUrl`, 판매처명 표기) |
 | 미연결/미일치 시 | 숫자를 지어내지 않고 **`가격 비교 ↗`** + 네이버 쇼핑 / 다나와 정확한 상품명 검색 링크, 썸네일은 카테고리 아이콘·모노그램 플레이스홀더 |
-| 정직성 규칙 | 케이스·필름·거치대·중고·리퍼 등 액세서리/중고 상품 제외, 상품명 토큰 60% 이상이 실제 제목에 포함된 상품만 후보. 일치 없으면 `matched:false` |
+| 타임아웃·오류 | 6초 AbortController 타임아웃 · 401/403/429/5xx/네트워크/파싱 오류 → 정직한 폴백 + 슬롯에 짧은 안내(`가격 응답 지연 · 링크로 대체` 등) |
+| 정직성 규칙 | 케이스·필름·거치대·중고·리퍼 등 액세서리/중고 상품 제외, 상품명 토큰 60% 이상이 실제 제목에 포함된 상품만 후보. 원화(₩·원)가 아닌 가격(`$`, `€`, `¥`, USD …)과 월 할부 문자열은 환율로 추정하지 않고 제외. 일치 없으면 `matched:false` |
+| 레거시 | 네이버 쇼핑 검색 Open API는 **2026-07-31 완전 종료**. `NAVER_CLIENT_ID`·`NAVER_CLIENT_SECRET`은 더 이상 쓰지 않으며, 이 값만 남아 있으면 “Serper.dev Google Shopping으로 전환했어요” 안내와 함께 `configured:false`로 정직하게 폴백합니다 |
 
 **켜는 방법 (코드 수정 없음)**
 ```bash
 cd /workspace/work/factbadge
-printf '%s' "<NAVER_CLIENT_ID>"     | ./node_modules/.bin/wrangler secret put NAVER_CLIENT_ID
-printf '%s' "<NAVER_CLIENT_SECRET>" | ./node_modules/.bin/wrangler secret put NAVER_CLIENT_SECRET
+printf '%s' "<SERPER_API_KEY>" | ./node_modules/.bin/wrangler secret put SERPER_API_KEY
 ```
-현재 라이브: `configured:false` — 가격 비교 링크 + 플레이스홀더 표시.
+현재 라이브: `configured:false` — 가격 비교 링크 + 플레이스홀더 표시. `SERPER_API_KEY`만 등록하면 최저가·판매처·이미지·평점·대체 판매처·실사용 리뷰가 즉시 켜집니다.
 
 ---
+
+## 실사용 리뷰·영상 API `/api/reviews` (Serper.dev `/search` + `/videos`)
+
+| 항목 | 내용 |
+| --- | --- |
+| 엔드포인트 | `GET /api/reviews?q=상품명` → Worker가 `POST https://google.serper.dev/search` (`${q} 내돈내산 후기 단점`, `gl=kr`, `hl=ko`, `num=6`)와 `POST https://google.serper.dev/videos` (`${q} 리뷰`, `gl=kr`, `hl=ko`, `num=4`) 조회 |
+| 시크릿 | 위와 같은 **`SERPER_API_KEY`** 하나 |
+| 캐시 | 72시간 Cache API + 보조 KV(`PRICE_CACHE`). 결과 0건 성공 응답 30분, 오류·미설정 캐시 안 함 |
+| 응답 | `{ ok, configured, query, reviews[{title, snippet, link, domain, kind, date, position}], videos[{title, link, channel, length, duration, thumbnail, date, position}], counts, links:{naverBlog,youtube,danawa}, fallbackLinks, source, provider:"serper-google-reviews", cached, cacheSource, cacheTtlSeconds, error, partial, failed, note }` |
+| 미연결 시 | `configured:false` + 정확한 검색어 `q` 그대로의 3종 직링크 — **네이버 블로그 후기 ↗** · **유튜브 실사용 리뷰 ↗** · **다나와 상품의견 ↗** (가짜 리뷰·가짜 별점·가짜 영상 0건) |
+| 저작권 원칙 | **`/images` 엔드포인트 미사용.** 상품 이미지는 `/shopping`의 Google Shopping 작은 썸네일 + 판매처명 표기만. 검색 결과의 제목·링크·출처 도메인·짧은 스니펫만 정규화해 보여 주고 리뷰 본문을 복사·저장하지 않습니다. 페이지에 영상 썸네일 `<img>`도 그리지 않습니다(응답 JSON에만 URL 포함). 배너·꾸미기 그래픽은 자체 SVG/UI 요소만 사용 |
+| 부분 실패 | `/search`만 실패하고 `/videos`가 성공하면 `partial:true`, `failed.search`에 오류만 기록하고 받은 결과는 표시 |
 
 ## 캐시 · ETag · 폴백
 
@@ -113,19 +141,21 @@ printf '%s' "<NAVER_CLIENT_SECRET>" | ./node_modules/.bin/wrangler secret put NA
 ```
 src/
   worker.js              라우터: / · /verify · /explore · /ranking · /check[/{slug}] · /extension · /about
-                         + /api/badge · /api/price · /api/resolve-url · /api/health · sitemap/robots
+                         + /api/badge · /api/price · /api/reviews · /api/resolve-url · /api/health · sitemap/robots
   snapshot.json          GenRank 실측 스냅샷(3.19MB, gzip 284KB): 항목 997 · 제품 983 · 쇼핑 카테고리 102 · 그룹 10
   lib/config.js          사이트·4탭 내비·그룹 라벨·정렬 3종·FAQ
-  lib/data.js            URL 파싱 · 엄격 매칭 · 카테고리 탭/순위/둘러보기(정렬·페이지) · 오늘의 대결(제품 전용)
+  lib/data.js            URL 파싱 · 엄격 매칭(브랜드 충돌·모델 수식어 가드) · 카테고리 탭/순위/둘러보기 · 오늘의 대결 · 순위에 없음 카테고리 추론
   lib/urlmeta.js         og:title/<title> 안전 조회 (4s 타임아웃, 허용 호스트, 로그인/차단 감지)
-  lib/price.js           네이버 쇼핑 검색 Open API · 최저가 + image · 5분 캐시 · 정직 폴백
-  lib/genrank.js         GenRank API v2 · 5분 캐시 · ETag · 스냅샷 폴백 · 엄격 pickEntity
+  lib/price.js           Serper.dev Google Shopping · 최저가·판매처·이미지·평점·대체 판매처 · 72h Cache API+KV · 정직 폴백
+  lib/reviews.js         Serper.dev /search + /videos · 실사용 리뷰·영상 정규화 · 72h 캐시 · /images 미사용 · 3종 직링크 폴백
+  lib/genrank.js         GenRank API v2 · 5분 캐시 · ETag · 스냅샷 폴백 · 엄격 pickEntity(브랜드 충돌 차단)
   lib/payload.js         스냅샷/실시간 → payload + conclusionFor()
-  lib/render.js          SSR: 홈·검증·둘러보기(v3 배너/칩/정렬/그리드)·순위(제품 전용)·결과·URL 실패·확장·소개·sitemap
+  lib/render.js          SSR: 홈·검증·둘러보기(v3 배너/칩/정렬/그리드)·순위(제품 전용)·결과·순위에 없음·URL 실패·확장·소개·sitemap
   lib/icons.js           선형 SVG 아이콘(쇼핑백+체크 브랜드 아이콘 포함)
 public/
   styles.css             화이트 · 웜그레이 · 잉크 · 딥그린 · 포인트 블루/앰버 · Pretendard · 그라데이션 0
                          v3: 배너 캐러셀 · 띠배너 · 카테고리 칩 · 정렬 · 상품 그리드(모바일 2 / 데스크톱 4) · 페이저
+                         v3.1: 가격 슬롯 평점·판매처 줄, 순위에 없음 화면(리뷰·가격·카테고리 추천)
   app.js                 체크리스트(localStorage) · 공유 · 할 일 · 확장 시뮬레이터 · 캐러셀(자동/일시정지/스와이프) · 정렬 자동 제출
   favicon.svg · vendor/fonts/PretendardVariable.woff2 · og/*.png 33장 · downloads/factbadge-extension-v1.0.0.zip
 extension/               manifest.json · content.js · popup.html · popup.js · icons/*
@@ -134,30 +164,67 @@ scripts/
   merge_snapshot.py      구 29개 항목(_build/legacy_snapshot.json) + 신규 카탈로그 → src/snapshot.json
   build_snapshot.py      (v1 시드 29개용, 보존)
   curation.json · make_og.py · make_icons.py · build_zip.py · serve_local.mjs
-  test_unit.mjs          단위·회귀 테스트 70개
-  e2e.py                 라이브 E2E 179개 (HTTP/SSR + Playwright 데스크톱 1440×900 · 모바일 390×844)
-qa-shots/                v3-*.png · e2e-results.json
+  test_unit.mjs          단위·회귀 테스트 114개 (네트워크 0, fetch/caches/KV 모킹)
+  e2e.py                 라이브 E2E (HTTP/SSR + Playwright 데스크톱 1440×900 · 모바일 390×844)
+qa-shots/                v3-*.png · v31-*.png · e2e-results.json
 ```
 
-## 로컬 실행 · 검증
+## 환경변수 · 시크릿 · 바인딩
+
+| 이름 | 종류 | 값/설명 | 공개 범위 |
+| --- | --- | --- | --- |
+| `SERPER_API_KEY` | **Worker 시크릿** (`wrangler secret put`) | Serper.dev API 키 하나로 Google Shopping 최저가(`/api/price`)와 실사용 리뷰·영상(`/api/reviews`)을 함께 켭니다. 무료 2,500회. | **비밀** — Worker 런타임에서만 읽음. 클라이언트 JS·크롬 확장·SSR HTML·공개 JSON 어디에도 0건 |
+| `GENRANK_API_KEY` | **Worker 시크릿** (`wrangler secret put`) | GenRank.com API v2 실시간 판독(`/api/badge`)·신선도 확인용. | **비밀** — 동일 |
+| `PRICE_CACHE` | KV 네임스페이스 바인딩 (`wrangler.toml`) | 무료 KV(`factbadge_price_cache`, `6f2c822a288946d8b81280987e5f748e`). 가격·리뷰 72h 캐시의 보조 저장소(주 캐시는 Cache API). | 공개(비밀 값 없음) |
+| `ASSETS` | Assets 바인딩 | `public/` 정적 자산. | 공개 |
+| `SITE_BASE` | `[vars]` 환경변수 | `https://factbadge.helpaboutflux.workers.dev`. | 공개 |
+| `NEXT_PUBLIC_*`·브라우저 토큰 | — | **없음.** 클라이언트 `public/app.js`·크롬 확장에는 시크릿이 전혀 없고 Worker API만 호출합니다. | — |
+
+- **공개 값**: 사이트 URL·에디션 라벨·방법론 버전·판별 규칙·`/api/health`의 `configured: true/false` 불리언·`/api/price`·`/api/reviews`의 정규화된 공개 검색 결과.
+- **비밀 값**: `SERPER_API_KEY`, `GENRANK_API_KEY` 두 개뿐. 코드·README·git 이력·번들·응답에 하드코딩되지 않으며 `wrangler secret put`으로만 주입합니다. (`NAVER_CLIENT_ID`·`NAVER_CLIENT_SECRET`은 2026-07-31 종료된 API의 레거시 이름으로 더 이상 사용하지 않습니다.)
+
+## 로컬 실행 · 테스트 · 배포
 
 ```bash
 export PATH=/workspace/node22/bin:$PATH
-node scripts/test_unit.mjs                         # UNIT 70/70
+cd /workspace/work/factbadge
+
+# 1) 단위·회귀 테스트 (네트워크 0)
+node scripts/test_unit.mjs                         # UNIT 114/114
+
+# 2) 로컬 실행 (선택) — .dev.vars.example을 복사해 빈 값을 채운 뒤
+cp .dev.vars.example .dev.vars
+./node_modules/.bin/wrangler dev                   # http://127.0.0.1:8787
+
+# 3) 번들 확인 (배포 없이)
 ./node_modules/.bin/wrangler deploy --dry-run --outdir dist
-python3 scripts/e2e.py                             # 라이브 E2E 179/179
-# 카탈로그 재수집(선택)
+
+# 4) 배포 — CLOUDFLARE_API_TOKEN 환경변수 필요(금고에서 주입)
+./node_modules/.bin/wrangler deploy
+
+# 5) 시크릿 등록 (SERPER_API_KEY를 받으면 이 한 줄만 — 코드 수정 없음)
+printf '%s' "<SERPER_API_KEY>" | ./node_modules/.bin/wrangler secret put SERPER_API_KEY
+
+# 6) 라이브 E2E
+python3 scripts/e2e.py                             # qa-shots/e2e-results.json
+
+# 7) 카탈로그 재수집(선택)
 python3 scripts/collect_catalog.py --plan && GENRANK_API_KEY=… python3 scripts/collect_catalog.py --fetch
 python3 scripts/collect_catalog.py --build && python3 scripts/merge_snapshot.py
 ```
 
-## 검증 (2026-12-25, 라이브)
+## GenRank 데이터 출처 · API 활용 방식
 
-- **단위·회귀 70 / 70** — 카탈로그 102개·제품 983개, 카테고리 탭(플랫폼/장소 0), 정렬 3종, 페이지네이션, 오늘의 대결 제품 전용, 한글 슬러그 경로, 스마트스토어 URL·엄격 매칭·가격 탈락/이미지·결론 배지·pickEntity.
-- **라이브 E2E 179 / 179** (`qa-shots/e2e-results.json`) — HTTP/SSR + Playwright 데스크톱·모바일.
-  - `/ranking`: 제품 전용 103탭·시상대 DOM `2·1·3`·1위 중앙 크게·가격 슬롯 30개·장소/플랫폼 0건.
-  - `/explore`: 배너 3장·`1 / 3`·자동 넘김(5.6초 후 `2 / 3`)·일시정지 후 고정·‹›·도트·모바일 스와이프 `2 / 3`, 띠배너, 칩 103개(가로 스크롤), 정렬 3종(서버 재정렬 확인), 데스크톱 4열·모바일 2열, 카드 24개(배지·가격 슬롯·플레이스홀더, `<img>` 0), 더 보기 페이지 2, 카드 클릭 → `/check/…`.
-  - 새 한글 슬러그 제품 페이지 200 + 3초 결론 + AI 6곳 합의 + 인용 + 대체 4 + 4주 추이, sitemap `/check` 997개, 24개 샘플 전부 200, 콘솔 오류 0, 가로 오버플로 0.
-- **대표 스크린샷**: `qa-shots/v3-mobile-explore.png`(그리드 `v3-mobile-explore-grid.png`·전체 `v3-mobile-explore-full.png`), `v3-desktop-explore.png`(그리드 `v3-desktop-explore-grid.png`), `v3-desktop-ranking.png` (+ `v3-desktop-home.png`, `v3-mobile-home.png`, `v3-mobile-ranking.png`, `v3-desktop-check.png`, `v3-mobile-verify-result.png` 등).
-- **배포**: Worker `factbadge` · https://factbadge.helpaboutflux.workers.dev · Version ID `6454d1d0-f8c5-4cc3-8ad4-2dbd083178e6` (최종).
-- **한계**: 네이버 키 미설정 → 썸네일은 플레이스홀더, 가격은 `가격 비교 ↗`. GenRank 질문 하나가 카테고리 상위 10개 전부를 언급하지는 않으므로 일부 제품은 정직하게 `AI 0/6`(배지 회색)로 표시됩니다. `/explore` 전체 탭은 41페이지(24개씩)로 나뉩니다.
+- **출처 표기**: 모든 순위·합의·인용 카드에 `출처: GenRank.com`, 에디션(`2026-52 주 · 2026-12-20 에디션`), 방법론 `v7.2`, API `v2`를 표시합니다. 팩트쇼핑은 GenRank.com 공식 앱이 아닌 별도 도구입니다.
+- **스냅샷 구축(빌드 시)**: `GET /categories?language=ko`에서 `products-*` 쇼핑 카테고리 102개를 고르고 `rankings`·`questions`·`history`·`questions/{slug}/results`를 실측 수집해 제품 983개·인용 1,449건을 `src/snapshot.json`으로 만듭니다. 없는 값은 만들지 않고, 언급이 없으면 `0/6`으로 정직하게 표시합니다.
+- **실시간 판독(런타임)**: `/api/badge`·`/check?q=`는 `GET /entities/search` → `GET /entities/{id}/overview` → `GET /questions/{slug}/results` 흐름으로 확인하고, 5분 Cache API + `ETag`/`If-None-Match` 재검증, 429·503·네트워크 오류 시 직전 정상 응답 → 스냅샷 순으로 폴백합니다(`?sim=error`로 재현). `pickEntity`는 정확·이름·별칭·도메인 강한 매칭만 신뢰하고, 액세서리/중고 수식어와 **교차 브랜드 충돌**을 거부합니다.
+- **합의 지표**: 언급 수(6곳 중 N곳) · 평균 순위 · 1순위 수 · GenRank 카테고리 순위·점수. 정렬은 언급 수 → 평균 순위 → 카테고리 순위 → 점수.
+- **캐시**: 판독 5분, 가격·리뷰 72시간(Cache API + KV), 신선도 확인 1시간, HTML `s-maxage=300`. API 오류·미설정 응답은 장기 캐시하지 않습니다.
+
+## 검증 (2026-12-26, 라이브)
+
+- **단위·회귀 114 / 114** — Serper `/shopping` 모킹(요청 헤더·바디·최저가·평점·대체 판매처 3곳), KRW 가격 파싱(₩·원·쉼표·만원, 외화·할부 거부), 키 미설정·레거시 네이버 env 폴백, 429/5xx/401/타임아웃/네트워크/파싱 폴백(캐시 안 함), 72h Cache API·KV 캐시 키/헤더/`expirationTtl=259200`, `/search`·`/videos` 모킹·`/images` 미호출·부분 실패·3종 후기 직링크, 교차 브랜드 가드(`샤오미 18 프로맥스` → null, `삼성 아이폰 18`·`LG 갤럭시 S26` 오매칭 0), 정상 검색 유지(`아이폰 18 프로 맥스`·`갤럭시 S26 울트라`·`다이슨 에어랩`), `순위에 없음` 렌더(배지·리뷰·가격·카테고리 1~3위·가짜 별점 0).
+- **라이브 E2E**: E2E_PLACEHOLDER
+- **스크린샷**: SHOTS_PLACEHOLDER
+- **배포**: DEPLOY_PLACEHOLDER
+- **한계**: `SERPER_API_KEY` 미등록 상태(키가 폰에 있음) → 라이브 최저가 숫자·실제 평점·리뷰 목록은 아직 미표시, `가격 비교 ↗`와 3종 후기 직링크로 정직하게 동작. `wrangler secret put SERPER_API_KEY` 한 줄로 즉시 켜집니다. GenRank 질문 하나가 카테고리 상위 10개 전부를 언급하지는 않으므로 일부 제품은 정직하게 `AI 0/6`(배지 회색)로 표시됩니다. `/explore` 전체 탭은 41페이지(24개씩)로 나뉩니다.

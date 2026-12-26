@@ -160,7 +160,94 @@ export function queryHasUnguardedModifier(query, name) {
 }
 
 // Spec / color / generic tokens that do not change which product a query names.
-const SPEC_TOKEN = /^(?:\d+(?:gb|tb|g|kg|mg|ml|l|mm|cm|m|w|kw|mah|v|hz|인치|개|매|입|팩|개입|세트|p|장|롤|매입)|5g|lte|4g|wifi|wi-fi|블루투스|자급제|정품|국내|국내정품|병행|병행수입|색상|컬러|옵션|선택|단품|기획|세트|리미티드|에디션|신형|최신|2024|2025|2026|2027|블랙|화이트|실버|그레이|핑크|블루|네이비|베이지|카키|브라운|레드|옐로우|골드|퍼플|그린|민트|아이보리|로즈|코랄)$/i;
+const SPEC_TOKEN = /^(?:\d+(?:gb|tb|g|kg|mg|ml|l|mm|cm|m|w|kw|mah|v|hz|인치|세대|차|개|매|입|팩|개입|세트|p|장|롤|매입)|5g|lte|4g|wifi|wi-fi|블루투스|자급제|정품|국내|국내정품|병행|병행수입|색상|컬러|옵션|선택|단품|기획|세트|리미티드|에디션|신형|최신|2024|2025|2026|2027|블랙|화이트|실버|그레이|핑크|블루|네이비|베이지|카키|브라운|레드|옐로우|골드|퍼플|그린|민트|아이보리|로즈|코랄)$/i;
+
+// Model modifiers change which product a name refers to: "갤럭시 S26" is not "갤럭시 S26 울트라".
+const MODEL_MODIFIER = /^(?:울트라|ultra|프로|pro|맥스|max|프로맥스|promax|플러스|plus|미니|mini|에어|air|라이트|lite|se|fe|플립|flip|폴드|fold|노트|note|슬림|slim|에디션|edition)$/i;
+
+// Brand lexicon: a query that names one brand must NEVER resolve to another brand's product.
+// ("샤오미 18 프로맥스" must not jump to "애플 아이폰 18 프로 맥스"; "LG 갤럭시 S26" must not jump to 삼성.)
+export const BRAND_GROUPS = [
+  { key: "apple", words: ["애플", "아이폰", "iphone", "아이패드", "ipad", "애플워치", "에어팟", "airpods", "맥북", "macbook", "apple"] },
+  { key: "samsung", words: ["삼성", "삼성전자", "갤럭시", "galaxy", "samsung", "갤럭시워치", "갤럭시버즈", "비스포크"] },
+  { key: "xiaomi", words: ["샤오미", "xiaomi", "레드미", "redmi", "포코", "poco"] },
+  { key: "lg", words: ["lg", "엘지"] },
+  { key: "google", words: ["구글", "google", "픽셀", "pixel"] },
+  { key: "sony", words: ["소니", "sony", "플레이스테이션", "playstation"] },
+  { key: "dyson", words: ["다이슨", "dyson"] },
+  { key: "nike", words: ["나이키", "nike"] },
+  { key: "adidas", words: ["아디다스", "adidas"] },
+  { key: "oppo", words: ["오포", "oppo"] },
+  { key: "vivo", words: ["비보", "vivo"] },
+  { key: "huawei", words: ["화웨이", "huawei"] },
+  { key: "oneplus", words: ["원플러스", "oneplus"] },
+  { key: "motorola", words: ["모토로라", "motorola"] },
+  { key: "lenovo", words: ["레노버", "lenovo"] },
+  { key: "asus", words: ["에이수스", "asus"] },
+  { key: "msi", words: ["msi"] },
+  { key: "dell", words: ["dell"] },
+  { key: "hp", words: ["hp"] },
+  { key: "bose", words: ["bose"] },
+  { key: "jbl", words: ["jbl"] },
+  { key: "anker", words: ["앤커", "anker"] },
+  { key: "dji", words: ["dji"] },
+];
+
+const BRAND_WORD_NORMS = new Set(BRAND_GROUPS.flatMap((g) => g.words.map((w) => norm(w))).filter(Boolean));
+
+/** Which brand groups a piece of text mentions (Korean · English · romanized). */
+export function brandKeys(text) {
+  const t = String(text || "").normalize("NFKC").toLowerCase();
+  const toks = tokens(t).map(norm).filter(Boolean);
+  const keys = new Set();
+  if (!toks.length) return keys;
+  for (const g of BRAND_GROUPS) {
+    for (const w of g.words) {
+      const nw = norm(w);
+      if (!nw) continue;
+      const hit = toks.some((tk) => {
+        if (tk === nw) return true;
+        if (!tk.startsWith(nw)) return false;
+        // Only glued model suffixes count: 샤오미18프로맥스 · 갤럭시s26 · iphone18promax (not 보스턴 / 애플리케이션).
+        const rest = tk.slice(nw.length);
+        return /^[0-9a-z]/.test(rest);
+      });
+      if (hit) { keys.add(g.key); break; }
+    }
+  }
+  return keys;
+}
+
+/** True when both texts name brands and those brand sets differ (e.g. 샤오미 vs 애플; LG+갤럭시 vs 갤럭시). */
+export function brandConflict(a, b) {
+  const ka = a instanceof Set ? a : brandKeys(a);
+  const kb = b instanceof Set ? b : brandKeys(b);
+  if (!ka.size || !kb.size) return false;
+  if (ka.size !== kb.size) return true;
+  for (const k of ka) if (!kb.has(k)) return true;
+  return false;
+}
+
+function sharedBrand(a, b) {
+  // Same brand set required: every brand the query names must also be on the candidate (and vice versa).
+  if (a.size !== b.size) return false;
+  for (const k of a) if (!b.has(k)) return false;
+  return true;
+}
+
+// Leftover tokens of `text` that are not already inside `coveredNorm` must be harmless
+// (size/spec/color for a longer query; spec or the candidate's own brand prefix for a longer name).
+function harmlessExtraTokens(text, coveredNorm, mode) {
+  for (const tk of tokens(text)) {
+    const n = norm(tk);
+    if (!n) continue;
+    if (coveredNorm.includes(n)) continue;
+    if (SPEC_TOKEN.test(tk) || SPEC_TOKEN.test(n)) continue;
+    if (mode === "name" && BRAND_WORD_NORMS.has(n)) continue; // "삼성 갤럭시 S26 울트라" ⊃ "갤럭시 S26 울트라"
+    return false;
+  }
+  return true;
+}
 
 // A snapshot match is only trusted for redirect / fallback when it clears this bar.
 export const MATCH_USABLE_SCORE = 0.8;
@@ -175,6 +262,7 @@ export function matchSnapshot(snap, rawQuery) {
   const items = itemsList(snap);
   const qt = tokens(q).map((raw) => ({ raw, n: norm(raw) })).filter((t) => t.n);
   const lower = q.toLowerCase();
+  const qBrands = brandKeys(q);
   let best = null;
   for (const it of items) {
     let score = 0;
@@ -184,6 +272,11 @@ export function matchSnapshot(snap, rawQuery) {
     const aliasNames = Array.isArray(it.aliases) ? it.aliases : [];
     const allNames = [...primaryNames, ...aliasNames];
     if (queryHasUnguardedModifier(q, allNames.join(" "))) continue;
+    // Brand conflict guard: "샤오미 18 프로맥스" must never match "애플 아이폰 18 프로 맥스".
+    if (qBrands.size) {
+      const itBrands = brandKeys(allNames.join(" "));
+      if (itBrands.size && !sharedBrand(qBrands, itBrands)) continue;
+    }
     if (!score) {
       if (primaryNames.some((nm) => norm(nm) === nq)) { score = 1; how = "name"; }
       else if (aliasNames.some((nm) => norm(nm) === nq)) { score = 0.98; how = "alias"; }
@@ -199,16 +292,29 @@ export function matchSnapshot(snap, rawQuery) {
         if (short < 4) continue;
         if (!(nn.includes(nq) || nq.includes(nn))) continue;
         const ratio = short / long;
-        if (ratio >= 0.6) cBest = Math.max(cBest, 0.8 + Math.min(0.08, (ratio - 0.6) * 0.25));
+        if (ratio < 0.6) continue;
+        // Only harmless leftovers may be trimmed: "샤오미 18 프로맥스" ⊃ "18 프로맥스" (extra brand)
+        // and "삼성 갤럭시 S26 울트라" ⊃ "갤럭시 S26" (extra model "울트라") are both rejected.
+        const ok = nq.includes(nn) ? harmlessExtraTokens(q, nn, "query") : harmlessExtraTokens(nm, nq, "name");
+        if (!ok) continue;
+        cBest = Math.max(cBest, 0.8 + Math.min(0.08, (ratio - 0.6) * 0.25));
       }
       if (cBest) { score = cBest; how = "contain"; }
     }
-    // token coverage: every distinctive query token must exist in one candidate name
+    // token coverage: every distinctive query token must exist in one candidate name,
+    // and the candidate must not add a model modifier the query never asked for.
     if (qt.length) {
       let tBest = 0;
+      const qNormSet = new Set(qt.map((x) => x.n));
       for (const nm of allNames) {
         const ntSet = new Set(tokens(nm).map(norm).filter(Boolean));
         if (!ntSet.size) continue;
+        let extraModifier = false;
+        for (const tn of ntSet) {
+          if (qNormSet.has(tn) || nq.includes(tn)) continue;
+          if (MODEL_MODIFIER.test(tn)) { extraModifier = true; break; }
+        }
+        if (extraModifier) continue;
         let matched = 0;
         let distinctive = 0;
         let bad = false;
@@ -228,6 +334,32 @@ export function matchSnapshot(snap, rawQuery) {
     if (score && (!best || score > best.score)) best = { item: it, how, score: Math.min(1, Math.round(score * 1000) / 1000) };
   }
   return best;
+}
+
+// Given a product name that is NOT in the 983-item snapshot, guess the closest shopping category
+// so the "not listed" screen can still show that category's real AI 6/6 top 1-3.
+export function inferUnlistedCategory(snap, rawQuery) {
+  const q = cleanQuery(rawQuery);
+  if (!q) return null;
+  const cats = categoriesOf(snap);
+  for (const [re, key] of UNLISTED_CATEGORY_HINTS) {
+    const c = cats.find((x) => x.key === key);
+    if (c && re.test(q)) return c;
+  }
+  const sug = suggestItems(snap, q, 1)[0];
+  if (sug && sug.category) {
+    const c = cats.find((x) => x.key === sug.category.key);
+    if (c) return c;
+  }
+  return null;
+}
+
+/** Category top 1-3 (real GenRank consensus) for the "not listed" screen. */
+export function unlistedRecommendations(snap, rawQuery, limit = 3) {
+  const category = inferUnlistedCategory(snap, rawQuery);
+  if (!category) return { category: null, items: suggestItems(snap, rawQuery, limit) };
+  const rk = rankItems(snap, category.key);
+  return { category, items: (rk.items || []).slice(0, limit) };
 }
 
 export function suggestItems(snap, rawQuery, limit = 4) {
@@ -257,6 +389,55 @@ export function categoriesOf(snap) {
 export function checkPath(slug) {
   return `/check/${encodeURIComponent(String(slug || ""))}`;
 }
+
+// keyword → category hints for products missing from the snapshot (checked in order).
+const UNLISTED_CATEGORY_HINTS = [
+  [/(스마트폰|휴대폰|핸드폰|아이폰|iphone|갤럭시\s?[sz]|프로\s?맥스|프로맥스|샤오미|레드미|redmi|픽셀\s?\d|플립|폴드|폴더블)/i, "products-electronics-phones"],
+  [/(노트북|맥북|macbook|그램|컴퓨터|데스크탑|데스크톱|모니터|xps|씽크패드|thinkpad)/i, "products-electronics-computers"],
+  [/(헤드폰|이어폰|헤드셋|에어팟|airpods|버즈|오디오|스피커|사운드바)/i, "products-electronics-audio"],
+  [/(카메라|미러리스|dslr|캠코더|액션캠|삼각대)/i, "products-electronics-cameras"],
+  [/(스마트워치|애플워치|갤럭시워치|워치|스마트밴드)/i, "products-electronics-wearables"],
+  [/(게이밍|그래픽카드|키보드|마우스|게임패드|콘솔)/i, "products-electronics-gaming"],
+  [/(공유기|와이파이\s?공유기|라우터|모뎀)/i, "products-electronics-networking"],
+  [/(보조배터리|충전기|케이블|멀티탭)/i, "products-electronics-power"],
+  [/(SSD|SD카드|외장하드|USB\s?메모리|메모리카드)/i, "products-electronics-storage"],
+  [/(전자책|이북리더|킨들)/i, "products-electronics-ereaders"],
+  [/(드론|액션캠|짐벌)/i, "products-electronics-drones"],
+  [/(프로젝터|빔프로젝터|홈시어터)/i, "products-electronics-projectors"],
+  [/(TV|텔레비전|모니터)/i, "products-electronics-tvs"],
+  [/(커피머신|에스프레소\s?머신|캡슐커피머신)/i, "products-home-coffee-machines"],
+  [/(청소기|로봇청소기|핸디청소기|무선청소기)/i, "products-home-vacuums"],
+  [/(공기청정기|냉난방|가습기|제습기|에어컨)/i, "products-home-air"],
+  [/(매트리스|침대)/i, "products-home-mattresses"],
+  [/(소파|책상|의자|가구)/i, "products-home-furniture"],
+  [/(조명|스탠드\s?램프)/i, "products-home-lighting"],
+  [/(선크림|선\s?크림|썬크림|썬스틱|자외선\s?차단)/i, "products-beauty-suncare"],
+  [/(세럼|앰플|에센스)/i, "products-beauty-serum"],
+  [/(크림|로션|모이스처)/i, "products-beauty-moisturizer"],
+  [/(토너|스킨\s?패드)/i, "products-beauty-toner"],
+  [/(클렌징|클렌저|폼클렌징)/i, "products-beauty-cleansing"],
+  [/(마스크팩|시트마스크)/i, "products-beauty-masks"],
+  [/(립스틱|틴트|립글로스)/i, "products-beauty-lip"],
+  [/(쿠션|파운데이션|컨실러|베이스\s?메이크업)/i, "products-beauty-base-makeup"],
+  [/(향수|퍼퓸)/i, "products-beauty-fragrance"],
+  [/(드라이기|헤어드라이어|고데기|에어랩|뷰티\s?디바이스)/i, "products-beauty-devices"],
+  [/(샴푸|트리트먼트|헤어\s?토닉)/i, "products-beauty-haircare"],
+  [/(비타민|영양제|유산균|오메가\s?3|루테인)/i, "products-health-vitamins"],
+  [/(마사지|안마|마사지건)/i, "products-health-massage"],
+  [/(신발|스니커즈|운동화|러닝화)/i, "products-fashion-shoes"],
+  [/(가방|핸드백|지갑|백팩)/i, "products-fashion-bags"],
+  [/(캐리어|여행가방)/i, "products-fashion-luggage"],
+  [/(손목시계|시계)/i, "products-fashion-watches"],
+  [/(선글라스|안경)/i, "products-fashion-eyewear"],
+  [/(라면|컵라면|간편식|즉석밥)/i, "products-food-instant"],
+  [/(원두|커피|캡슐)/i, "products-food-coffee"],
+  [/(강아지|개사료|견사료)/i, "products-pets-dog-food"],
+  [/(고양이|냥이|묘사료)/i, "products-pets-cat-food"],
+  [/(캠핑|텐트|등산)/i, "products-sports-camping"],
+  [/(자전거|사이클)/i, "products-sports-cycling"],
+  [/(골프)/i, "products-sports-golf"],
+  [/(유모차|카시트)/i, "products-baby-strollers"],
+];
 
 export function consensusKey(it) {
   const cs = it.consensus || {};

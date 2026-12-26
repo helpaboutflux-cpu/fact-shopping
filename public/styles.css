@@ -230,6 +230,8 @@ code { font-family: var(--mono); font-size: 0.86em; background: var(--band); bor
 .ps-mall { font-size: 10.5px; color: var(--muted); line-height: 1.3; overflow-wrap: anywhere; }
 .ps-alt { font-size: 10.5px; color: var(--faint); line-height: 1.35; }
 .ps-alt a { color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
+.ps-rating { font-size: 10.5px; color: var(--muted); line-height: 1.3; overflow-wrap: anywhere; }
+.ps-note { font-size: 10.5px; color: var(--muted); line-height: 1.3; overflow-wrap: anywhere; }
 .price-compare { background: var(--band-2); border-style: dashed; }
 .price-compare .ps-amount { color: var(--ok-ink); }
 .price-compare .ps-link:hover .ps-amount { text-decoration: underline; }
@@ -244,6 +246,7 @@ code { font-family: var(--mono); font-size: 0.86em; background: var(--band); bor
 .ps-xs { padding: 5px 7px; }
 .ps-xs .ps-amount { font-size: 12.5px; }
 .ps-xs .ps-alt { display: none; }
+.ps-xs .ps-rating, .ps-xs .ps-note { display: none; }
 .info-slot { display: inline-flex; align-items: center; gap: 5px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 10px; background: #fff; font-size: 12px; font-weight: 700; color: var(--soft); text-decoration: none; white-space: nowrap; }
 .info-slot:hover { border-color: var(--ink); color: var(--ink); }
 .info-slot svg { flex-shrink: 0; }
@@ -331,11 +334,11 @@ code { font-family: var(--mono); font-size: 0.86em; background: var(--band); bor
   .podium-cat { font-size: 10px; }
   .podium-cons .cons-txt { font-size: 9.5px; }
   .podium-card .price-slot { padding: 5px 6px; }
-  .podium-card .ps-alt { display: none; }
+  .podium-card .ps-alt, .podium-card .ps-rating, .podium-card .ps-note { display: none; }
   .podium-card .ps-amount { font-size: 11.5px; }
   .rank-row { grid-template-columns: 24px minmax(0, 1fr) auto; gap: 7px; padding: 9px 8px; }
   .rank-row .price-slot { width: 94px; padding: 5px 6px; }
-  .rank-row .ps-alt { display: none; }
+  .rank-row .ps-alt, .rank-row .ps-rating, .rank-row .ps-note { display: none; }
   .rank-row .ps-amount { font-size: 11.5px; }
   .rr-name { font-size: 13.5px; }
 }
@@ -720,7 +723,7 @@ code { font-family: var(--mono); font-size: 0.86em; background: var(--band); bor
 .sc-badge.is-zero { color: var(--muted); background: var(--band-2); border-color: var(--line); }
 .sc-foot { margin-top: auto; padding-top: 3px; }
 .sc-foot .price-slot { width: 100%; }
-.sc-foot .ps-alt { display: none; }
+.sc-foot .ps-alt, .sc-foot .ps-rating, .sc-foot .ps-note { display: none; }
 .sc-foot .ps-amount { font-size: 12.5px; }
 @media (min-width: 960px) {
   .sc-body { padding: 12px 12px 13px; gap: 6px; }
@@ -737,3 +740,30 @@ code { font-family: var(--mono); font-size: 0.86em; background: var(--band); bor
 .tabs-scroll::-webkit-scrollbar { display: none; }
 .tabs-scroll .tab { flex: 0 0 auto; }
 .rank-count { margin: 10px 0 0; font-size: 12.5px; color: var(--muted); }
+
+/* ---------- 순위에 없음 (product not in the GenRank 983 list) ---------- */
+.kind-unlisted { display: inline-block; border: 1px solid var(--warn-line); background: var(--warn-soft); color: var(--warn-ink); border-radius: 6px; padding: 1px 8px; font-size: 12px; font-weight: 800; letter-spacing: -0.01em; }
+.page-head-unlisted .lede strong { color: var(--warn-ink); }
+[data-unlisted-verdict] { border-top-color: var(--warn); }
+[data-unlisted-verdict] .cb-label { color: var(--warn-ink); }
+.ul-rating { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 8px !important; font-size: 16px !important; color: var(--ink) !important; }
+.ul-rating strong { font-size: 20px; font-weight: 800; color: var(--ink); }
+.ul-rating span { font-size: 12.5px; color: var(--muted); }
+.ul-rating-note { margin: 0 0 10px !important; font-size: 13.5px !important; color: var(--soft) !important; }
+.ul-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
+.ul-links .btn { flex: 1 1 auto; }
+@media (min-width: 560px) { .ul-links .btn { flex: 0 0 auto; } }
+.ul-price-row { max-width: 420px; margin-bottom: 12px; }
+.ul-tops .alt-row { align-items: flex-start; }
+.ul-name { display: inline-block; text-decoration: none; }
+.ul-name:hover { text-decoration: underline; }
+.ul-tops .alt-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sec-tight[data-unlisted-reviews], .sec-tight[data-unlisted-price], .sec-tight[data-unlisted-category] { padding-top: 22px; }
+.ul-revs, .ul-vids { list-style: none; margin: 0 0 10px; padding: 0; }
+.ul-rev, .ul-vid { padding: 9px 0; border-top: 1px solid var(--line); }
+.ul-rev:first-child, .ul-vid:first-child { border-top: 0; padding-top: 2px; }
+.ul-rev-title { display: inline-block; font-size: 14px; font-weight: 700; color: var(--ink); text-decoration: none; line-height: 1.45; overflow-wrap: anywhere; }
+.ul-rev-title:hover { text-decoration: underline; }
+.ul-rev-meta { display: block; margin-top: 2px; font-size: 11.5px; color: var(--muted); }
+.ul-rev-snip { margin: 4px 0 0 !important; font-size: 12.5px !important; color: var(--soft) !important; line-height: 1.5 !important; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ul-rating + .ul-revs { margin-top: 6px; }
