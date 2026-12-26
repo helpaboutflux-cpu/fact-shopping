@@ -2,7 +2,7 @@
 // Worker name / URL stay `factbadge` (https://factbadge.helpaboutflux.workers.dev).
 import snapshot from "./snapshot.json";
 import libMeta from "./lib/meta.json";
-import { SITE } from "./lib/config.js";
+import { SITE, HERO_CHIPS } from "./lib/config.js";
 import { lookupBadge, checkFreshness } from "./lib/genrank.js";
 import { snapshotPayload, emptyPayload } from "./lib/payload.js";
 import {
@@ -22,7 +22,7 @@ import { fetchPageMeta } from "./lib/urlmeta.js";
 import { FACT_SCORE_VERSION, FACT_SCORE_TOTAL, FACT_SCORE_WEIGHTS } from "./lib/score.js";
 import {
   renderHome, renderVerify, renderExplore, renderRanking, renderCheck, renderUrlUnreadable,
-  renderExtension, renderAbout, renderNotFound, renderRobots, renderSitemap,
+  renderExtension, renderAbout, renderNotFound, renderRobots, renderSitemap, renderSaved,
 } from "./lib/render.js";
 
 const HTML_HEADERS = {
@@ -83,7 +83,12 @@ function productNames(items) {
 function priceNamesHome(snap, now) {
   const duel = dailyDuel(snap, now);
   const top3 = rankItems(snap, "all").items.slice(0, 3);
-  return productNames([duel.a, duel.b, ...top3]);
+  const names = productNames([duel.a, duel.b, ...top3]);
+  for (const c of HERO_CHIPS) {
+    const rk = rankItems(snap, c.key).items;
+    if (rk.length) { names.push(rk[0].name); break; }
+  }
+  return [...new Set(names)];
 }
 
 function priceNamesVerify(snap, now) {
@@ -92,9 +97,14 @@ function priceNamesVerify(snap, now) {
   return productNames([duel.a, duel.b, ...top5]);
 }
 
-function priceNamesExplore(snap, cat, sort, page) {
-  const { items } = exploreItems(snap, cat, sort, page);
-  return productNames(items);
+function priceNamesExplore(snap, cat, sort, page, q = "") {
+  const { items } = exploreItems(snap, cat, sort, page, q);
+  const names = productNames(items);
+  for (const c of HERO_CHIPS) {
+    const rk = rankItems(snap, c.key).items;
+    if (rk.length) { names.push(rk[0].name); break; }
+  }
+  return [...new Set(names)];
 }
 
 function priceNamesRanking(snap, cat) {
@@ -295,8 +305,12 @@ export default {
         const cat = url.searchParams.get("cat") || "all";
         const sort = url.searchParams.get("sort") || "popular";
         const page = url.searchParams.get("page") || "1";
-        const prices = await buildPrices(env, priceNamesExplore(snapshot, cat, sort, page));
-        return html(renderExplore({ snap: snapshot, freshness, simQuery, prices, cat, sort, page }));
+        const q = url.searchParams.get("q") || "";
+        const prices = await buildPrices(env, priceNamesExplore(snapshot, cat, sort, page, q));
+        return html(renderExplore({ snap: snapshot, freshness, simQuery, prices, cat, sort, page, q }));
+      }
+      if (rawPath === "/saved") {
+        return html(renderSaved({ snap: snapshot, freshness, simQuery }));
       }
       if (rawPath === "/ranking") {
         const cat = url.searchParams.get("cat") || "all";
@@ -330,7 +344,7 @@ export default {
         }
         const { payload } = await lookupBadge(env, snapshot, query, { simError });
         const prices = await buildPrices(env, priceNamesCheck(snapshot, payload));
-        const reviews = payload.matched ? null : await lookupReviews(env, payload.query || query).catch(() => null);
+        const reviews = await lookupReviews(env, payload.matched ? payload.name : (payload.query || query)).catch(() => null);
         return html(renderCheck({
           snap: snapshot, payload, freshness, simQuery, prices, reviews,
           canonical: `${SITE.base}/check?q=${encodeURIComponent(query)}`,
@@ -351,7 +365,8 @@ export default {
           };
         }
         const prices = await buildPrices(env, priceNamesCheck(snapshot, payload));
-        return html(renderCheck({ snap: snapshot, payload, freshness, simQuery, canonical: `${SITE.base}${checkPath(item.slug)}`, prices }));
+        const reviews = await lookupReviews(env, payload.name || item.name).catch(() => null);
+        return html(renderCheck({ snap: snapshot, payload, freshness, simQuery, canonical: `${SITE.base}${checkPath(item.slug)}`, prices, reviews }));
       }
 
       return html(renderNotFound(snapshot), 404);

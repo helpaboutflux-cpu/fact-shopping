@@ -1,5 +1,5 @@
 // Snapshot lookups, strict query matching, safe URL parsing, ranking helpers for 팩트쇼핑.
-import { SITE, SORTS } from "./config.js";
+import { SITE, SORTS, GROUP_LABEL } from "./config.js";
 
 export function norm(s) {
   return String(s || "").normalize("NFKC").toLowerCase().replace(/[^0-9a-z\uac00-\ud7a3]+/g, "");
@@ -456,10 +456,18 @@ function slugCmp(a, b) {
 }
 
 // 인기순: 언급 수 → 평균 순위 → GenRank 카테고리 순위 → 점수
+// Allocation-free (hot path: sorted 5× per /explore render — workerd free plan has a 10ms CPU budget).
 export function compareByConsensus(a, b) {
-  const ka = consensusKey(a);
-  const kb = consensusKey(b);
-  return (kb.mentioned - ka.mentioned) || (ka.mean - kb.mean) || (ka.catRank - kb.catRank) || (kb.score - ka.score) || slugCmp(a, b);
+  const ca = (a && a.consensus) || null, cb = (b && b.consensus) || null;
+  const ma = ca ? (ca.mentioned ?? -1) : -1, mb = cb ? (cb.mentioned ?? -1) : -1;
+  if (mb !== ma) return mb - ma;
+  const ra = ca ? (ca.meanRank ?? 99) : 99, rb = cb ? (cb.meanRank ?? 99) : 99;
+  if (ra !== rb) return ra - rb;
+  const ka = a && a.category ? (a.category.rank ?? 999) : 999, kb = b && b.category ? (b.category.rank ?? 999) : 999;
+  if (ka !== kb) return ka - kb;
+  const sa = a && a.category ? (a.category.score ?? 0) : 0, sb = b && b.category ? (b.category.score ?? 0) : 0;
+  if (sb !== sa) return sb - sa;
+  return slugCmp(a, b);
 }
 
 // 합의 점수: 언급 수(0~6)와 평균 순위를 함께 본 값 (언급 수 × 10 − 평균 순위). 언급이 없으면 -999.
@@ -472,12 +480,16 @@ export function consensusScore(it) {
 
 // AI 합의 높은 순: 합의 점수(언급 수 × 10 − 평균 순위) → 1순위 수 → 언급 수 → 평균 순위
 export function compareByBestConsensus(a, b) {
-  const sa = consensusScore(a);
-  const sb = consensusScore(b);
-  const ka = a.consensus || {};
-  const kb = b.consensus || {};
-  return (sb - sa) || ((kb.rank1 ?? 0) - (ka.rank1 ?? 0)) || ((kb.mentioned ?? 0) - (ka.mentioned ?? 0))
-    || ((ka.meanRank ?? 99) - (kb.meanRank ?? 99)) || slugCmp(a, b);
+  const ka = (a && a.consensus) || null, kb = (b && b.consensus) || null;
+  const sa = consensusScore(a), sb = consensusScore(b);
+  if (sb !== sa) return sb - sa;
+  const r1a = ka ? (ka.rank1 ?? 0) : 0, r1b = kb ? (kb.rank1 ?? 0) : 0;
+  if (r1b !== r1a) return r1b - r1a;
+  const ma = ka ? (ka.mentioned ?? 0) : 0, mb = kb ? (kb.mentioned ?? 0) : 0;
+  if (mb !== ma) return mb - ma;
+  const ra = ka ? (ka.meanRank ?? 99) : 99, rb = kb ? (kb.meanRank ?? 99) : 99;
+  if (ra !== rb) return ra - rb;
+  return slugCmp(a, b);
 }
 
 function deltaVal(it) {
@@ -523,7 +535,21 @@ export function filterItems(snap, tab) {
   return all.filter((it) => it.category && it.category.key === tab.id).sort(compareByConsensus);
 }
 
+// Group-level filter (`group:<group id>`, e.g. group:electronics) spans every category in that GenRank group.
+export function groupTab(snap, gid) {
+  const id = String(gid || "");
+  const name = GROUP_LABEL[id] || id;
+  const members = productItems(snap).filter((it) => it.group === id);
+  return { id: "group:" + id, label: name, name, group: id, title: name, count: members.length, isGroup: true };
+}
+
 export function rankItems(snap, tabId = "all") {
+  const idStr = String(tabId || "");
+  if (idStr.startsWith("group:")) {
+    const tab = groupTab(snap, idStr.slice(6));
+    const all = productItems(snap).filter((it) => it.group === tab.group).sort(compareByConsensus);
+    return { tab, items: all.slice(0, 40), total: all.length };
+  }
   const tabs = categoryTabs(snap);
   const tab = tabById(tabs, tabId);
   const all = filterItems(snap, tab);
@@ -533,18 +559,56 @@ export function rankItems(snap, tabId = "all") {
 
 export const EXPLORE_PAGE_SIZE = 24;
 
-export function exploreItems(snap, tabId = "all", sortId = "popular", page = 1) {
-  const tabs = categoryTabs(snap);
-  const tab = tabById(tabs, tabId);
+export function exploreItems(snap, tabId = "all", sortId = "popular", page = 1, q = "") {
+  const idStr = String(tabId || "");
   const sort = SORTS.find((s) => s.id === sortId) || SORTS[0];
+  let tab;
+  if (idStr.startsWith("group:")) tab = groupTab(snap, idStr.slice(6));
+  else tab = tabById(categoryTabs(snap), tabId);
   let all = productItems(snap);
-  if (tab.id !== "all") all = all.filter((it) => it.category && it.category.key === tab.id);
+  const query = cleanQuery(q || "");
+  if (query) {
+    const qt = tokens(query).map(norm).filter(Boolean);
+    if (qt.length) {
+      all = all.filter((it) => {
+        const hay = norm([it.name, it.query, ...(it.aliases || []), it.category && it.category.name].join(" "));
+        return qt.every((t) => hay.includes(t));
+      });
+    }
+  }
+  if (tab.id !== "all") {
+    if (tab.isGroup) all = all.filter((it) => it.group === tab.group);
+    else all = all.filter((it) => it.category && it.category.key === tab.id);
+  }
   all = sortProducts(all, sort.id);
   const total = all.length;
   const pages = Math.max(1, Math.ceil(total / EXPLORE_PAGE_SIZE));
   const p = Math.min(Math.max(1, Number(page) || 1), pages);
   const items = all.slice((p - 1) * EXPLORE_PAGE_SIZE, p * EXPLORE_PAGE_SIZE);
-  return { tab, sort, sortId: sort.id, items, total, page: p, pages, pageSize: EXPLORE_PAGE_SIZE };
+  return { tab, sort, sortId: sort.id, items, total, page: p, pages, pageSize: EXPLORE_PAGE_SIZE, q: query };
+}
+
+/** One-line recommendation reason derived ONLY from the real 4-week snapshot trend / category rank. */
+export function recoBasis(item) {
+  if (!item) return "";
+  const t = (item.trend || []).filter((x) => x && Number.isFinite(Number(x.rank)) && Number(x.rank) > 0).slice(-4);
+  const n = t.length;
+  if (n >= 2) {
+    const ranks = t.map((x) => Number(x.rank));
+    const first = ranks[0];
+    const last = ranks[n - 1];
+    const best = Math.min(...ranks);
+    if (ranks.every((r) => r === 1)) return `최근 ${n}주 연속 1위예요`;
+    if (ranks.every((r) => r === first)) return `최근 ${n}주 내내 ${first}위예요`;
+    if (last === 1) return `최근 ${n}주 사이 1위에 올랐어요`;
+    if (last === best) return `최근 ${n}주 최고 ${best}위예요`;
+    if (last < first) return `최근 ${n}주 ${first}위 → ${last}위로 올랐어요`;
+    if (last > first) return `최근 ${n}주 ${first}위 → ${last}위예요`;
+    const mean = Math.round((ranks.reduce((a, b) => a + b, 0) / n) * 10) / 10;
+    return `최근 ${n}주 평균 ${mean}위예요`;
+  }
+  if (item.category && item.category.rank) return `${item.category.name} ${item.category.rank}위예요`;
+  return item.category && item.category.name ? `${item.category.name} 추천 제품이에요` : "";
 }
 
 // Same-category, snapshot-measured matchups for “오늘의 대결 / 오늘의 비교” — real shopping products only.

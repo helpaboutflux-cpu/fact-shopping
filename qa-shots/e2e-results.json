@@ -1,7 +1,8 @@
 {
  "base": "https://factbadge.helpaboutflux.workers.dev",
- "passed": 208,
- "total": 208,
+ "part": "all",
+ "passed": 271,
+ "total": 271,
  "results": [
   {
    "name": "home 200",
@@ -9,27 +10,52 @@
    "detail": ""
   },
   {
-   "name": "home brand/nav 4 tabs: 팩트쇼핑 · 제품 검증 · 둘러보기 · 순위",
+   "name": "home topbar: 팩트쇼핑 + 홈·검증·둘러보기·순위 + 북마크(/saved) + 다크 모드 토글",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "home hero: 오늘은 무엇을 찾아볼까요? + 통합 검색바",
+   "name": "home hero: 이 [휴대폰] 정말 괜찮은 제품일까요? + 칩 + [검증|검색] + 알약 검색창 + 힌트",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "home 3 widgets: 오늘의 대결 · 순위(1·2·3위) · 둘러보기",
+   "name": "home has ONLY sketch elements (no hero eyebrow/lede, quick chips, marketing bands)",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "home today duel = two real same-category products (date-based daily duel, not place/platform)",
+   "name": "home 3 widget cards: 오늘의 비교 · 추천 · 순위 (modular vw-card grid)",
    "ok": true,
-   "detail": "['dyson-v15', 'lg-cordzero-a9']"
+   "detail": ""
   },
   {
-   "name": "home widgets have no place/platform items",
+   "name": "home today duel = two real products + VS, scores masked until pick (dc-q), winner attr",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "home duel links: 다른 제품 비교하기 → /ranking",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "home: no place/platform items in any widget",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "home reco: honest default 지금 많이 찾는 (not 최근 찾아본) + real top1 + numeric fact score + real 4-week trend basis + price slot (실측 최저가 when SERPER set, compare otherwise)",
+   "ok": true,
+   "detail": "(True, '<a class=\"vw-price is-live\" data-price=\"live\" href=\"https://')"
+  },
+  {
+   "name": "home ranking widget: top 3 real products with fact scores",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "home footer: compact single link 팩트쇼핑에 대해 더 알아보기 → /about (no source/disclaimer lists)",
    "ok": true,
    "detail": ""
   },
@@ -44,6 +70,21 @@
    "detail": ""
   },
   {
+   "name": "saved page 200: 저장한 제품 shell (data-saved-list + empty state)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "explore?q=갤럭시 (검색 모드 target) → 200 + 검색 결과 heading + real filtered cards",
+   "ok": true,
+   "detail": "9"
+  },
+  {
+   "name": "explore?q=없는제품 → honest empty state (0 cards)",
+   "ok": true,
+   "detail": ""
+  },
+  {
    "name": "verify 200: 정말로 괜찮은 제품일까요? + 스토어 링크/제품명 입력",
    "ok": true,
    "detail": ""
@@ -54,27 +95,42 @@
    "detail": ""
   },
   {
-   "name": "verify price slots (duel 2 + top5 5 = 7 compare)",
+   "name": "verify price slots (duel 2 + top5 5 = 7 total; real 최저가 when SERPER set, honest compare fallback otherwise)",
    "ok": true,
-   "detail": "{'price_live': 0, 'price_compare': 7, 'slot_price': 7, 'slot_map': 0, 'slot_site': 0, 'slot_any': 7}"
+   "detail": "{'price_live': 7, 'price_compare': 0, 'slot_price': 7, 'slot_map': 0, 'slot_site': 0, 'slot_any': 7}"
   },
   {
-   "name": "explore 200: 광고 없이 고르는 인기 제품 + GenRank edition",
-   "ok": true,
-   "detail": ""
-  },
-  {
-   "name": "explore main banner carousel: 3 slides + indicator 1 / 3 + arrows + pause + dots",
+   "name": "explore 200: 환영해요. 같이 새해를 준비해 볼까요? + 검색 pill",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "explore banner slides: 만장일치 1위 · 급상승 주목 · 광고 없는 쇼핑 카테고리",
+   "name": "explore editorial carousel: 3 slides + indicator 1 / 3 + arrows + pause + dots",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "explore strip banner (스토어 링크 직접 검증 CTA → /verify)",
+   "name": "explore banner slides: 1) 새해는 새로운 마음으로 + 2027 + 제품 둘러보기 · 2) real 만장일치 (coral) · 3) real 급상승 (royal blue) — distinct palettes, no fake discounts",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "explore right reco card: 지금 많이 찾는 (honest, not 최근 찾아본) + circular fact score badge + real 4-week trend + price slot (실측 최저가 when SERPER set)",
+   "ok": true,
+   "detail": "(True, '<a class=\"vw-price is-live\" data-price=\"live\" href=\"https://')"
+  },
+  {
+   "name": "explore category icon row: IT · 패션 · 먹거리 · 생활 · 장난감 · 문구 · 주방 · 가전 + 모두 보기(→ #catalog)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "explore 인기 순위: title + category dropdown pill + 4 cards (1위~4위 · XX점 · SVG thumb · name) + 모두 보기 → /ranking",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "explore group filter (IT icon → group:electronics): real group products + 전자기기 heading + group ranking top4",
    "ok": true,
    "detail": ""
   },
@@ -99,9 +155,9 @@
    "detail": "24"
   },
   {
-   "name": "explore cards: data-kind=product + data-thumb=placeholder (no fake images, 0 <img class=sc-img>)",
+   "name": "explore cards: data-kind=product + thumb = real Serper Google Shopping photo when live / placeholder SVG otherwise (no fake images)",
    "ok": true,
-   "detail": ""
+   "detail": "(2, 22, 22)"
   },
   {
    "name": "explore cards: every card has 'AI N/6 추천 · 광고 없음' badge",
@@ -109,14 +165,14 @@
    "detail": "24"
   },
   {
-   "name": "explore cards: every card has a price slot (compare when Naver unconfigured)",
+   "name": "explore cards: every card has a price slot (실측 최저가 when SERPER set, 가격 비교 fallback otherwise)",
    "ok": true,
-   "detail": ""
+   "detail": "(22, 2)"
   },
   {
-   "name": "explore cards have placeholder monogram + category icon",
+   "name": "explore cards: placeholder monogram + category icon exactly on cards without a live photo",
    "ok": true,
-   "detail": ""
+   "detail": "(2, 2)"
   },
   {
    "name": "explore no place/platform product cards",
@@ -189,9 +245,9 @@
    "detail": "27"
   },
   {
-   "name": "ranking: podium(3) + rest(27) price slots = 30 compare",
+   "name": "ranking: podium(3) + rest(27) price slots = 30 total (real 최저가 when SERPER set, honest compare fallback)",
    "ok": true,
-   "detail": "{'price_live': 0, 'price_compare': 30, 'slot_price': 30, 'slot_map': 0, 'slot_site': 0, 'slot_any': 30}"
+   "detail": "{'price_live': 27, 'price_compare': 3, 'slot_price': 30, 'slot_map': 0, 'slot_site': 0, 'slot_any': 30}"
   },
   {
    "name": "ranking: no place/platform items anywhere",
@@ -229,17 +285,27 @@
    "detail": ""
   },
   {
-   "name": "result top: conclusion card 먼저 → verdict card",
+   "name": "result top v4: ck-top(뒤로가기+제목+북마크) → hero XX/100 + 3~4줄 판정 코멘트 (3초 결론 대체) → 최저가 바 → 점수 분석 → 함께 비교",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "result: 바로 할 일 3버튼 (대체 1위와 비교 / 최저가 · 실구매 후기 확인 / 구매 전 체크 저장)",
+   "name": "result: 최저가 full-width card bar (라벨 + 큰 가격대: 실측 최저가 when SERPER set / 가격 비교 fallback + (i) 안내 + 바로가기 pill + source caption)",
+   "ok": true,
+   "detail": "(True,)"
+  },
+  {
+   "name": "result: 점수 분석 6 cards (AI의 순위·GenRank.com 순위·순위 안정성·가격 경쟁력·실구매 평가·인용 출처) + 6 inline panels hidden by default (no modal)",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "result: price slot = 가격 비교 (compare links to Naver Shopping + Danawa, exact product name)",
+   "name": "result: inline panel contents (models / question / 4-week trend / price links-or-live / review links or live reviews / citation URLs)",
+   "ok": true,
+   "detail": "(True, True)"
+  },
+  {
+   "name": "result: 함께 비교하면 좋은 항목 3 cards (real score + SVG thumb + name → /check/{slug}, self excluded)",
    "ok": true,
    "detail": ""
   },
@@ -254,9 +320,9 @@
    "detail": ""
   },
   {
-   "name": "result: price slots (conclusion + 4 alts + 4 related ≥ 9 compare)",
+   "name": "result: price slots (최저가 바 1 + 4 alts = 5 total; live/compare mix)",
    "ok": true,
-   "detail": "{'price_live': 0, 'price_compare': 9, 'slot_price': 9, 'slot_map': 0, 'slot_site': 0, 'slot_any': 9}"
+   "detail": "{'price_live': 4, 'price_compare': 1, 'slot_price': 5, 'slot_map': 0, 'slot_site': 0, 'slot_any': 5}"
   },
   {
    "name": "result: share + GenRank 원문 + extension zip + related",
@@ -264,9 +330,9 @@
    "detail": ""
   },
   {
-   "name": "팩트 점수 on /check/airpods-pro-3: 91.1 · 잠정(65점 만점 환산) · 4 parts(2 measured) · transparent basis",
+   "name": "팩트 점수 on /check/airpods-pro-3: 4 parts (AI 47.4/50 · 안정성 11.8/15) · provisional rescale when price/rating missing · transparent basis (score-detail)",
    "ok": true,
-   "detail": "('91.1', '1', '65')"
+   "detail": "('93.2', '1', '85')"
   },
   {
    "name": "new product check page 200 (Korean slug percent-encoded): 라운드랩 자작나무 수분 선크림",
@@ -274,7 +340,7 @@
    "detail": ""
   },
   {
-   "name": "new product page: conclusion (compare tone) + 3 todo buttons + price compare slot",
+   "name": "new product v4 page: ck-top + hero XX/100 + 괜찮은 제품이에요 verdict comment + 최저가 bar (live/compare)",
    "ok": true,
    "detail": ""
   },
@@ -294,12 +360,12 @@
    "detail": ""
   },
   {
-   "name": "conclusion tone=caution on /check/laneige-neo-cushion (AI 언급 적음 — 광고·후기 주의)",
+   "name": "v4 check /check/laneige-neo-cushion: hero XX/100 + honest verdict comment (AI 1곳 언급 · 하락 추세 · 변동 있음)",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "conclusion tone=neutral on /check/dyson-airwrap",
+   "name": "v4 check /check/dyson-airwrap: hero XX/100 + honest verdict comment (AI 2곳 언급 · 상승 추세)",
    "ok": true,
    "detail": ""
   },
@@ -339,7 +405,7 @@
    "detail": "[]"
   },
   {
-   "name": "api/health: factshop v3.1 + api key configured + Serper price config (unconfigured honest, 72h cache + KV) + catalog counts",
+   "name": "api/health: factshop v4.0 + api key configured + Serper price/reviews configured (live) + 72h cache + KV + catalog counts",
    "ok": true,
    "detail": "{'items': 997, 'products': 983, 'categories': 102, 'groups': 10, 'citations': 1449, 'product_categories': 102}"
   },
@@ -354,9 +420,14 @@
    "detail": ""
   },
   {
-   "name": "api/price?q=… → 200 configured:false, matched:false, amount:null, image:null, provider serper-google-shopping (no invented numbers)",
+   "name": "api/price?q=… → 200 configured:true + real Serper Google Shopping 최저가·판매처·이미지·평점 (or honest unmatched fallback — never invented)",
    "ok": true,
-   "detail": "False"
+   "detail": "{'matched': 'True', 'amount': '450185', 'mall': '싼올레폰 오늘에 특가폰 안내', 'error': 'None'}"
+  },
+  {
+   "name": "api/price 72h cache: repeat call served from cache (KV/Cache API) + Cache-Control s-maxage=259200 → saves Serper credits",
+   "ok": true,
+   "detail": "(True, 'kv', 'public, max-age=300, s-maxage=259200, stale-while-revalidate')"
   },
   {
    "name": "api/price compare links: Naver Shopping + Danawa + Coupang exact product name + fallbackLinks + CORS + cache header",
@@ -364,14 +435,14 @@
    "detail": ""
   },
   {
-   "name": "api/price 샤오미 18 프로맥스 → exact query echoed, honest unconfigured fallback (no wrong product data)",
+   "name": "api/price 샤오미 18 프로맥스 → exact query echoed; matched real shopping offer (never an iPhone) or honest unmatched fallback",
    "ok": true,
-   "detail": ""
+   "detail": "{'matched': 'True', 'amountText': '2,198,800원', 'mall': 'coupang.com', 'title': '샤오미 18 프로 맥스 자급제 12GB'}"
   },
   {
-   "name": "api/reviews?q=… → 200 configured:false, reviews[] videos[] empty, no fake reviews, provider serper-google-reviews",
+   "name": "api/reviews?q=… → 200 configured:true + real Serper /search+/videos reviews (title·link·domain, no fake) or honest empty fallback",
    "ok": true,
-   "detail": "리뷰 API(SERPER_API_KEY)가 설정되지 않아 실사용 리뷰 직링크로 표시해요."
+   "detail": "(True, 6, 4, None)"
   },
   {
    "name": "api/reviews links: 네이버 블로그 · 유튜브 · 다나와 with exact query + fallbackLinks + CORS + cache header",
@@ -379,7 +450,7 @@
    "detail": ""
   },
   {
-   "name": "api/reviews never exposes /images endpoint or thumbnail data in fallback",
+   "name": "api/reviews never uses the /images endpoint (no serper.dev/images, no thumbnail data)",
    "ok": true,
    "detail": ""
   },
@@ -509,19 +580,19 @@
    "detail": ""
   },
   {
-   "name": "순위에 없음 reviews: 키 미연결 → 정확한 검색어 그대로 네이버 블로그·유튜브·다나와 후기 링크 3종, no fake rating",
+   "name": "순위에 없음 reviews: 실측 후기·평점 when reviews connected (no invented numbers) / 정확한 검색어 그대로 후기 링크 3종 유지",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "순위에 없음 price: exact-query compare slot (Serper when key set) + Naver/Danawa/Coupang direct links",
+   "name": "순위에 없음 price: exact-query price slot (real 최저가 when SERPER set, compare fallback) + Naver/Danawa/Coupang direct links",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "팩트 점수 on 순위에 없음 page: AI 0/50 provisional (value 0 · measured max 50) — never invented",
+   "name": "팩트 점수 on 순위에 없음 page: AI 0/50 kept (provisional rescale when price/rating measured) + band label ‘AI 미언급 (신제품·미수집 가능)’ (not 매우 낮음)",
    "ok": true,
-   "detail": ""
+   "detail": "('14.9', '1', '85')"
   },
   {
    "name": "순위에 없음 category: 같은 카테고리(스마트폰 및 태블릿) AI 6곳 합의 1~3위 + 1위 galaxy-s26-ultra",
@@ -599,12 +670,17 @@
    "detail": "[]"
   },
   {
-   "name": "no emoji in SSR pages",
+   "name": "no emoji in SSR pages (our own markup — Serper-sourced review titles excluded)",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "design tokens: white / warm gray / ink / deep green / amber / blue + no gradient + Pretendard",
+   "name": "design tokens: light + dark theme vars + Pretendard + careful gradients (hero glow + editorial banner palettes only, no conic)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "v4 CSS: 3-column widget + analysis grids, full-width shells, inline panels + masked duel scores",
    "ok": true,
    "detail": ""
   },
@@ -624,62 +700,197 @@
    "detail": "0"
   },
   {
-   "name": "desktop home: 3 widgets in one row (duel / rank / explore)",
+   "name": "desktop home: 3 widget cards (오늘의 비교 · 추천 · 순위) in one row, 3 columns",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "desktop home: widgets are side by side (same row)",
+   "name": "desktop home: widgets side by side (same row), equal 3-col width",
+   "ok": true,
+   "detail": "[460, 460, 460]"
+  },
+  {
+   "name": "desktop home: widgets full width (first card x ≤ 16px, last card ends ≥ viewport-16px)",
+   "ok": true,
+   "detail": "(16, 1424)"
+  },
+  {
+   "name": "desktop home hero: only sketch copy (title · 검증|검색 · search · hint) — no extra eyebrow/lede/chips",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "desktop home: duel shows two real products + VS (date-based daily duel)",
+   "name": "desktop home hero: subtle radial blur gradient backdrop (light theme)",
    "ok": true,
-   "detail": "오늘의 대결 · 청소기 및 로봇청소기\n\n제품 검증\n오늘의 대결\n도전\n다이슨 V15 디텍트\n청소기 및 로봇청소기 · 26위\nAI 6곳 중 2곳 언"
+   "detail": "radial-gradient(42% 56% at 22% 34%, rgba(167, 243, 208, 0.55), rgba(0, 0, 0, 0) "
   },
   {
-   "name": "desktop home: rank widget 1·2·3 + price slots + products only",
+   "name": "desktop home: hero category chip auto-rotates (휴대폰 → 이어폰) and click advances (→ 노트북)",
+   "ok": true,
+   "detail": "('휴대폰', '이어폰', '노트북')"
+  },
+  {
+   "name": "desktop home dark: no horizontal overflow",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "desktop home: dark mode toggle → data-theme=dark + localStorage factbadge.theme + persists after reload + dark bg",
+   "ok": true,
+   "detail": "('dark', 'dark', 'dark', 'rgb(10, 16, 14)')"
+  },
+  {
+   "name": "desktop home: toggle back to light (data-theme=light, localStorage)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop home: duel before pick — scores hidden (no is-revealed, number opacity 0, ? mask visible), no winner shown",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop home: duel shows two real products + VS + price compare-free sketch cards + compare link",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop home: pick → both fact scores revealed (XX점) + AI 6곳 consensus + 내 선택 + winner highlight",
+   "ok": true,
+   "detail": "lg-cordzero-a9"
+  },
+  {
+   "name": "desktop home: reveal hint disappears + choice saved to localStorage for today",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop home: same-day duel choice persists after reload (is-revealed + is-picked kept)",
    "ok": true,
    "detail": ""
   },
   {
    "name": "desktop home: no place/platform items in any widget",
    "ok": true,
-   "detail": "[]"
+   "detail": "['dyson-v15', 'lg-cordzero-a9', '하기스', 'canon-eos-r50-2', '레고']"
   },
   {
-   "name": "desktop: keyword search → /check/airpods-pro-3",
+   "name": "desktop home: [검증|검색] switch → search mode sets form action /explore + aria-selected",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "desktop result: conclusion card visible with 3 todo buttons",
+   "name": "desktop home: 검색 모드 submit → /explore?q=갤럭시 → ‘갤럭시’ 검색 결과 + filtered cards",
+   "ok": true,
+   "detail": "https://factbadge.helpaboutflux.workers.dev/explore?q=%EA%B0%A4%EB%9F%AD%EC%8B%9C"
+  },
+  {
+   "name": "desktop home: fresh load defaults to 검증 mode (form action /check)",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "desktop result: conclusion badge = 추천 신뢰 높음 / 믿고 볼 후보",
+   "name": "desktop: keyword search → /check/airpods-pro-3 (v4 check detail)",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "desktop result: 팩트 점수 block visible in conclusion (91.1 · 잠정 · 4 parts)",
+   "name": "desktop check detail: no horizontal overflow",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "desktop check v4: header < back + title + bookmark icon · huge XX /100 (잠정 when parts missing) · 3~4줄 verdict comment beside it",
+   "ok": true,
+   "detail": "('93.2', 18, 862, 86)"
+  },
+  {
+   "name": "desktop check v4: 최저가 full-width bar — label + big price(실측 최저가 when SERPER set / 가격 비교 fallback) + (i) + 바로가기 pill + source caption",
+   "ok": true,
+   "detail": "(True, '259,190 원', 'G마켓에서')"
+  },
+  {
+   "name": "desktop check v4: (i) opens inline note (실측 최저가 안내 / SERPER_API_KEY 안내)",
+   "ok": true,
+   "detail": "Serper.dev Google Shopping에서 받은 실제 최저가·판매처예요(72시간 캐시). 구매 전 "
+  },
+  {
+   "name": "desktop check v4: (i) closes again",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "desktop result: price slot compare → Naver Shopping search (new tab)",
-   "ok": true,
-   "detail": "https://search.shopping.naver.com/search/all?query=%EC%95%A0%ED%94%8C%"
-  },
-  {
-   "name": "desktop result: Danawa compare link present",
+   "name": "desktop check v4: 점수 분석 6 cards in 3-column grid (2 rows), panels hidden by default",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "desktop todo①: scrolls to #alts (대체 1위 비교)",
+   "name": "desktop check v4: 점수 분석 card 'ai' click → inline detail panel (AI의 순위 — AI 6곳 모델별 순위)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop check v4: 점수 분석 card 'genrank' click → inline detail panel (GenRank.com 순위 — 질문·카테고리)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop check v4: 점수 분석 card 'stability' click → inline detail panel (순위 안정성 — 최근 4주 추세)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop check v4: 점수 분석 card 'price' click → inline detail panel (가격 경쟁력 — 카테고리 가격 비교)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop check v4: 점수 분석 card 'rating' click → inline detail panel (실구매 평가 — 평점·리뷰·후기)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop check v4: 점수 분석 card 'citation' click → inline detail panel (인용 출처 — 실제 인용 URL)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop check v4: clicking open card again collapses panel (inline accordion — no popup/modal)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop check v4: 함께 비교하면 좋은 항목 3 cards in one row (XX점 + SVG thumb + name → /check/{slug})",
+   "ok": true,
+   "detail": "['bose-quietcomfort-ultra-headphones-2nd-gen', 'samsung-galaxy-buds-4-pro-2', 'sony-wh-1000xm6']"
+  },
+  {
+   "name": "desktop check v4: #score-detail 팩트 점수 block + lower sections kept (AI 6곳 합의 순위, 대체 1위, 체크리스트)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop check v4: bookmark icon default off (aria-pressed=false)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop check v4: bookmark icon toggle on → aria-pressed=true + saved in localStorage factbadge.v1",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop saved: no horizontal overflow",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "desktop /saved: bookmark listed (name + score + link /check/airpods-pro-3)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop /saved: remove → empty state again",
    "ok": true,
    "detail": ""
   },
@@ -687,11 +898,6 @@
    "name": "desktop: checklist has 5 items",
    "ok": true,
    "detail": "5"
-  },
-  {
-   "name": "desktop todo③: scrolls to #checklist (구매 전 체크 저장)",
-   "ok": true,
-   "detail": ""
   },
   {
    "name": "desktop: checklist saved to localStorage + persists after reload",
@@ -702,6 +908,11 @@
    "name": "desktop: share link copy → toast",
    "ok": true,
    "detail": "공유 링크를 복사했어요"
+  },
+  {
+   "name": "desktop home: reco switches to 최근 찾아본 [애플 에어팟 프로 3] 관련 제품 (same-category top, not self)",
+   "ok": true,
+   "detail": ""
   },
   {
    "name": "desktop: ?sim=error fallback banner visible",
@@ -739,6 +950,66 @@
    "detail": "0"
   },
   {
+   "name": "desktop explore v4: header '환영해요. 같이 새해를 준비해 볼까요?' + 검색 pill",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop explore v4: 2-col top — editorial carousel (3 slides) left + reco card right",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop explore v4: banner wide left (≥ 1.4x reco) + reco right same row; full-width shell (x ≤ 16px, ends ≥ viewport-16px)",
+   "ok": true,
+   "detail": "(882, 512)"
+  },
+  {
+   "name": "desktop explore v4: slide 1 새해는 새로운 마음으로 + 2027 typography + 제품 둘러보기 > button",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop explore v4: slides 2–3 real-data banners with distinct palettes (navy · coral · royal blue — not green-locked), no fake discounts",
+   "ok": true,
+   "detail": "3"
+  },
+  {
+   "name": "desktop explore v4: reco card — 지금 많이 찾는 (honest) + circular fact score badge + 4-week trend + price slot (실측 최저가 when SERPER set)",
+   "ok": true,
+   "detail": "('89.8', 'live', '450,185 원 부터', {'w': 84, 'h': 84, 'br': '50%'})"
+  },
+  {
+   "name": "desktop explore v4: reco card switches to 최근 찾아본 [애플 에어팟 프로 3] 관련 제품 when recents exist (not self)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop explore v4: 카테고리 circular icon row — IT·패션·먹거리·생활·장난감·문구·주방·가전 + 모두 보기",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop explore v4: 인기 순위 — category dropdown pill + 4 cards in one row (1위~4위 · XX점 · thumb · name) + 모두 보기 → /ranking",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop explore v4: 패션 icon click → /explore?cat=group:fashion → group filter (heading 패션 + is-on + filtered cards)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop explore v4: 인기 순위 dropdown → 스마트폰·태블릿: 1위 galaxy-s26-ultra + filtered catalog",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "desktop explore v4: search pill → /explore?q=갤럭시 → 검색 결과 + filtered cards",
+   "ok": true,
+   "detail": ""
+  },
+  {
    "name": "desktop explore: carousel visible with 3 slides + prev/next/pause controls",
    "ok": true,
    "detail": ""
@@ -764,19 +1035,14 @@
    "detail": "1 / 3 2 / 3 3 / 3"
   },
   {
-   "name": "desktop explore: strip banner visible with CTA to /verify",
-   "ok": true,
-   "detail": ""
-  },
-  {
    "name": "desktop explore: 4-column product grid (first 4 cards same y, 5th on next row)",
    "ok": true,
-   "detail": "[898, 898, 898, 898, 1360]"
+   "detail": "[1016, 1016, 1016, 1016, 1588]"
   },
   {
-   "name": "desktop explore: 24 cards on page 1, all product + placeholder thumb + badge + price",
+   "name": "desktop explore: 24 cards on page 1, all product + thumb (real img when live) + badge + 24 price slots",
    "ok": true,
-   "detail": ""
+   "detail": "(22, 2)"
   },
   {
    "name": "desktop explore: card badge format 'AI N/6 추천 · 광고 없음'",
@@ -904,37 +1170,62 @@
    "detail": "0"
   },
   {
-   "name": "mobile home: brand + 4 nav tabs visible",
+   "name": "mobile home: brand + bookmark + theme icons row + 4 nav tabs visible",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "mobile home: 4 tabs fit in one row within 390px",
+   "name": "mobile home: 4 tabs (홈·검증·둘러보기·순위) fit in one row within 390px",
    "ok": true,
-   "detail": "[[18, 104], [107, 194], [197, 283], [286, 372]]"
+   "detail": "[[12, 101], [104, 194], [197, 286], [289, 378]]"
   },
   {
-   "name": "mobile home: hero title + search + 3 widgets + price slots",
+   "name": "mobile home: hero title + chip + 검증|검색 + pill search + hint visible",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "mobile check result: no horizontal overflow",
+   "name": "mobile home: 3 widgets stacked 1 column, full width inside 390px",
+   "ok": true,
+   "detail": "[(12, 366), (12, 366), (12, 366)]"
+  },
+  {
+   "name": "mobile home: duel tap → scores revealed + picked mark",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "mobile check detail: no horizontal overflow",
    "ok": true,
    "detail": "0"
   },
   {
-   "name": "mobile result: conclusion + price slot + 3 todo buttons visible in first viewport",
+   "name": "mobile check v4: header (back + title + bookmark icon) + 91.1 /100 + verdict comment",
    "ok": true,
    "detail": ""
   },
   {
-   "name": "mobile result: todos are stacked and inside viewport",
+   "name": "mobile check v4: 최저가 bar full width inside 390px + (i) + 바로가기 pill",
    "ok": true,
-   "detail": "{'x': 35, 'y': 1079.390625, 'width': 320, 'height': 52}"
+   "detail": ""
   },
   {
-   "name": "mobile todo①: jumps to #alts",
+   "name": "mobile check v4: 점수 분석 cards stacked 1 column inside 390px",
+   "ok": true,
+   "detail": "[540, 653, 786]"
+  },
+  {
+   "name": "mobile check v4: card tap → inline panel opens (AI 6곳 모델별 순위, Claude Haiku 5.5)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "mobile check v4: card tap again collapses panel",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "mobile check v4: 함께 비교 3 cards stacked inside 390px",
    "ok": true,
    "detail": ""
   },
@@ -949,6 +1240,31 @@
    "detail": "0"
   },
   {
+   "name": "mobile explore v4: header 환영해요 + 검색 pill visible",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "mobile explore v4: carousel + reco stacked 1 column full width inside 390px",
+   "ok": true,
+   "detail": "({'x': 12, 'y': 202.484375, 'width': 366, 'height': 443.375}, {'x': 12, 'y': 659.859375, 'width': 366, 'height': 197.0625})"
+  },
+  {
+   "name": "mobile explore v4: 2027 slide 1 visible (새해는 새로운 마음으로. + 2027 + 제품 둘러보기)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "mobile explore v4: 8 category circular icons in one horizontal scroller",
+   "ok": true,
+   "detail": "(8, {'sw': 703, 'cw': 366})"
+  },
+  {
+   "name": "mobile explore v4: 인기 순위 4 cards in 2-column grid inside 390px",
+   "ok": true,
+   "detail": "[(12, 1070), (201, 1070), (12, 1201), (201, 1201)]"
+  },
+  {
    "name": "mobile explore: carousel visible + indicator 1 / 3 + pause button visible",
    "ok": true,
    "detail": ""
@@ -961,7 +1277,7 @@
   {
    "name": "mobile explore: 2-column grid (first 2 cards same y, 3rd card next row)",
    "ok": true,
-   "detail": "[802, 802, 1174]"
+   "detail": "[1494, 1494, 1886]"
   },
   {
    "name": "mobile explore: 24 cards + cards inside 390px + badge & price visible",
@@ -971,7 +1287,7 @@
   {
    "name": "mobile explore: category chips scroll horizontally in one row (no wrap)",
    "ok": true,
-   "detail": "{'sw': 11929, 'cw': 358, 'wrap': True}"
+   "detail": "{'sw': 11929, 'cw': 370, 'wrap': True}"
   },
   {
    "name": "mobile explore: sort select visible",
@@ -996,7 +1312,7 @@
   {
    "name": "mobile ranking: 3 podium cards visible, inside 390px, 1위 center taller-start",
    "ok": true,
-   "detail": "[[18, 128, 417, 708], [134, 256, 412, 708], [262, 372, 455, 708]]"
+   "detail": "[[18, 128, 423, 742], [134, 256, 418, 742], [262, 372, 461, 742]]"
   },
   {
    "name": "mobile ranking: podium cards have price slots",

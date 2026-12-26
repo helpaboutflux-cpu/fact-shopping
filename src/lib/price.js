@@ -13,7 +13,7 @@
 import { cleanQuery, norm, tokens } from "./data.js";
 
 const CACHE_ORIGIN = "https://cache.factshop.internal";
-const CACHE_VERSION = "v2";
+const CACHE_VERSION = "v7"; // v7: 2026-12-26 adds 키트/한쪽구매/단품 accessory wording to the title filter
 
 export const PRICE_TTL = 259200;          // 72h — matched results (Cache API + KV)
 export const PRICE_NOT_FOUND_TTL = 1800;  // 30m — successful response but no exact product match
@@ -118,8 +118,18 @@ export function cleanOfferTitle(t) {
 const ACCESSORY_WORDS = [
   "케이스", "필름", "강화유리", "거치대", "커버", "파우치", "호환", "악세서리", "액세서리", "부품",
   "스트랩", "충전기", "케이블", "어댑터", "보호필름", "리필", "범퍼",
+  // phone/tablet case & decal wording seen in Google Shopping titles (e.g. "사피아노 카드포켓 다이어리 갤럭시S26울트라")
+  "다이어리", "카드포켓", "지갑형", "액정보호", "프라이버시", "키스킨", "링홀더", "그립톡", "데칼", "풀커버",
+  // earbud tips / small accessories ("폼팁", "이어팁" …)
+  "폼팁", "이어팁", "이어패드", "이어쿠션", "메모리폼", "젤팁", "실리콘팁", "클리너", "보관함", "슬리브",
+  "a급", "s급", "b급",
+  // replacement parts / rental listings (e.g. "V11 V15 무선청소기 헤파 필터 교체용", "코드제로 렌탈")
+  "필터", "먼지통", "교체용", "교체", "렌탈", "리스", "브러시", "배터리팩", "키링",
+  "키트", "홈클리닝", "한쪽구매", "한쪽", "오른쪽 단품", "왼쪽 단품", "컴플리트",
 ];
 const USED_WORDS = ["중고", "리퍼", "리퍼비시", "반품", "전시", "전시품", "개봉"];
+// Secondhand / refurb marketplaces show up as the mall (source) name — exclude them too unless the query asks for it.
+const USED_MALL_WORDS = ["중고", "세컨", "리퍼", "번개", "당근", "전시", "반품"];
 
 function deliveryText(d) {
   if (!d) return null;
@@ -138,6 +148,23 @@ function numOrNull(v) {
   return v !== null && v !== undefined && v !== "" && Number.isFinite(n) ? n : null;
 }
 
+// Same-brand spelling aliases only (애플↔apple) — NOT product-line words like 에어팟, so a case listing
+// titled "에어팟 프로3 …" can never pass as "애플 에어팟 프로 3".
+const BRAND_ALIASES = [
+  ["애플", "apple"], ["삼성", "samsung"], ["엘지", "lg"], ["구글", "google"], ["소니", "sony"],
+  ["다이슨", "dyson"], ["나이키", "nike"], ["아디다스", "adidas"], ["샤오미", "xiaomi"], ["레노버", "lenovo"],
+  ["캐논", "canon"], ["보스", "bose"], ["앤커", "anker"], ["로지텍", "logitech"], ["필립스", "philips"],
+];
+
+function tokenVariants(t) {
+  const out = new Set([t]);
+  for (const pair of BRAND_ALIASES) {
+    const norms = pair.map((w) => norm(w));
+    if (norms.includes(t)) for (const w of norms) out.add(w);
+  }
+  return [...out];
+}
+
 function parseOffer(raw, query) {
   if (!raw || typeof raw !== "object") return null;
   const price = parseKrwPrice(raw.price) ?? parseKrwPrice(raw.lprice) ?? parseKrwPrice(raw.hprice);
@@ -148,18 +175,25 @@ function parseOffer(raw, query) {
   const q = String(query || "").toLowerCase();
   for (const w of ACCESSORY_WORDS) if (nt.includes(w) && !q.includes(w)) return null;
   for (const w of USED_WORDS) if (nt.includes(w) && !q.includes(w)) return null;
+  const mallName = String(raw.source || raw.mallName || raw.mall_name || "Google Shopping").trim() || "Google Shopping";
+  const ml = mallName.toLowerCase();
+  for (const w of USED_MALL_WORDS) if (ml.includes(w) && !q.includes(w)) return null;
   const qt = tokens(cleanQuery(query)).map(norm).filter(Boolean);
   if (!qt.length) return null;
   const tnorm = norm(title);
   let matched = 0;
-  for (const t of qt) if (tnorm.includes(t)) matched++;
+  for (const t of qt) {
+    if (tokenVariants(t).some((v) => tnorm.includes(v))) matched++;
+  }
   const ratio = matched / qt.length;
-  if (matched === 0 || ratio < 0.6) return null;
+  // Strict: every product token must appear in the offer title (brand synonyms like 애플↔apple allowed).
+  // A case/filter/variant listing that drops a token (e.g. ‘선스틱’ for ‘선크림’) is rejected → honest 가격 비교 fallback.
+  if (matched === 0 || ratio < 1) return null;
   const rating = numOrNull(raw.rating);
   const ratingCount = numOrNull(raw.ratingCount);
   return {
     price, priceText: formatWon(price), title,
-    mall: String(raw.source || raw.mallName || raw.mall_name || "Google Shopping").trim() || "Google Shopping",
+    mall: mallName,
     link: raw.link || raw.productLink || null,
     image: raw.imageUrl || raw.image || null,
     rating: rating !== null && rating > 0 ? rating : null,

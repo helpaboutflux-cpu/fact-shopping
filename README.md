@@ -1,6 +1,6 @@
 # 팩트쇼핑 (FACT shopping) — 정말로 괜찮은 제품일까요?
 
-**AI 6곳 합의 순위 · 인용 출처 1줄 · 최저가 비교로 고르는 광고 없는 제품 검증 서비스.** (2026-12-26 v3.1 — Serper.dev Google Shopping 최저가 + 72시간 캐시 + 실사용 리뷰·영상 API + 교차 브랜드 오매칭 차단 + `순위에 없음` 화면)
+**AI 6곳 합의 순위 · 인용 출처 1줄 · 최저가 비교로 고르는 광고 없는 제품 검증 서비스.** (2026-12-26 **v4.0** — 사용자 손그림 3장 그대로: 홈 · 검증 결과(`/check/{slug}`) · 둘러보기(`/explore`) 전면 리디자인 + 라이트/다크 테마 + `SERPER_API_KEY` 실연동(실측 최저가·썸네일·평점·후기))
 
 GenRank.com API v2가 매주 측정한 한국어 색인 AI 6곳(Claude Haiku 5.5 · Gemini 3.5 Flash-Lite · GPT-6 Luna · Google AI Overviews · Naver AI Tab · Naver AI Briefing)의 답변에서 합의 순위·인용 출처·대체 1위를 뽑고, 결과 맨 위에 **3초 결론 + 바로 할 일 3버튼 + 가격 슬롯**을 배치한 **웹 서비스 + 크롬 확장(MV3)** 세트입니다.
 
@@ -10,6 +10,22 @@ GenRank.com API v2가 매주 측정한 한국어 색인 AI 6곳(Claude Haiku 5.5
 - **데이터 기준**: GenRank API v2 · 방법론 v7.2 · `2026-52 주 · 2026-12-20 에디션`
 - **수집 규모**: **쇼핑 카테고리 102개 · 제품 983개**(구 14개 + 신규 968개) · 인용 1,449건 · 항목 997개(구 `/check` SEO용 플랫폼·장소 14개 포함)
 - **스택**: Cloudflare Worker(SSR + 정적 자산 + Cache API) + 바닐라 JS · 빌드 도구 없음 · 비용 0원
+
+---
+
+## v4에서 바뀐 것 (2026-12-26 — 손그림 3장 리디자인 + Serper 실연동)
+
+1. **홈 `/` (손그림 1)** — 상단 바(`팩트쇼핑` · `홈/검증/둘러보기/순위` · 북마크 `/saved` · 달/해 다크모드 토글, `localStorage: factbadge.theme`), `이 [ 휴대폰 ] 정말 괜찮은 제품일까요?` 히어로(카테고리 칩 자동 2.8초 · 클릭 전환), `[ ✓ 검증 | 검색 ]` 모드 스위치(검증 → `/check?q=`, 검색 → `/explore?q=`), 둥근 알약 검색창(`갤럭시 S26 울트라`) + `→`, 안내 문구 `제품명 또는 스토어 링크를 입력하세요`, 풀-와이드 3카드 위젯:
+   - **오늘의 비교** — 실제 제품 2개 + `VS`. 점수·합의는 고르기 전까지 `?`로 가리고, 하나를 고르면 부드럽게 공개(양쪽 팩트 점수 + AI 6곳 합의 + `내 선택` + 승자 강조). 당일 선택은 `factbadge.duel.v1`에 유지. `다른 제품 비교하기 →` `/ranking`.
+   - **추천** — `지금 많이 찾는 [스마트폰 및 태블릿] 1위 제품`(기록 없을 때 정직한 기본, 최근 조회 `factbadge.recents`가 있으면 `최근 찾아본 [제품] 관련 제품`으로 동적 전환) + 실제 팩트 점수 + 실제 4주 추세 한 줄(`최근 4주 연속 1위예요` 등) + 가격 슬롯(`450,185 원 부터` / 미연결 시 `가격 비교`).
+   - **순위** — 이주의 인기 1·2·3위 요약.
+   - 은은한 radial glow(라이트 민트·그린, 다크 딥그린·슬레이트), 푸터는 한 줄 `팩트쇼핑에 대해 더 알아보기 →` `/about`.
+2. **검증 결과 `/check/{slug}` (손그림 2)** — 헤더 `<` 뒤로가기 + 제품명 + 북마크 아이콘 토글. 히어로 좌측 초대형 `XX /100`(잠정 배지) + 우측 3~4줄 판정 코멘트(기존 ‘3초 결론’ 박스 대체 — 실제 AI 언급 수·평균 순위·최근 4주 흐름·구매 전 확인 안내). 풀-와이드 **최저가** 카드 바(실측 최저가 `259,190 원` · `G마켓에서` · `바로가기 >` / 미연결 시 `가격 비교` · `네이버 쇼핑 · 다나와에서`, `(i)` 인라인 안내). **점수 분석** 3열 카드 6종(`AI의 순위` · `GenRank.com 순위` · `순위 안정성` · `가격 경쟁력` · `실구매 평가` · `인용 출처`) → 클릭 시 **인라인 상세 패널**(팝업·모달 없음: 모델별 순위 표 / 질문 원문·카테고리 / 4주 추세 / 실측 가격·대체 판매처·직링크 / 실측 평점·리뷰·영상·3종 직링크 / 인용 URL 목록). **함께 비교하면 좋은 항목** 3카드(큰 점수 + 썸네일 + 제품명 → `/check/{slug}`). 아래에 `#score-detail` 팩트 점수 블록·AI 6곳 합의 순위·순위 변화·대체 1위 비교·체크리스트·공유 유지.
+3. **둘러보기 `/explore` (손그림 3)** — 상단 `환영해요. 같이 새해를 준비해 볼까요?` + 검색 pill. 2열 상단: 좌측 에디토리얼 배너 캐러셀(① `새해는 새로운 마음으로.` + `2027` + `제품 둘러보기 >` 딥네이비/로열블루 ② 실제 이주의 만장일치 1위 웜코랄 ③ 실제 급상승 제품 슬레이트·로열블루 — 초록 고정에서 벗어난 배너 팔레트, 가짜 할인 0) + 우측 추천 카드(원형 점수 배지 + 제품명 + 가격 슬롯 + 4주 추세, `최근 찾아본`/`지금 많이 찾는` 정직 전환). `카테고리` 원형 SVG 아이콘 8개(IT·패션·먹거리·생활·장난감·문구·주방·가전 → 실제 그룹/카테고리 필터 `?cat=group:*`, `모두 보기 → #catalog`). `인기 순위` + 카테고리 드롭다운 pill + 4열 카드(1~4위 · `XX점` · 썸네일 · 제품명) + `모두 보기 → /ranking`. 그 아래 기존 103개 카테고리 칩 · 정렬 3종 · 상품 그리드 24개 · 더 보기 페이지는 그대로.
+4. **`순위에 없음` 공정 라벨** — 팩트 점수 `0/100` 옆 라벨을 `매우 낮음` 대신 **`AI 미언급 (신제품·미수집 가능)`**으로. AI 0/50 점수 자체는 유지하고, 가격·평점이 측정되면 잠정 환산합니다.
+5. **`SERPER_API_KEY` 실연동** — Worker 시크릿 등록 후 실측 최저가·판매처·Google Shopping 썸네일·평점·리뷰 수·대체 판매처·실사용 후기/영상이 홈·둘러보기·검증 결과에 표시됩니다. 오매칭(케이스·필터·폼팁·한쪽 판매·중고/렌탈 몰·다른 모델명)을 막기 위해 가격 매칭을 강화했습니다: 액세서리/부품/렌탈 단어 목록, 중고 몰 이름, **검색어의 모든 토큰이 상품명에 있어야 매칭**(같은 브랜드 표기만 `애플↔apple` 허용). 캐시 v7(72h)로 오매칭 캐시를 무효화했습니다.
+6. **CPU 최적화** — `SERPER_API_KEY` 연결 후 `/explore`가 Cloudflare 1102(CPU 한도 초과)로 503을 내던 문제를 `recoDataJson`(102개 카테고리 × 전체 재정렬 → 1회 그룹핑 + top2 선택), 정렬 비교 함수 무할당화, 급상승/만장일치 필터-후-정렬로 고쳤습니다(로컬 렌더 38ms → 5.6ms).
+7. **부가** — `/saved` 저장한 제품 페이지(북마크 아이콘 → 목록·삭제), `localStorage`: `factbadge.v1`(checks·bookmarks), `factbadge.recents`, `factbadge.duel.v1`, `factbadge.theme`. 다크 모드(`data-theme="dark"`, CSS 변수) 전 페이지 지원. E2E는 `E2E_PART=ssr|browser`로 나눠 실행할 수도 있습니다(기본 `all`).
 
 ---
 
@@ -48,10 +64,11 @@ GenRank.com API v2가 매주 측정한 한국어 색인 AI 6곳(Claude Haiku 5.5
 
 | 갈래 | 경로 | 내용 |
 | --- | --- | --- |
-| **팩트쇼핑(홈)** | `/` | “오늘은 무엇을 찾아볼까요?” + 통합 검색. 3카드 위젯: **오늘의 대결**(실측 같은 카테고리 제품 맞대결) · **순위**(이주의 인기 제품 1·2·3위, 제품만) · **둘러보기**(대표 인기 제품). |
+| **팩트쇼핑(홈)** | `/` | v4 손그림 홈: `이 [ 카테고리 ] 정말 괜찮은 제품일까요?` + `[ 검증 \| 검색 ]` + 알약 검색창. 3카드 위젯: **오늘의 비교**(예측→공개 + VS) · **추천**(지금 많이 찾는/최근 찾아본) · **순위**(1·2·3위). 푸터 한 줄 `/about` 링크. |
+| **저장한 제품** | `/saved` | 북마크 아이콘으로 저장한 제품 목록(localStorage) · 삭제 · 빈 상태. |
 | **제품 검증** | `/verify` | “정말로 괜찮은 제품일까요?” + 스토어 링크/제품명 입력. 오늘의 비교(제품) · 실시간 인기(top 5, 제품). |
-| **검증 결과** | `/check/{slug}` (997개) · `/check?q=…` | 3초 결론 + 가격 슬롯 + 할 일 3버튼 → AI 6곳 합의 순위(제품별 질문·모델별 순위) → 인용 출처 1줄 + 더 보기 → 순위 변화(4주) → 대체 1위 비교 → 구매 전 체크리스트(localStorage) → 관련 제품. 목록에 없는 제품(`샤오미 18 프로맥스` 등)은 다른 브랜드로 보내지 않고 `순위에 없음` 화면(리뷰·평가 → 최저가·가격 비교 → 같은 카테고리 1~3위)으로 안내. 새 카탈로그 제품은 전용 OG가 없어 공용 `/og/check.png` 사용. |
-| **둘러보기** | `/explore` | 메인 배너 캐러셀(3) · 띠배너 · 카테고리 칩 103 · 정렬 3종 · 상품 그리드(2/3/4열) · 더 보기 페이지. |
+| **검증 결과** | `/check/{slug}` (997개) · `/check?q=…` | v4 상세: 헤더(뒤로가기·제품명·북마크) → `XX /100` + 판정 코멘트 → **최저가** 풀와이드 바 → **점수 분석** 3열 카드 6종(클릭 시 인라인 상세 패널) → **함께 비교하면 좋은 항목** 3카드 → `#score-detail` 팩트 점수 → AI 6곳 합의 순위 → 4주 순위 변화 → 대체 1위 비교 → 체크리스트 → 공유. 목록에 없는 제품(`샤오미 18 프로맥스` 등)은 `순위에 없음` 화면(리뷰·평가 → 최저가·가격 비교 → 같은 카테고리 1~3위, 라벨 `AI 미언급 (신제품·미수집 가능)`). |
+| **둘러보기** | `/explore` | v4: `환영해요...` 헤더+검색 pill · 에디토리얼 캐러셀(2027 새해 · 만장일치 · 급상승) + 추천 카드 · 카테고리 원형 아이콘 8 · 인기 순위 4카드 + 카테고리 드롭다운 · 카테고리 칩 103 · 정렬 3종 · 상품 그리드(2/3/4열) · 더 보기. |
 | **순위** | `/ranking` | `전체` + 102개 쇼핑 카테고리 탭(가로 스크롤) · 시상대 `2위·1위·3위` + 4위 이하 리스트 · 가격 슬롯. |
 | **확장·소개** | `/extension`, `/about` | 확장 zip·5단계 설치·시뮬레이터 유지. `/about`에 v3 카탈로그 API 경로 추가. |
 | **기타** | `/api/badge`, `/api/price`, `/api/reviews`, `/api/resolve-url`, `/api/health`, `/sitemap.xml`, `/robots.txt`, `/og/*.png` | `?sim=error` 폴백 배너 유지. 모든 카드에 `출처: GenRank.com`·에디션·방법론 v7.2. |
@@ -210,7 +227,7 @@ export PATH=/workspace/node22/bin:$PATH
 cd /workspace/work/factbadge
 
 # 1) 단위·회귀 테스트 (네트워크 0)
-node scripts/test_unit.mjs                         # UNIT 124/124
+node scripts/test_unit.mjs                         # UNIT 135/135
 
 # 2) 로컬 실행 (선택) — .dev.vars.example을 복사해 빈 값을 채운 뒤
 cp .dev.vars.example .dev.vars
@@ -225,8 +242,10 @@ cp .dev.vars.example .dev.vars
 # 5) 시크릿 등록 (SERPER_API_KEY를 받으면 이 한 줄만 — 코드 수정 없음)
 printf '%s' "<SERPER_API_KEY>" | ./node_modules/.bin/wrangler secret put SERPER_API_KEY
 
-# 6) 라이브 E2E
-python3 scripts/e2e.py                             # qa-shots/e2e-results.json
+# 6) 라이브 E2E (전체 한 번에, 또는 나눠서)
+python3 scripts/e2e.py                             # qa-shots/e2e-results.json (전체)
+E2E_PART=ssr python3 scripts/e2e.py                # SSR/HTTP만
+E2E_PART=browser python3 scripts/e2e.py            # Playwright만
 
 # 7) 카탈로그 재수집(선택)
 python3 scripts/collect_catalog.py --plan && GENRANK_API_KEY=… python3 scripts/collect_catalog.py --fetch
@@ -243,8 +262,9 @@ python3 scripts/collect_catalog.py --build && python3 scripts/merge_snapshot.py
 
 ## 검증 (2026-12-26, 라이브)
 
-- **단위·회귀 124 / 124** — Serper `/shopping` 모킹(요청 헤더·바디·최저가·평점·대체 판매처 3곳), KRW 가격 파싱(₩·원·쉼표·만원, 외화·할부 거부), 키 미설정·레거시 네이버 env 폴백, 429/5xx/401/타임아웃/네트워크/파싱 폴백(캐시 안 함), 72h Cache API·KV 캐시 키/헤더/`expirationTtl=259200`, `/search`·`/videos` 모킹·`/images` 미호출·부분 실패·3종 후기 직링크, 교차 브랜드 가드(`샤오미 18 프로맥스` → null, `삼성 아이폰 18`·`LG 갤럭시 S26` 오매칭 0), 정상 검색 유지(`아이폰 18 프로 맥스`·`갤럭시 S26 울트라`·`다이슨 에어랩`), `순위에 없음` 렌더(배지·리뷰·가격·카테고리 1~3위·가짜 별점 0), 팩트 점수(부품 산정·잠정 환산 91.1·가격/평점 반영 100점 풀 스코어 90.5·AI 0/6 = 0/50·순위에 없음 0/50·렌더 칩/블록).
-- **라이브 E2E**: **208 / 208 통과** (`qa-shots/e2e-results.json`, `qa-shots/e2e-run.log`) — HTTP/SSR + Playwright 데스크톱 1440×900 · 모바일 390×844. 홈 검색창에 `샤오미 18 프로맥스` 입력 → `/check?q=…` 200 유지(리다이렉트 0, iPhone 결과 0) · `순위에 없음` 배지·안내 문구·후기 3종 직링크·정확한 검색어 가격 비교(네이버·다나와·쿠팡)·같은 카테고리 1~3위 · 교차 브랜드 6케이스(`샤오미 18 프로 맥스`·`Xiaomi 18 Pro Max`·`삼성 아이폰 18`·`LG 갤럭시 S26`·`애플 갤럭시 S26 울트라`·`구글 갤럭시 S26 울트라`) 리다이렉트 0 · 정상 검색 3종(`아이폰 18 프로 맥스`·`갤럭시 S26 울트라`·`다이슨 에어랩`) 302 유지 · `/api/reviews` 미연결 폴백 · `/api/health` v3.1.0 · 72h 캐시·KV · 팩트 점수(`/check/airpods-pro-3` 91.1 잠정 · 4부품 · `/ranking`·`/explore` 칩 24개 · `/about` 공개 · 순위에 없음 0/50) · 콘솔 오류 0 · 가로 오버플로 0.
-- **스크린샷**: `qa-shots/v31-desktop-unlisted-top.png`·`qa-shots/v31-desktop-unlisted.png`(순위에 없음 데스크톱 전체) · `qa-shots/v31-mobile-unlisted.png`·`qa-shots/v31-mobile-unlisted-full.png`(모바일) · `qa-shots/v3-desktop-check.png`(팩트 점수 포함 검증 결과) · `qa-shots/v3-desktop-ranking.png` · `qa-shots/v3-mobile-explore.png` 등.
-- **배포**: Worker `factbadge` · https://factbadge.helpaboutflux.workers.dev · Version ID `f2edc9e5-06a3-4210-91f5-078559b9531c` (최종) · KV `PRICE_CACHE` = `factbadge_price_cache` (`6f2c822a288946d8b81280987e5f748e`).
-- **한계**: `SERPER_API_KEY` 미등록 상태(키가 폰에 있음) → 라이브 최저가 숫자·실제 평점·리뷰 목록은 아직 미표시, `가격 비교 ↗`와 3종 후기 직링크로 정직하게 동작. `wrangler secret put SERPER_API_KEY` 한 줄로 즉시 켜집니다. GenRank 질문 하나가 카테고리 상위 10개 전부를 언급하지는 않으므로 일부 제품은 정직하게 `AI 0/6`(배지 회색)로 표시됩니다. `/explore` 전체 탭은 41페이지(24개씩)로 나뉩니다.
+- **단위·회귀 135 / 135** — Serper `/shopping` 모킹, KRW 가격 파싱, 액세서리(케이스·다이어리·폼팁·필터·키트·한쪽구매)/중고 몰/렌탈 차단, **전 토큰 매칭(브랜드 별칭 애플↔apple)**, 72h Cache API·KV(v7 키), `/search`·`/videos` 모킹·`/images` 미호출, 교차 브랜드 가드, `순위에 없음` 라벨 `AI 미언급 (신제품·미수집 가능)`, v4 홈(3카드·예측→공개 마스킹·정직한 추천 라벨·4주 추세 근거·가격 슬롯 live/compare), v4 검증 상세(hero·판정 코멘트·최저가 바·6카드+6패널·3 비교 카드), v4 둘러보기(캐러셀 3장·추천 카드·아이콘 8·인기 순위 4·그룹 필터 group:electronics 전자기기), `/saved`, 팩트 점수.
+- **라이브 E2E**: **271 / 271 통과** (`qa-shots/e2e-results.json`, `qa-shots/e2e-run.log`) — HTTP/SSR 138 + Playwright 데스크톱 1440×900 · 모바일 390×844 133. 라이트/다크 모드 토글·지속, `검증 | 검색` 스위치 → `/explore?q=`, 히어로 카테고리 칩 자동/클릭 전환, 오늘의 비교 숨김→클릭 공개→승자→당일 유지, 추천 카드 `지금 많이 찾는`↔`최근 찾아본` 동적 전환, 점수 분석 6카드 클릭 → 인라인 패널 열기/닫기(모달 0), 최저가 `(i)` 안내, 북마크 아이콘 → `/saved` 목록/삭제, 둘러보기 캐러셀(자동·일시정지·이전/다음·도트·스와이프), 카테고리 아이콘 그룹 필터, 인기 순위 드롭다운, 검색 pill, 교차 브랜드 6케이스·정상 검색 3종, 순위에 없음(실측 최저가 2,198,800원·평점 4.8·리뷰 157건·후기 6건), 데스크톱/모바일 가로 오버플로 0, 콘솔 오류 0.
+- **Serper 실연동 확인** — `/api/health`: `price.configured true` · `reviews.configured true` · 72h 캐시. `/api/price?q=삼성 갤럭시 S26 울트라` → `450,185원` · `싼올레폰 …` · 이미지 있음 · 2회째 `cached:true, cacheSource:kv`, `Cache-Control: s-maxage=259200`. `/api/price?q=애플 에어팟 프로 3` → `259,190원` · `G마켓` · `애플 에어팟 프로3 MFHP4 Airpods Pro 3 화이트`. `/api/reviews?q=삼성 갤럭시 S26 울트라` → 후기 6건 · 영상 4건. 화면 반영: 홈 추천 `450,185 원 부터`, 검증 결과 `최저가 259,190 원 · G마켓에서`, `가격 경쟁력 20/20 (중앙값 369,615원 대비 30% 저렴, 표본 4개)`, 실사용 후기 6건·영상 4건, Google Shopping 실측 썸네일.
+- **스크린샷**: `qa-shots/v4-desktop-home.png` · `v4-desktop-home-dark.png` · `v4-desktop-home-revealed.png` · `v4-desktop-home-recent.png` · `v4-mobile-home.png` · `v4-mobile-home-revealed.png` · `v4-desktop-check.png` · `v4-mobile-check.png` · `v4-mobile-check-full.png` · `v4-desktop-check-panel-ai.png` · `v4-desktop-check-panel-citation.png` · `v4-desktop-explore.png` · `v4-mobile-explore.png` · `v4-mobile-explore-full.png` · `v4-desktop-unlisted-top.png` · `v4-desktop-unlisted.png` · `v4-mobile-unlisted.png` · `v4-desktop-saved.png` · `v4-desktop-verify.png` · `v4-mobile-verify.png`.
+- **배포**: Worker `factbadge` · https://factbadge.helpaboutflux.workers.dev · Version ID `dc2fff96-9631-4cd7-9a34-dc0fcd534924` · KV `PRICE_CACHE` = `factbadge_price_cache` (`6f2c822a288946d8b81280987e5f748e`) · 시크릿 `SERPER_API_KEY`(vault 주입, 값 비공개).
+- **한계**: Google Shopping 응답은 가격 매칭을 `제목에 검색어의 모든 토큰 포함 + 액세서리/중고/렌탈 제외`로 엄격히 걸러도 일부 카테고리(브랜드명만 있는 제품, 단일 모델명만 다른 변형)에서 오매칭이나 미일치가 남습니다 — 미일치는 정직하게 `가격 비교` 폴백, 최저가 옆 판매처명을 항상 표기합니다. 평점이 없는 상품은 실구매 평가가 `미연결`로 남고 잠정 환산됩니다. `/explore` 전체 탭은 41페이지(24개씩)이며, 첫 방문 시 상품 24개의 가격 조회로 Serper 크레딧을 쓰고 이후 72시간 캐시됩니다.

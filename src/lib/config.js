@@ -8,7 +8,7 @@ export const SITE = {
   grBase: "https://www.genrank.com/ko-kr",
   grApiDocs: "https://www.genrank.com/api/v2/docs.md",
   grApiPage: "https://www.genrank.com/data/api",
-  version: "3.1.0",
+  version: "4.0.0",
   apiVersion: "2.0.0",
   tagline: "AI 6곳 합의 순위와 인용 출처, 가격 비교까지 — 광고 없는 제품 검증",
   description:
@@ -19,10 +19,22 @@ export const SITE = {
 };
 
 export const NAV = [
-  { href: "/", label: "팩트쇼핑", id: "home" },
-  { href: "/verify", label: "제품 검증", id: "verify" },
+  { href: "/", label: "홈", id: "home" },
+  { href: "/verify", label: "검증", id: "verify" },
   { href: "/explore", label: "둘러보기", id: "explore" },
   { href: "/ranking", label: "순위", id: "ranking" },
+];
+
+// v4 home hero title category chip: label · real GenRank category · line-art illustration.
+export const HERO_CHIPS = [
+  { key: "products-electronics-phones", label: "휴대폰", thumb: "phone" },
+  { key: "products-electronics-audio", label: "이어폰", thumb: "audio" },
+  { key: "products-electronics-computers", label: "노트북", thumb: "laptop" },
+  { key: "products-beauty-skincare", label: "뷰티", thumb: "beauty" },
+  { key: "products-home-appliances-major", label: "가전", thumb: "appliance" },
+  { key: "products-fashion-shoes", label: "패션", thumb: "fashion" },
+  { key: "products-food-coffee", label: "커피", thumb: "coffee" },
+  { key: "products-sports-camping", label: "캠핑", thumb: "camping" },
 ];
 
 export const EXT_SITES = [
@@ -52,6 +64,18 @@ export const GROUP_LABEL = {
   sports: "스포츠·아웃도어",
   office: "문구·사무",
 };
+
+// v4 explore category icon row: circular icon buttons → real filters (group:* = GenRank group, else category key).
+export const EXPLORE_CATS = [
+  { label: "IT", cat: "group:electronics", thumb: "monitor", tone: "navy" },
+  { label: "패션", cat: "group:fashion", thumb: "fashion", tone: "coral" },
+  { label: "먹거리", cat: "group:food", thumb: "food", tone: "amber" },
+  { label: "생활", cat: "group:home", thumb: "home", tone: "slate" },
+  { label: "장난감", cat: "group:baby", thumb: "toy", tone: "plum" },
+  { label: "문구", cat: "group:office", thumb: "office", tone: "royal" },
+  { label: "주방", cat: "products-home-cookware", thumb: "kitchen", tone: "teal" },
+  { label: "가전", cat: "products-home-appliances-major", thumb: "appliance", tone: "navy" },
+];
 
 // Explore sort options (server-side ?sort= param).
 export const SORTS = [

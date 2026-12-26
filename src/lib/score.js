@@ -186,10 +186,15 @@ export function computeFactScore({ item = null, price = null, categoryAmounts = 
   const basisShort = measuredMax === 0
     ? "측정 불가"
     : `${partsTxt}${missing.length ? ` · ${missingLabels.join("·")} 미연결` : ""}`;
+  // 순위에 없음: AI가 한 번도 언급하지 않은 것은 “나쁜 제품”이 아니라 아직 미언급·미수집일 수 있으므로
+  // ‘매우 낮음’ 대신 공정한 라벨을 쓴다. (AI 0/50 점수 자체는 그대로 유지)
+  const band = unlisted
+    ? { label: "AI 미언급 (신제품·미수집 가능)", tone: "none" }
+    : factScoreBand(score);
   return {
     version: FACT_SCORE_VERSION, total: FACT_SCORE_TOTAL, weights: { ...FACT_SCORE_WEIGHTS },
     score, raw, measuredMax, provisional,
-    missing, parts, band: factScoreBand(score), basis, basisShort,
+    missing, parts, band, basis, basisShort,
     aiMentioned: parts.ai.mentioned, aiOf: parts.ai.of,
     unlisted: !!unlisted,
   };
