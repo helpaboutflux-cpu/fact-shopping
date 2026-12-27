@@ -49,6 +49,8 @@ const P = {
   image: '<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m5 17 4.2-4.2 3 3L15 13l4 4"/>',
   // v5.3: 목표가 알림 벨
   bell: '<path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 2H5l1.5-2Z"/><path d="M10 19.5a2 2 0 0 0 4 0"/><path d="M12 4.5V3.5"/>',
+  // v5.4: 유튜브 링크 출처 배지
+  play: '<path d="M8.5 5.5v13l10.5-6.5-10.5-6.5Z"/>',
 };
 
 export function icon(name, cls = "", size = 18) {

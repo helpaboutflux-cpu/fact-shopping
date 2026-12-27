@@ -1,6 +1,8 @@
 // Snapshot lookups, strict query matching, safe URL parsing, ranking helpers for 팩트쇼핑.
 import { SITE, SORTS, GROUP_LABEL } from "./config.js";
 import { isBrandEntry, isBrandName } from "./brands.js";
+import { parseYouTubeUrl, parseNaverBlogUrl, cleanLinkTitle } from "./linkurl.js";
+export { cleanLinkTitle };
 
 export { isBrandEntry, isBrandName };
 
@@ -78,7 +80,7 @@ export function cleanQuery(raw) {
 
 export function looksLikeUrl(s) {
   const t = String(s || "").trim();
-  return /^https?:\/\//i.test(t) || /^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|co\.kr|net|kr|shop|store|me)(\/|\?|$)/i.test(t);
+  return /^https?:\/\//i.test(t) || /^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|co\.kr|net|kr|shop|store|me|be)(\/|\?|$)/i.test(t);
 }
 
 // ---------- URL parsing (never turn a seller slug or numeric id into a product name) ----------
@@ -101,6 +103,9 @@ const SHOP_HOST_PATTERNS = [
   /^(?:www\.)?able-on\.com$/,
 ];
 const MAP_HOST_PATTERNS = [/^(?:m\.)?map\.naver\.com$/, /^(?:www\.)?map\.kakao\.com$/, /^place\.map\.kakao\.com$/];
+// v5.4: 유튜브 · 네이버 블로그 (허용 호스트만 — 내부 IP·다른 호스트는 절대 fetch 하지 않음)
+const YOUTUBE_HOST_PATTERNS = [/^(?:www\.|m\.)?youtube\.com$/, /^youtu\.be$/];
+const BLOG_HOST_PATTERNS = [/^(?:m\.)?blog\.naver\.com$/, /^blog\.me$/];
 
 const QUERY_PARAMS = ["query", "q", "search", "keyword", "kw", "search_query", "queryText", "searchKeyword"];
 
@@ -109,6 +114,8 @@ export function hostKind(hostname) {
   if (!h) return null;
   if (SHOP_HOST_PATTERNS.some((re) => re.test(h))) return "shop";
   if (MAP_HOST_PATTERNS.some((re) => re.test(h))) return "map";
+  if (YOUTUBE_HOST_PATTERNS.some((re) => re.test(h))) return "youtube";
+  if (BLOG_HOST_PATTERNS.some((re) => re.test(h))) return "blog";
   return null;
 }
 
@@ -136,6 +143,25 @@ export function extractFromUrl(input) {
   try { u = new URL(raw); } catch { return { query: "", host: "", url: raw, cleanUrl: "", needsFetch: false, allowed: false, reason: "invalid" }; }
   const host = u.hostname.toLowerCase().replace(/^www\./, "");
   const clean = cleanUrl(u);
+  const kind = hostKind(u.hostname.toLowerCase());
+  // 0) v5.4: 유튜브 · 네이버 블로그 링크 — 영상/포스팅 제목을 무료 API(oEmbed·og:title)로 읽어 제품을 찾습니다.
+  //    (계정정보·명시 포트가 있거나 영상/글 주소가 아니면 allowed:false — 아무것도 fetch 하지 않음)
+  if (kind === "youtube") {
+    const yt = parseYouTubeUrl(u.toString());
+    if (!yt) return { query: "", host, url: raw, cleanUrl: clean, needsFetch: false, allowed: false, reason: "unsupported", service: "youtube" };
+    return {
+      query: "", host, url: raw, cleanUrl: yt.canonicalUrl, needsFetch: true, allowed: true, reason: "youtube",
+      service: "youtube", videoId: yt.videoId, videoKind: yt.videoKind, fetchUrl: yt.canonicalUrl, oembedUrl: yt.oembedUrl,
+    };
+  }
+  if (kind === "blog") {
+    const bg = parseNaverBlogUrl(u.toString());
+    if (!bg) return { query: "", host, url: raw, cleanUrl: clean, needsFetch: false, allowed: false, reason: "unsupported", service: "blog" };
+    return {
+      query: "", host, url: raw, cleanUrl: bg.canonicalUrl, needsFetch: true, allowed: true, reason: "naver-blog",
+      service: "blog", blogId: bg.blogId, logNo: bg.logNo, fetchUrl: bg.fetchUrl,
+    };
+  }
   // 1) Search-result URLs carry the search query in a parameter.
   for (const k of QUERY_PARAMS) {
     const v = u.searchParams.get(k);
@@ -143,7 +169,6 @@ export function extractFromUrl(input) {
       return { query: cleanQuery(v), host, url: raw, cleanUrl: clean, needsFetch: false, allowed: true, reason: "query-param" };
     }
   }
-  const kind = hostKind(u.hostname.toLowerCase());
   // 2) Map links: a /search/<place> path is a readable place name.
   if (kind === "map") {
     const segs = u.pathname.split("/").map(decodeSeg).filter(Boolean);
@@ -454,6 +479,90 @@ export function matchSnapshot(snap, rawQuery) {
   const result = best || (exactSlug ? null : null);
   if (ix.matchCache.size < 200) ix.matchCache.set(memoKey, { v: result });
   return result;
+}
+
+// v5.4: 유튜브 · 네이버 블로그 제목에서 제품 후보 찾기.
+//  - 먼저 제목 노이즈(리뷰·언박싱·광고·해시태그·괄호·기간/개수 수식 등)를 cleanLinkTitle 로 정리하고,
+//  - 제목 전체가 제품명과 정확히 맞으면 matchSnapshot 결과를, 아니면
+//    제품 이름의 핵심 토큰(브랜드·용량/색상 스펙 제외)이 모두 제목 안에 있는 제품을 후보로 모읍니다.
+//  - 예: "에어팟 프로 3 한달 써보니, 장점7가지 단점4가지 총 정리!" → 애플 에어팟 프로 3
+//  - 없는 제품은 억지로 맞추지 않습니다(후보 0개).
+const GENERIC_MODEL_TOKENS = new Set([
+  "pro", "max", "ultra", "plus", "mini", "air", "lite", "se", "fe", "note", "fold", "flip", "edition",
+  "watch", "buds", "tab", "pad", "book", "phone", "case", "band", "box", "set",
+]);
+
+export function linkCandidates(snap, rawTitle, { limit = 5 } = {}) {
+  const cleanedTitle = cleanLinkTitle(rawTitle);
+  if (!cleanedTitle) return { cleanedTitle: "", candidates: [] };
+  const ix = snapshotIndex(snap);
+  const titleFold = aliasFold(cleanedTitle);
+  const titleToks = new Set(tokens(titleFold).map(norm).filter(Boolean));
+  const titleNorm = norm(titleFold);
+  const titleFoldLower = titleFold.toLowerCase();
+  const titleBrands = brandKeys(cleanedTitle);
+  const hasTitleToken = (tk) => titleToks.has(tk) || (tk.length >= 3 && !/^\d+$/.test(tk) && titleNorm.includes(tk));
+  const matched = [];
+  for (const it of ix.items) {
+    if (!it || it.kind !== "product" || isBrandEntry(it)) continue;
+    const p = matchPre(ix, it);
+    if (queryHasUnguardedModifier(cleanedTitle, p.allJoined)) continue;
+    // 제목에 비교 대상 브랜드가 여러 개 있어도 되지만, 제품의 브랜드는 반드시 제목에 있어야 합니다.
+    if (titleBrands.size && p.brands.size) {
+      let brandOk = true;
+      for (const k of p.brands) if (!titleBrands.has(k)) { brandOk = false; break; }
+      if (!brandOk) continue;
+    }
+    let best = 0, bestHow = "", bestReq = null, bestPos = 1e9;
+    for (let i = 0; i < p.allFolded.length; i++) {
+      const nm = p.allFolded[i];
+      const nmToks = [...new Set(tokens(nm).map(norm).filter(Boolean))];
+      if (!nmToks.length) continue;
+      const req = nmToks.filter((tk) => !BRAND_WORD_NORMS.has(tk) && !SPEC_TOKEN.test(tk));
+      if (!req.length) continue;
+      const strong = req.filter((tk) => !GENERIC_MODEL_TOKENS.has(tk));
+      if (!strong.length) continue;
+      let ok = true;
+      for (const tk of req) if (!hasTitleToken(tk)) { ok = false; break; }
+      if (!ok) continue;
+      const nameNorm = norm(nm);
+      const phrase = nameNorm.length >= 4 && titleNorm.includes(nameNorm);
+      const ratio = req.length / Math.max(1, nmToks.length);
+      const score = phrase ? 0.98 : Math.min(0.95, 0.8 + Math.min(0.1, ratio * 0.1) + (strong.some((tk) => /\d/.test(tk)) ? 0.02 : 0));
+      if (score > best) {
+        best = score; bestHow = phrase ? "phrase" : "tokens"; bestReq = req;
+        // 제목에서 이 제품의 핵심 토큰이 가장 먼저 나오는 위치 — 비교 영상에서 언급 순서대로 정렬하기 위함
+        bestPos = Math.min(...req.map((tk) => { const k = titleFoldLower.indexOf(tk); return k < 0 ? 1e9 : k; }));
+      }
+    }
+    if (best) matched.push({ item: it, score: Math.round(best * 1000) / 1000, how: bestHow, req: bestReq, pos: bestPos });
+  }
+  // 더 구체적인 제품이 제목에 들어 있으면, 핵심 토큰이 그 일부(또는 같은데 점수가 더 낮은) 후보는 뺍니다
+  // (예: '에어팟 프로' ⊂ '에어팟 프로 3', '다이슨 에어랩' 문구 일치 > '다이슨 에어랩 i.d' 토큰 일치).
+  const specific = matched.filter((c) => !matched.some((o) => o !== c && c.req.every((tk) => o.req.includes(tk)) && (c.req.length < o.req.length || o.score > c.score)));
+  const direct = matchSnapshot(snap, cleanedTitle);
+  const directSlug = direct && direct.item && direct.score >= MATCH_USABLE_SCORE ? direct.item.slug : null;
+  specific.sort((a, b) =>
+    ((b.item.slug === directSlug) ? 1 : 0) - ((a.item.slug === directSlug) ? 1 : 0) ||
+    (b.score - a.score) ||
+    (a.pos - b.pos) ||
+    (b.req.length - a.req.length) ||
+    ((b.item.name || "").length - (a.item.name || "").length) ||
+    (a.item.slug < b.item.slug ? -1 : 1));
+  const seen = new Set();
+  const candidates = [];
+  for (const c of specific) {
+    if (seen.has(c.item.slug)) continue;
+    seen.add(c.item.slug);
+    candidates.push({
+      slug: c.item.slug, name: c.item.name, kind: c.item.kind,
+      category: (c.item.category && c.item.category.name) || "",
+      categoryKey: (c.item.category && c.item.category.key) || "",
+      score: c.score, how: c.how,
+    });
+    if (candidates.length >= limit) break;
+  }
+  return { cleanedTitle, candidates };
 }
 
 // Given a product name that is NOT in the 983-item snapshot, guess the closest shopping category

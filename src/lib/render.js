@@ -314,7 +314,7 @@ export function hydrateScript(hydrate) {
 
 // ---------- shared pieces ----------
 
-export function searchForm(snap, { value = "", id = "q", placeholder = "제품명 또는 스토어 링크 입력", button = "검증하기", quick = true } = {}) {
+export function searchForm(snap, { value = "", id = "q", placeholder = "제품명 · 스토어/유튜브/블로그 링크", button = "검증하기", quick = true } = {}) {
   const base = ["galaxy-s26-ultra", "airpods-pro-3", "torriden-serum", "shin-ramyun"];
   const extras = rankItems(snap, "all").items.filter((it) => !base.includes(it.slug)).slice(0, 2).map((it) => it.slug);
   const popular = [...base, ...extras].map((s) => getItem(snap, s)).filter((it) => it && it.kind === "product");
@@ -1048,11 +1048,11 @@ function v4ModeSwitch(active = "verify", tabs = null) {
 
 function v4SearchForm() {
   return `<form class="v4-search h52-search" action="/check" method="get" role="search" data-search-form data-v4-search-form data-fb-reveal>
-    <label class="sr-only" for="q">제품명 또는 URL</label>
-    <input id="q" name="q" type="search" inputmode="search" autocomplete="off" enterkeyhint="search" placeholder="제품명 또는 URL 입력" maxlength="400" required>
+    <label class="sr-only" for="q">제품명 · 스토어/유튜브/블로그 링크</label>
+    <input id="q" name="q" type="search" inputmode="search" autocomplete="off" enterkeyhint="search" placeholder="제품명 · 스토어/유튜브/블로그 링크" maxlength="400" required>
     <button class="h52-go" type="submit" aria-label="검증하기">${icon("arrowRight", "", 20)}</button>
   </form>
-  <p class="v4-hint h52-hint" data-v4-hint>제품명 또는 스토어 링크(URL)를 입력하세요</p>`;
+  <p class="v4-hint h52-hint" data-v4-hint>제품명 또는 스토어 · 유튜브 · 블로그 링크를 붙여넣으세요</p>`;
 }
 
 // ---------- /check 와 같은 점수 기준 (추천 · 내 목록 · 상세 공용) ----------
@@ -1688,9 +1688,9 @@ export function renderVerify({ snap, freshness, simQuery = "", prices = {}, now 
       <header class="vf-head">
         <h1 class="vf-title" data-fb-reveal>정말 <span class="vf-u">최고의</span> 제품일까요?</h1>
         <form class="vf-search h52-search" action="/check" method="get" role="search" data-search-form data-v4-search-form data-fb-reveal>
-          <label class="sr-only" for="q">제품명 또는 URL</label>
-          <input id="q" name="q" type="search" inputmode="search" autocomplete="off" enterkeyhint="search" placeholder="제품명 또는 URL 입력" value="" maxlength="400" required>
-          <button type="button" class="vf-paste" data-vf-paste-url title="클립보드의 주소를 붙여넣어요">URL 붙여넣기</button>
+          <label class="sr-only" for="q">제품명 · 스토어/유튜브/블로그 링크</label>
+          <input id="q" name="q" type="search" inputmode="search" autocomplete="off" enterkeyhint="search" placeholder="제품명 · 스토어/유튜브/블로그 링크" value="" maxlength="400" required>
+          <button type="button" class="vf-paste" data-vf-paste-url title="유튜브·블로그·스토어 주소를 붙여넣어요">URL 붙여넣기</button>
           <button class="h52-go vf-go" type="submit" aria-label="검증하기">${icon("arrowRight", "", 20)}</button>
         </form>
         <p class="v4-hint h52-hint" data-v4-hint hidden></p>
@@ -2111,7 +2111,7 @@ function unlistedSubject(snap, p, prices, reviews = null) {
       <nav class="pdp-crumb" aria-label="breadcrumb"><a href="/">홈</a>${crumbTail}<span class="pdp-crumb-now" aria-current="page">검색 결과</span></nav>
     </header>
     <header class="page-head"><p class="eyebrow">검증 결과 없음</p><h1>검색어가 비어 있어요.</h1><p class="lede">${esc(p.message || "상품명·브랜드명·장소명을 입력해 주세요.")}</p></header>
-    <div class="empty-box"><p class="kicker">직접 다시 검색</p>${searchForm(snap, { id: "q2", value: "", quick: false, placeholder: "제품명 또는 스토어 링크 입력" })}</div>`;
+    <div class="empty-box"><p class="kicker">직접 다시 검색</p>${searchForm(snap, { id: "q2", value: "", quick: false, placeholder: "제품명 · 스토어/유튜브/블로그 링크" })}</div>`;
   }
   const total = Number((m.counts && m.counts.products) || 0);
   return `<header class="ck-top">
@@ -2132,7 +2132,7 @@ function unlistedSubject(snap, p, prices, reviews = null) {
     ${unlistedCategoryHtml(snap, p, prices)}
 
     <div class="empty-box">
-      <p class="kicker">직접 다시 검색</p>${searchForm(snap, { id: "q2", value: "", quick: false, placeholder: "제품명 또는 스토어 링크 입력" })}
+      <p class="kicker">직접 다시 검색</p>${searchForm(snap, { id: "q2", value: "", quick: false, placeholder: "제품명 · 스토어/유튜브/블로그 링크" })}
     </div>`;
 }
 
@@ -2170,7 +2170,7 @@ function unlistedHeroHtml(snap, p, prices, reviews = null) {
       <p class="ck-verdict" data-ck-verdict>‘${esc(q)}’${josaKo(q, "은는")} 아직 GenRank AI 추천 목록에 없어요. 비슷한 다른 제품으로 대신 연결하지 않았습니다.</p>
     </section>`;
 }
-function unlistedDetailV4({ snap, p, prices, reviews = null }) {
+function unlistedDetailV4({ snap, p, prices, reviews = null, source = null }) {
   const m = snap.meta;
   const q = p.query || "";
   const total = Number((m.counts && m.counts.products) || 0);
@@ -2182,6 +2182,7 @@ function unlistedDetailV4({ snap, p, prices, reviews = null }) {
       <a class="ck-back" href="/verify" data-ck-back data-ck-back-fallback="/verify" aria-label="뒤로 가기">${icon("chevronLeft", "", 22)}</a>
       <nav class="pdp-crumb" aria-label="breadcrumb"><a href="/">홈</a><span class="pdp-crumb-sep" aria-hidden="true">${icon("chevronRight", "", 12)}</span><a href="/explore">둘러보기</a><span class="pdp-crumb-sep" aria-hidden="true">${icon("chevronRight", "", 12)}</span><span class="pdp-crumb-now" aria-current="page">${esc(q)}</span></nav>
     </header>
+    ${source ? `<div class="ck-src-row">${linkSourceBadge(source)}</div>` : ""}
     <div class="pdp-hero" data-fb-reveal>
       ${pdpMedia(up, price, p.category || {}, "-")}
       <div class="pdp-info">
@@ -2206,7 +2207,7 @@ function unlistedDetailV4({ snap, p, prices, reviews = null }) {
       ${unlistedReviewsHtml(snap, p, prices, reviews)}
       ${unlistedCategoryHtml(snap, p, prices)}
       <div class="empty-box pdp-ul-again">
-        <p class="kicker">직접 다시 검색</p>${searchForm(snap, { id: "q2", value: "", quick: false, placeholder: "제품명 또는 스토어 링크 입력" })}
+        <p class="kicker">직접 다시 검색</p>${searchForm(snap, { id: "q2", value: "", quick: false, placeholder: "제품명 · 스토어/유튜브/블로그 링크" })}
       </div>
     </div>
   </div>`;
@@ -3018,7 +3019,7 @@ function pdpRadarCheckHtml(p, snap) {
   </section>`;
 }
 
-function productDetailV4({ snap, p, factScore, prices, reviews }) {
+function productDetailV4({ snap, p, factScore, prices, reviews, source = null }) {
   const cat = p.category || {};
   const brand = !!(p.isBrand || isBrandName(p.name));
   const price = priceEntry(prices, p.name);
@@ -3034,6 +3035,7 @@ function productDetailV4({ snap, p, factScore, prices, reviews }) {
         <a href="/">홈</a><span class="pdp-crumb-sep" aria-hidden="true">${icon("chevronRight", "", 12)}</span><a href="/explore">둘러보기</a><span class="pdp-crumb-sep" aria-hidden="true">${icon("chevronRight", "", 12)}</span>${cat.name ? `<a href="${esc(catHref)}">${esc(cat.name)}</a><span class="pdp-crumb-sep" aria-hidden="true">${icon("chevronRight", "", 12)}</span>` : ""}<span class="pdp-crumb-now" aria-current="page">${esc(p.name)}</span>
       </nav>
     </header>
+    ${source ? `<div class="ck-src-row">${linkSourceBadge(source)}</div>` : ""}
     <div hidden data-recent-product data-slug="${esc(p.slug)}" data-name="${esc(p.name)}" data-cat="${esc(cat.key || "")}" data-cat-name="${esc(cat.name || "")}"></div>
     <div class="pdp-hero" data-fb-reveal>
       ${pdpMedia(p, price, cat, scoreStr)}
@@ -3062,7 +3064,7 @@ function productDetailV4({ snap, p, factScore, prices, reviews }) {
   </div>`;
 }
 
-export function renderCheck({ snap, payload: p, freshness, simQuery = "", canonical, prices = {}, reviews = null, hydrate = null }) {
+export function renderCheck({ snap, payload: p, freshness, simQuery = "", canonical, prices = {}, reviews = null, hydrate = null, source = null }) {
   const related = relatedChecks(snap, p, 4);
   const scorePeers = p.matched ? checkScorePeers(snap, p) : [];
   const reviewOpts = reviews ? { ratingSummary: reviewRatingSummary(reviews), reviewCounts: reviewCountsOf(reviews) } : null;
@@ -3087,7 +3089,7 @@ export function renderCheck({ snap, payload: p, freshness, simQuery = "", canoni
   if (isProductV4) {
     body = `<div class="ck-shell">
     ${banner(freshness, simQuery)}
-    ${productDetailV4({ snap, p, factScore, prices, reviews })}
+    ${productDetailV4({ snap, p, factScore, prices, reviews, source })}
   </div>`;
   } else {
     const subject = p.matched ? `<p class="crumb"><a href="/">홈</a>${icon("arrowRight", "", 12)}<a href="/verify">제품 검증</a>${icon("arrowRight", "", 12)}<span>${esc(p.name)}</span></p>
@@ -3108,11 +3110,12 @@ export function renderCheck({ snap, payload: p, freshness, simQuery = "", canoni
     if (!p.matched) {
       body = `<div class="ck-shell pdp-ul-shell">
     ${banner(freshness, simQuery)}
-    ${queryText ? unlistedDetailV4({ snap, p, prices, reviews }) : subject}
+    ${queryText ? unlistedDetailV4({ snap, p, prices, reviews, source }) : `${source ? `<div class="ck-src-row">${linkSourceBadge(source)}</div>` : ""}${subject}`}
   </div>`;
     } else {
       body = `<div class="wrap page-wrap">
     ${banner(freshness, simQuery)}
+    ${source ? `<div class="ck-src-row">${linkSourceBadge(source)}</div>` : ""}
     ${subject}
     ${trendPanel(p)}
     ${actionSections(snap, p, prices)}
@@ -3477,19 +3480,42 @@ const URL_FAIL_REASON = {
   "content-type": "링크가 상품 페이지(HTML)가 아니에요.",
   host: "이 쇼핑몰은 자동으로 상품명을 읽을 수 없어요.",
   network: "쇼핑몰에 연결하지 못했어요.",
+  unsupported: "이 링크에서는 자동으로 읽을 수 있는 주소를 찾지 못했어요.",
 };
 
-export function renderUrlUnreadable({ snap, freshness, simQuery = "", inputUrl = "", host = "", reason = "blocked" }) {
-  const why = URL_FAIL_REASON[reason] || "링크에서 상품명을 읽지 못했어요.";
+// v5.4: 유튜브 · 네이버 블로그 링크 실패 사유 (링크 서비스가 있을 때만 사용)
+const LINK_FAIL_REASON = {
+  blocked: "사이트가 자동 조회를 막았어요(봇 차단·보안 확인).",
+  login: "로그인·보안 확인을 요구해 제목을 읽지 못했어요.",
+  "rate-limited": "요청이 일시적으로 제한됐어요(429).",
+  http: "사이트가 오류로 응답했어요.",
+  timeout: "응답이 제한 시간 안에 오지 않았어요.",
+  "not-found": "해당 영상·포스팅을 찾을 수 없어요(삭제·비공개일 수 있어요).",
+  "no-title": "제목을 찾지 못했어요.",
+  "content-type": "페이지 형식이 달라 제목을 읽지 못했어요.",
+  network: "사이트에 연결하지 못했어요.",
+  redirect: "안전하지 않은 주소로 넘어가 중단했어요.",
+  invalid: "링크 주소가 올바르지 않아요.",
+  unsupported: "이 링크에서는 영상·포스팅 주소를 찾지 못했어요.",
+  host: "자동으로 제목을 읽을 수 있는 링크가 아니에요.",
+};
+
+export function renderUrlUnreadable({ snap, freshness, simQuery = "", inputUrl = "", host = "", reason = "blocked", service = null }) {
+  const isBlog = service === "blog";
+  const isYt = service === "youtube";
+  const headline = isBlog ? "블로그 제목을 자동으로 읽지 못했어요." : isYt ? "유튜브 영상 정보를 읽지 못했어요." : "링크에서 상품명을 읽지 못했어요.";
+  const ledeStrong = isBlog ? "블로그 제목을 자동으로 읽지 못했어요 — 제품명을 직접 입력해 주세요." : isYt ? "유튜브 영상 정보를 읽지 못했어요 — 제품명을 직접 입력해 주세요." : "링크에서 상품명을 읽지 못했어요 — 상품명을 직접 입력해 주세요.";
+  const why = service ? (LINK_FAIL_REASON[reason] || "링크에서 제목을 읽지 못했어요.") : (URL_FAIL_REASON[reason] || "링크에서 상품명을 읽지 못했어요.");
+  const eyebrow = isBlog ? "링크 확인 · 네이버 블로그" : isYt ? "링크 확인 · 유튜브" : "링크 확인 · 상품명을 읽지 못했어요";
   const body = `<div class="wrap page-wrap">
     ${banner(freshness, simQuery)}
     <p class="crumb"><a href="/">홈</a>${icon("arrowRight", "", 12)}<a href="/verify">제품 검증</a>${icon("arrowRight", "", 12)}<span>링크 확인</span></p>
     <header class="page-head">
-      <p class="eyebrow">링크 확인 · 상품명을 읽지 못했어요</p>
-      <h1>링크에서 상품명을 읽지 못했어요.</h1>
-      <p class="lede"><strong>링크에서 상품명을 읽지 못했어요 — 상품명을 직접 입력해 주세요.</strong> ${esc(why)} 엉뚱한 상품으로 연결하지 않도록 여기서 멈췄어요.</p>
+      <p class="eyebrow">${esc(eyebrow)}</p>
+      <h1>${esc(headline)}</h1>
+      <p class="lede"><strong>${esc(ledeStrong)}</strong> ${esc(why)} 엉뚱한 상품으로 연결하지 않도록 여기서 멈췄어요.</p>
     </header>
-    <div class="url-fail-box" data-url-unreadable data-host="${esc(host)}" data-reason="${esc(reason)}">
+    <div class="url-fail-box" data-url-unreadable data-host="${esc(host)}" data-reason="${esc(reason)}"${service ? ` data-link-service="${esc(service)}"` : ""}>
       <p class="kicker">붙여넣은 링크</p>
       <p class="url-fail-url">${esc(inputUrl)}</p>
       <p class="url-fail-host">${esc(host || "알 수 없는 주소")} · ${esc(why)}</p>
@@ -3504,9 +3530,82 @@ export function renderUrlUnreadable({ snap, freshness, simQuery = "", inputUrl =
   </div>`;
   return layout({
     snap,
-    title: "링크에서 상품명을 읽지 못했어요 — 상품명을 직접 입력해 주세요 | 팩트쇼핑",
-    description: "붙여넣은 스토어 링크에서 상품명을 읽지 못했습니다. 엉뚱한 상품으로 보내지 않고 상품명 직접 입력을 안내합니다.",
+    title: `${headline} — 제품명을 직접 입력해 주세요 | 팩트쇼핑`,
+    description: service ? `${isBlog ? "네이버 블로그" : "유튜브"} 링크에서 제목을 읽지 못했습니다. 엉뚱한 상품으로 보내지 않고 제품명 직접 입력을 안내합니다.` : "붙여넣은 스토어 링크에서 상품명을 읽지 못했습니다. 엉뚱한 상품으로 보내지 않고 상품명 직접 입력을 안내합니다.",
     canonical: `${SITE.base}/verify`, ogImage: `${SITE.base}/og/check.png`, active: "verify", body, bodyClass: "page-check page-url-fail",
+  });
+}
+
+// ================= v5.4: 링크 출처 배지 + 후보 선택 페이지 (유튜브 · 네이버 블로그) =================
+
+export const LINK_SOURCE_LABEL = { youtube: "유튜브 영상에서 확인", blog: "네이버 블로그에서 확인" };
+
+/** /check 결과 상단의 작은 출처 배지 — 유튜브·네이버 블로그 원문 링크. source 는 서버에서 검증된 값만 받습니다. */
+export function linkSourceBadge(source) {
+  if (!source || !source.url) return "";
+  const service = source.service === "youtube" ? "youtube" : source.service === "blog" ? "blog" : null;
+  if (!service) return "";
+  // 렌더러에서도 한 번 더 링크 형식을 확인합니다(https + 허용 호스트만 — javascript: 등 차단).
+  const url = String(source.url || "");
+  const urlOk = service === "youtube"
+    ? /^https:\/\/(?:(?:www|m)\.)?youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/.test(url) || /^https:\/\/youtu\.be\/[A-Za-z0-9_-]{11}$/.test(url)
+    : /^https:\/\/(?:m\.)?blog\.naver\.com\/[A-Za-z0-9_.-]{2,40}\/\d{3,20}$/.test(url) || /^https:\/\/blog\.me\/[A-Za-z0-9_.-]{2,40}\/\d{3,20}$/.test(url);
+  if (!urlOk) return "";
+  const label = LINK_SOURCE_LABEL[service];
+  const title = String(source.title || "").replace(/\s+/g, " ").trim().slice(0, 110);
+  const ico = service === "youtube" ? icon("play", "", 12) : icon("link", "", 12);
+  return `<a class="ck-src ck-src-${service}" href="${esc(url)}" target="_blank" rel="noopener" data-link-source="${service}" aria-label="${esc(label)}${title ? ` — ${esc(title)}` : ""} (원문 링크)"><span class="ck-src-badge">${ico}</span><span class="ck-src-txt"><strong class="ck-src-label">${esc(label)}</strong>${title ? `<span class="ck-src-title">${esc(title)}</span>` : ""}</span>${icon("external", "ck-src-ext", 13)}</a>`;
+}
+
+/** 여러 제품이 제목에 걸렸을 때의 짧은 선택 목록 — 가짜 매칭 대신 사용자가 직접 고릅니다. */
+export function renderLinkChoices({ snap, freshness, simQuery = "", link }) {
+  const service = link && link.service === "blog" ? "blog" : "youtube";
+  const isBlog = service === "blog";
+  const eyebrow = isBlog ? "네이버 블로그에서 제품 찾기" : "유튜브 영상에서 제품 찾기";
+  const h1 = isBlog ? "블로그에서 찾은 제품 후보" : "영상에서 찾은 제품 후보";
+  const title = String((link && link.title) || "").trim();
+  const cleaned = String((link && link.cleanedTitle) || "").trim();
+  const cands = (link && link.candidates) || [];
+  const qp = new URLSearchParams({ from: service, src: link.url });
+  if (title) qp.set("st", title.slice(0, 110));
+  const items = cands.map((c, i) => {
+    const it = getItem(snap, c.slug) || {};
+    const cs = it.consensus || {};
+    const cat = (it.category && it.category.name) || c.category || "";
+    const rank = it.category && it.category.rank ? `GenRank ${it.category.rank}위/${it.category.total}` : "";
+    const agree = cs.mentioned != null ? `AI ${cs.mentioned}/${cs.of || 6}곳 언급` : "";
+    const meta = [cat, agree, rank].filter(Boolean).join(" · ") || "제품 상세 보기";
+    const href = `/check/${encodeURIComponent(c.slug)}?${qp.toString()}`;
+    return `<li class="lk-item" data-link-choice="${esc(c.slug)}"><a class="lk-link" href="${esc(href)}"><span class="lk-num" aria-hidden="true">${String(i + 1).padStart(2, "0")}</span><span class="lk-body"><strong class="lk-name">${esc(c.name)}</strong><span class="lk-meta">${esc(meta)}</span></span><span class="lk-go" aria-hidden="true">${icon("arrowRight", "", 18)}</span></a></li>`;
+  }).join("");
+  const thumb = link && link.thumbnailUrl ? `<img class="lk-quote-thumb" src="${esc(link.thumbnailUrl)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : "";
+  const body = `<div class="wrap page-wrap lk-wrap">
+    ${banner(freshness, simQuery)}
+    <p class="crumb"><a href="/">홈</a>${icon("arrowRight", "", 12)}<a href="/verify">제품 검증</a>${icon("arrowRight", "", 12)}<span>링크에서 찾기</span></p>
+    <header class="lk-head">
+      <p class="eyebrow">${esc(eyebrow)}</p>
+      <h1 class="lk-h1">${esc(h1)} ${cands.length}개</h1>
+      <p class="lk-lede">링크 제목에서 제품명을 정리해 찾은 후보입니다. 확인할 제품을 고르면 AI 6곳 합의 순위 · 인용 출처 · 최저가를 보여 드려요.</p>
+      <div class="ck-src-row">${linkSourceBadge({ service, url: link.url, title })}</div>
+      <div class="lk-quote">${thumb}<div class="lk-quote-txt"><span class="lk-quote-k">${isBlog ? "포스팅 제목" : "영상 제목"}${link.channel ? ` · ${esc(link.channel)}` : ""}</span><strong class="lk-quote-title">${esc(title)}</strong>${cleaned && cleaned !== title ? `<span class="lk-quote-clean">정리한 검색어: ${esc(cleaned)}</span>` : ""}</div></div>
+    </header>
+    <ol class="lk-list" aria-label="제품 후보" data-link-choices>${items}</ol>
+    <div class="empty-box lk-again">
+      <p class="kicker">찾는 제품이 없나요?</p>
+      <p class="lk-again-note">후보가 찾는 제품이 아니면 정리된 검색어나 제품명을 직접 입력해 검증하세요.</p>
+      ${searchForm(snap, { id: "q-link", value: cleaned || "", quick: false })}
+    </div>
+    <p class="lk-back"><a class="btn btn-ghost" href="/verify">다른 링크 · 제품명으로 검증하기 ${icon("arrowRight", "", 14)}</a></p>
+  </div>`;
+  const jsonLd = {
+    "@context": "https://schema.org", "@type": "WebPage", name: `${h1} — 팩트쇼핑`, url: `${SITE.base}/verify`,
+    isPartOf: { "@type": "WebSite", name: "팩트쇼핑 (FACT shopping)", url: SITE.base }, publisher: { "@type": "Organization", name: "FACT shopping" },
+  };
+  return layout({
+    snap,
+    title: `${h1} ${cands.length}개 — ${isBlog ? "네이버 블로그" : "유튜브"} 링크에서 제품 찾기 | 팩트쇼핑`,
+    description: `${isBlog ? "네이버 블로그" : "유튜브 영상"} 제목에서 제품 후보 ${cands.length}개를 찾았습니다. 제품을 고르면 AI 6곳 합의 순위·인용 출처·최저가를 보여 드립니다.`,
+    canonical: `${SITE.base}/verify`, ogImage: `${SITE.base}/og/verify.png`, active: "verify", body, jsonLd, bodyClass: "page-verify page-link-choices",
   });
 }
 

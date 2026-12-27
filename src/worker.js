@@ -14,10 +14,12 @@ import { SITE, HERO_CHIPS } from "./lib/config.js";
 import { lookupBadge, checkFreshnessFast } from "./lib/genrank.js";
 import { snapshotPayload, emptyPayload } from "./lib/payload.js";
 import {
-  getItem, resolveInput, matchSnapshot, cleanQuery, rankItems, realRankItems, exploreItems, dailyDuel,
+  getItem, resolveInput, matchSnapshot, linkCandidates, cleanQuery, rankItems, realRankItems, exploreItems, dailyDuel,
   categoriesOf, checkPath, relatedChecks, looksLikeUrl, MATCH_USABLE_SCORE,
   unlistedRecommendations, isBrandEntry, isBrandName, norm,
 } from "./lib/data.js";
+import { fetchLinkMeta } from "./lib/linkmeta.js";
+import { validateLinkSource } from "./lib/linkurl.js";
 import {
   lookupPriceFast, peekPrices, priceConfigured, fallbackPrice, withPriceHistory, priceLinks,
   PRICE_TTL, PRICE_NOT_FOUND_TTL, PRICE_PROVIDER, SERPER_ENDPOINT, SERPER_TIMEOUT_MS,
@@ -33,7 +35,7 @@ import {
 import { fetchPageMeta } from "./lib/urlmeta.js";
 import { FACT_SCORE_VERSION, FACT_SCORE_TOTAL, FACT_SCORE_WEIGHTS } from "./lib/score.js";
 import {
-  renderHome, renderVerify, renderExplore, renderRanking, renderCheck, renderUrlUnreadable,
+  renderHome, renderVerify, renderExplore, renderRanking, renderCheck, renderUrlUnreadable, renderLinkChoices,
   renderExtension, renderAbout, renderNotFound, renderRobots, renderSitemap,
   renderFragments, renderRadar, renderCart,
   pickRecoItem, checkFactScore, homeDuelPick, risingPick, vfTopProducts,
@@ -90,7 +92,7 @@ async function badgeResponse(request, payload) {
 // ---------- v4.2 HTML edge cache (Cache API, stale-while-revalidate) ----------
 
 const HTML_CACHE_ORIGIN = "https://html.factshop.internal";
-const HTML_CACHE_TAG = "v54"; // v5.3: new key prefix → no stale v5.2 HTML is served after deploy
+const HTML_CACHE_TAG = "v55"; // v5.4: new key prefix → no stale v5.3 HTML is served after deploy
 const HTML_FRESH_MS = 300 * 1000;        // fresh for 5 minutes
 const HTML_STALE_MS = 86400 * 1000;      // then serve stale + background refresh for up to 24h
 
@@ -281,21 +283,98 @@ async function attachPriceHistoryMany(env, prices, names) {
   return out;
 }
 
-/** Resolve a pasted URL into a query (read-only title lookup for allow-listed shopping hosts). */
+/** Resolve a pasted URL into a query (read-only title lookup for allow-listed hosts).
+ *  v5.4: 유튜브(oEmbed) · 네이버 블로그(m.blog.naver.com og:title)는 제목을 읽어 제품 후보(link)까지 만듭니다. */
 async function resolveUrl(raw, simError) {
   const resolved = resolveInput(raw);
-  if (!resolved.fromUrl || resolved.query || simError) return { resolved, meta: null };
-  if (!resolved.needsFetch || !resolved.allowed) return { resolved, meta: null };
+  if (!resolved.fromUrl || resolved.query || simError) return { resolved, meta: null, link: null };
+  if (!resolved.needsFetch || !resolved.allowed) return { resolved, meta: null, link: null };
+  if (resolved.service === "youtube" || resolved.service === "blog") {
+    const meta = await fetchLinkMeta(resolved);
+    if (meta && meta.ok && meta.title) {
+      const { cleanedTitle, candidates } = linkCandidates(snapshot, meta.title);
+      const link = {
+        service: resolved.service, url: resolved.cleanUrl || meta.canonicalUrl, host: resolved.host,
+        title: meta.title, channel: meta.channel || "", thumbnailUrl: meta.thumbnailUrl || null,
+        cleanedTitle, candidates,
+      };
+      return { resolved: { ...resolved, resolvedTitle: meta.title, resolvedSource: meta.source }, meta, link };
+    }
+    return { resolved, meta, link: null };
+  }
   const meta = await fetchPageMeta(resolved.cleanUrl || resolved.url);
   if (meta.ok && meta.title) {
-    return { resolved: { ...resolved, query: cleanQuery(meta.title), resolvedTitle: meta.title, resolvedSource: meta.source }, meta };
+    return { resolved: { ...resolved, query: cleanQuery(meta.title), resolvedTitle: meta.title, resolvedSource: meta.source }, meta, link: null };
   }
-  return { resolved, meta };
+  return { resolved, meta, link: null };
+}
+
+// ---------- v5.4: 링크 출처(유튜브·네이버 블로그) 배지 파라미터 ----------
+// /check?from=youtube|blog&src=<검증된 원문 링크>&st=<제목> — src 는 허용 호스트·형식만 통과시켜 위조 배지를 막습니다.
+function sourceFromRequest(url) {
+  const v = validateLinkSource(url.searchParams.get("from"), url.searchParams.get("src"));
+  if (!v) return null;
+  const st = String(url.searchParams.get("st") || "")
+    .replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 110);
+  return { service: v.service, url: v.url, host: v.host, title: st };
+}
+
+function linkQueryParams(link, extra = {}) {
+  const p = new URLSearchParams(extra);
+  p.set("from", link.service);
+  p.set("src", link.url);
+  if (link.title) p.set("st", String(link.title).replace(/[\u0000-\u001f\u007f<>]/g, " ").slice(0, 110));
+  return p;
+}
+
+function checkUrlWithSource(slug, link) {
+  return `/check/${encodeURIComponent(String(slug || ""))}?${linkQueryParams(link).toString()}`;
+}
+
+/** v5.4: POST /api/resolve — 링크 하나로 제목·제품 후보·이동 주소를 돌려줍니다(무료, 키 불필요). */
+async function handleResolveApi(request) {
+  const noStore = { "Cache-Control": "no-store" };
+  let body = null;
+  try { body = await request.json(); } catch { return json({ ok: false, error: "bad_json" }, 400, noStore); }
+  const raw = body && typeof body === "object" ? (typeof body.url === "string" ? body.url : typeof body.q === "string" ? body.q : "") : "";
+  const input = raw.trim().slice(0, 1000);
+  if (!input) return json({ ok: false, error: "empty", message: "url(링크) 이 필요해요." }, 400, noStore);
+  if (!looksLikeUrl(input)) return json({ ok: false, error: "not_url", message: "http(s) 링크를 넣어 주세요." }, 400, noStore);
+  const parsed = resolveInput(input);
+  const { resolved, meta, link } = await resolveUrl(input, false);
+  const out = {
+    ok: true, input, service: resolved.service || (parsed.allowed ? "store" : null), host: resolved.host || parsed.host || null,
+    allowed: !!parsed.allowed, needsFetch: !!parsed.needsFetch, reason: parsed.reason || null,
+    canonicalUrl: parsed.cleanUrl || null,
+    title: link ? link.title : ((meta && meta.ok && meta.title) || null),
+    channel: link ? (link.channel || null) : null,
+    thumbnailUrl: link ? (link.thumbnailUrl || null) : null,
+    cleanedTitle: link ? link.cleanedTitle : (resolved.query || null),
+    candidates: link ? link.candidates.map((c) => ({
+      slug: c.slug, name: c.name, category: c.category, score: c.score, how: c.how,
+      checkUrl: checkUrlWithSource(c.slug, link),
+    })) : [],
+    single: link && link.candidates.length === 1 ? {
+      slug: link.candidates[0].slug, name: link.candidates[0].name, checkUrl: checkUrlWithSource(link.candidates[0].slug, link),
+    } : null,
+    redirect: null,
+    error: meta && !meta.ok ? (meta.reason || "unreadable") : null,
+  };
+  if (link) {
+    if (link.candidates.length === 1) out.redirect = checkUrlWithSource(link.candidates[0].slug, link);
+    else if (link.candidates.length > 1) out.redirect = `/check?q=${encodeURIComponent(parsed.cleanUrl || input)}`;
+    else if (link.cleanedTitle) out.redirect = `/check?${linkQueryParams(link, { q: link.cleanedTitle }).toString()}`;
+  } else if (resolved.query) {
+    const found = matchSnapshot(snapshot, resolved.query);
+    out.redirect = found && found.score >= MATCH_USABLE_SCORE ? checkPath(found.item.slug) : `/check?q=${encodeURIComponent(resolved.query)}`;
+  }
+  return json(out, 200, { "Cache-Control": out.allowed ? "public, max-age=0, s-maxage=300" : "no-store" });
 }
 
 function urlFailReason(resolved, meta) {
   if (meta && meta.reason) return meta.reason;
   if (resolved.reason === "host") return "host";
+  if (resolved.reason === "unsupported") return "unsupported";
   return "blocked";
 }
 
@@ -383,19 +462,41 @@ async function renderPage(request, env, ctx, url, rawPath) {
   if (rawPath === "/check") {
     const raw = (url.searchParams.get("q") || "").trim();
     if (!raw) return Response.redirect(new URL("/verify", url).toString(), 302);
-    const { resolved, meta } = await resolveUrl(raw, simError);
+    const { resolved, meta, link } = await resolveUrl(raw, simError);
+    const source = sourceFromRequest(url);
     if (resolved.fromUrl && !resolved.query) {
+      // v5.4: 유튜브·네이버 블로그 링크 — 제목을 읽어 제품 후보로 안내합니다(가짜 매칭 금지).
+      if (link) {
+        if (link.candidates.length === 1) {
+          return Response.redirect(new URL(checkUrlWithSource(link.candidates[0].slug, link), url).toString(), 302);
+        }
+        if (link.candidates.length > 1) {
+          const body = renderLinkChoices({ snap: snapshot, freshness, simQuery, link });
+          return html(body, 200, { "Cache-Control": "no-store" });
+        }
+        if (link.cleanedTitle) {
+          const p = linkQueryParams(link, { q: link.cleanedTitle });
+          return Response.redirect(new URL(`/check?${p.toString()}`, url).toString(), 302);
+        }
+        return html(renderUrlUnreadable({
+          snap: snapshot, freshness, simQuery,
+          inputUrl: link.url, host: resolved.host, reason: "no-title", service: resolved.service,
+        }), 200, { "Cache-Control": "no-store" });
+      }
       const reason = urlFailReason(resolved, meta);
       return html(renderUrlUnreadable({
         snap: snapshot, freshness, simQuery,
-        inputUrl: resolved.cleanUrl || resolved.url, host: resolved.host, reason,
+        inputUrl: resolved.cleanUrl || resolved.url, host: resolved.host, reason, service: resolved.service || null,
       }), 200, { "Cache-Control": "no-store" });
     }
     const query = resolved.query;
     if (!simError) {
       const found = matchSnapshot(snapshot, query);
       if (found && found.score >= MATCH_USABLE_SCORE) {
-        return Response.redirect(new URL(checkPath(found.item.slug), url).toString(), 302);
+        const target = source
+          ? `/check/${encodeURIComponent(found.item.slug)}?${linkQueryParams(source).toString()}`
+          : checkPath(found.item.slug);
+        return Response.redirect(new URL(target, url).toString(), 302);
       }
     }
     const { payload } = await lookupBadgeTimed(env, query, simError, waitUntil);
@@ -406,7 +507,7 @@ async function renderPage(request, env, ctx, url, rawPath) {
     const reviewName = payload.matched && payload.kind === "product" ? payload.name : (payload.matched ? null : (payload.query || query));
     const { reviews, pending } = await peekPageReviews(env, reviewName);
     const body = renderCheck({
-      snap: snapshot, payload, freshness, simQuery, prices, reviews,
+      snap: snapshot, payload, freshness, simQuery, prices, reviews, source,
       canonical: `${SITE.base}/check?q=${encodeURIComponent(query)}`,
       hydrate: { page: "check", price: missing, reviews: pending },
     });
@@ -439,9 +540,10 @@ async function renderPage(request, env, ctx, url, rawPath) {
     const prices = await attachPriceHistory(env, peekedPrices, historyName);
     const reviewName = payload.kind === "product" && !payload.isBrand ? (payload.name || item.name) : null;
     const { reviews, pending } = await peekPageReviews(env, reviewName);
+    const source = sourceFromRequest(url);
     const body = renderCheck({
       snap: snapshot, payload, freshness, simQuery, canonical: `${SITE.base}${checkPath(item.slug)}`,
-      prices, reviews,
+      prices, reviews, source,
       hydrate: { page: "check", price: missing, reviews: pending },
     });
     return finishHtml(url, body, 200, simError);
@@ -665,6 +767,11 @@ export default {
       if (method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405, { Allow: "POST, OPTIONS" });
       try { return await handleCartOcr(request, env); } catch { return json({ ok: false, error: "server_error" }, 500, { "Cache-Control": "no-store" }); }
     }
+    // v5.4: 링크(유튜브·네이버 블로그·스토어) 제목·제품 후보 API — POST 만 허용
+    if (rawPathEarly === "/api/resolve") {
+      if (method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405, { Allow: "POST, OPTIONS" });
+      try { return await handleResolveApi(request); } catch { return json({ ok: false, error: "server_error" }, 500, { "Cache-Control": "no-store" }); }
+    }
     if (method !== "GET" && method !== "HEAD") {
       return new Response("Method Not Allowed", { status: 405, headers: { Allow: "GET, HEAD, OPTIONS" } });
     }
@@ -739,6 +846,14 @@ export default {
             unified: true, list_name: "내 목록", legacy_bookmark_store: "factbadge.v1", legacy_bookmark_field: "bookmarks", legacy_redirect: "/saved",
           },
           url_resolution: { timeout_ms: 4000, og_title: true, seller_slug_never_used: true },
+          link_resolution: {
+            enabled: true, api: "POST /api/resolve", version: "v5.4",
+            youtube: { oembed: "https://www.youtube.com/oembed?url=<encoded>&format=json", timeout_ms: 4500, hosts: ["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"], formats: ["watch", "shorts", "youtu.be"], fields: ["title", "channel"], api_key_required: false },
+            naver_blog: { fetch: "https://m.blog.naver.com/<id>/<logNo>", title_source: "og:title / <title>", timeout_ms: 5000, hosts: ["blog.naver.com", "m.blog.naver.com", "blog.me"], api_key_required: false },
+            title_cleanup: "cleanLinkTitle", candidate_match: "linkCandidates (matchSnapshot + 핵심 토큰 포함 · 한영 별칭 · 브랜드/액세서리 가드)", candidate_limit: 5,
+            ssrf_guard: "allow-listed hosts only · no credentials/ports/IP literals · redirect host re-checked (max 2)", cache_seconds: 21600, fail_cache_seconds: 120,
+            single_match: "302 → /check/{slug}?from=&src=&st=", multi_match: "후보 선택 페이지", no_match: "정리된 제목으로 순위에 없음 안내(가짜 매칭 0)",
+          },
           cart_ocr: cartOcrStatus(env),
           images: { fallback_map: "src/images-fallback.json", fallback_count: IMAGES_FALLBACK_COUNT, source: "Serper /shopping (KV price:v7) + /images 검증 보강" },
           home_layout: { version: "v5.3-home-clean", locked: true, cards: ["duel", "reco", "rank", "rising", "mylist"], edit_localStorage_key: "factbadge.home.layout.v1", seo_fold: true, seo_in_footer: true, banner_dismiss_key: "factbadge.dismissed-week.v1" },
@@ -755,7 +870,7 @@ export default {
         let urlMeta = null;
         if (looksLikeUrl(rawQ)) {
           const r = await resolveUrl(rawQ, simError);
-          q = r.resolved.query || "";
+          q = (r.link && (r.link.candidates.length === 1 ? r.link.candidates[0].name : r.link.cleanedTitle)) || r.resolved.query || "";
           urlMeta = r.meta ? { ok: r.meta.ok, reason: r.meta.reason || null } : null;
           if (!q) {
             const fb = { ...fallbackPrice("", env, { note: "링크에서 상품명을 읽지 못해 가격을 조회하지 않았어요." }), urlMeta };
@@ -783,7 +898,7 @@ export default {
         let q = cleanQuery(rawQ);
         if (looksLikeUrl(rawQ)) {
           const r = await resolveUrl(rawQ, simError);
-          q = r.resolved.query || "";
+          q = (r.link && (r.link.candidates.length === 1 ? r.link.candidates[0].name : r.link.cleanedTitle)) || r.resolved.query || "";
         }
         const rev = q ? await lookupReviewsFast(env, q) : fallbackReviews("", env, { note: "리뷰를 조회할 상품명(q)이 비어 있어요." });
         const cc = (rev.reviews.length || rev.videos.length || rev.ratingSummary)
@@ -812,17 +927,21 @@ export default {
         const rawUrl = url.searchParams.get("url") || url.searchParams.get("q") || "";
         const resolved = resolveInput(rawUrl);
         let meta = null;
+        let link = null;
         if (resolved.fromUrl && resolved.needsFetch && resolved.allowed && !simError) {
-          meta = await fetchPageMeta(resolved.cleanUrl || resolved.url);
+          const r = await resolveUrl(rawUrl, simError);
+          meta = r.meta; link = r.link;
         }
         return json({
           ok: true, input: rawUrl,
           resolved: {
             fromUrl: resolved.fromUrl, host: resolved.host || null, cleanUrl: resolved.cleanUrl || null,
             query: resolved.query || null, needsFetch: !!resolved.needsFetch, allowed: !!resolved.allowed, reason: resolved.reason || null,
+            service: resolved.service || null, videoId: resolved.videoId || null, blogId: resolved.blogId || null, logNo: resolved.logNo || null,
           },
-          meta: meta ? { ok: meta.ok, title: meta.title || null, rawTitle: meta.rawTitle || null, source: meta.source || null, status: meta.status || 0, reason: meta.reason || null, cached: !!meta.cached } : null,
-          finalQuery: resolved.query || (meta && meta.ok && meta.title ? cleanQuery(meta.title) : null),
+          meta: meta ? { ok: meta.ok, title: meta.title || null, rawTitle: meta.rawTitle || null, source: meta.source || null, channel: meta.channel || null, status: meta.status || 0, reason: meta.reason || null, cached: !!meta.cached } : null,
+          link: link ? { service: link.service, title: link.title, channel: link.channel || null, cleanedTitle: link.cleanedTitle, candidates: link.candidates } : null,
+          finalQuery: (link && link.cleanedTitle) || resolved.query || (meta && meta.ok && meta.title ? cleanQuery(meta.title) : null),
         }, 200, { "Cache-Control": "public, max-age=0, s-maxage=300" });
       }
 
@@ -867,7 +986,7 @@ export default {
 
       return await renderPage(request, env, ctx, url, rawPath);
     } catch (err) {
-      return html(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>잠시 오류가 났어요 | 팩트쇼핑</title><link rel="stylesheet" href="/styles.css?v=53"></head><body><main class="wrap page-wrap"><header class="page-head"><p class="eyebrow">500</p><h1>잠시 문제가 생겼어요.</h1><p class="lede">페이지를 다시 불러와 주세요.</p><p><a class="btn btn-ok" href="/">팩트쇼핑 홈</a></p></header></main></body></html>`, 500);
+      return html(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>잠시 오류가 났어요 | 팩트쇼핑</title><link rel="stylesheet" href="/styles.css?v=54"></head><body><main class="wrap page-wrap"><header class="page-head"><p class="eyebrow">500</p><h1>잠시 문제가 생겼어요.</h1><p class="lede">페이지를 다시 불러와 주세요.</p><p><a class="btn btn-ok" href="/">팩트쇼핑 홈</a></p></header></main></body></html>`, 500);
     }
   },
 };

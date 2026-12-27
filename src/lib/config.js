@@ -8,7 +8,7 @@ export const SITE = {
   grBase: "https://www.genrank.com/ko-kr",
   grApiDocs: "https://www.genrank.com/api/v2/docs.md",
   grApiPage: "https://www.genrank.com/data/api",
-  version: "5.3.0",
+  version: "5.4.0",
   apiVersion: "2.0.0",
   tagline: "AI 6곳 합의 순위와 인용 출처, 가격 비교까지 — 광고 없는 제품 검증",
   description:
@@ -18,7 +18,7 @@ export const SITE = {
   zipName: "factbadge-extension-v1.0.0.zip",
 };
 
-export const ASSET_V = "53";
+export const ASSET_V = "54";
 
 // v5.2: 사용자 확정 헤더 — 홈 · 검증 · 둘러보기(탐색) · 순위 + 내 목록(단일 아이콘) + 다크모드.
 // 별도 레이더 탭은 제거했고 편향·거품 진단은 제품 상세(#radar-check)에만 통합돼 있습니다(/radar URL은 푸터 링크로만 유지).

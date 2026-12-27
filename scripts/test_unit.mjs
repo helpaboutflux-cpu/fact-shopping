@@ -6,11 +6,16 @@ import path from "node:path";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import {
-  norm, cleanQuery, looksLikeUrl, extractFromUrl, resolveInput, matchSnapshot, MATCH_USABLE_SCORE,
+  norm, cleanQuery, looksLikeUrl, extractFromUrl, resolveInput, matchSnapshot, linkCandidates, MATCH_USABLE_SCORE,
   dailyDuel, rankItems, realRankItems, realProductItems, exploreItems, filterItems, productItems, categoriesOf, categoryTabs,
   sortProducts, checkPath, consensusScore, brandKeys, brandConflict, inferUnlistedCategory, unlistedRecommendations, recoBasis,
   isBrandEntry, isBrandName, aliasFold, aliasNorm,
 } from "../src/lib/data.js";
+import {
+  parseYouTubeUrl, parseNaverBlogUrl, linkServiceOf, cleanLinkTitle, isSafePublicHost,
+  isAllowedLinkFetchUrl, isAllowedBlogFetchUrl, buildYouTubeOembedUrl, buildNaverBlogMobileUrl, validateLinkSource,
+} from "../src/lib/linkurl.js";
+import { fetchYouTubeMeta, fetchNaverBlogMeta, fetchLinkMeta, cleanBlogTitle } from "../src/lib/linkmeta.js";
 import { BRAND_ENTRY_SLUGS, brandLinks } from "../src/lib/brands.js";
 import { extractTitleFromHtml, cleanPageTitle, judgeTitle, sellerFromUrl, fetchPageMeta } from "../src/lib/urlmeta.js";
 import {
@@ -20,7 +25,7 @@ import {
   kstDateKey, normalizePriceHistory, recordPriceHistory, readPriceHistory, withPriceHistory, priceHistoryStats,
   PRICE_HISTORY_VERSION, PRICE_HISTORY_MAX, PRICE_HISTORY_TTL, PRICE_HISTORY_PREFIX,
 } from "../src/lib/price.js";
-import { priceSlot, renderCheck, renderRanking, renderExplore, renderAbout, renderHome, renderSaved, renderFragments, renderRadar, renderCart, renderVerify, renderSitemap, brandSlot, banner, BANNER_DISMISS_KEY } from "../src/lib/render.js";
+import { priceSlot, renderCheck, renderRanking, renderExplore, renderAbout, renderHome, renderSaved, renderFragments, renderRadar, renderCart, renderVerify, renderSitemap, renderUrlUnreadable, renderLinkChoices, linkSourceBadge, LINK_SOURCE_LABEL, brandSlot, banner, BANNER_DISMISS_KEY } from "../src/lib/render.js";
 import { checkFactScore, checkScorePeers, pickRecoItem, exploreRecoHtml, risingPick, homeDuelPick, homeRecoCard, homeRankCard, homeRisingCard, homeListCardHtml, homeMyListCard, vfTopProducts } from "../src/lib/render.js";
 import { buildRadar, radarHighlights, classifyCitationDomain, diagnoseEntityRadar, entityRadarTag, RADAR_VOLATILITY_MIN } from "../src/lib/radar.js";
 import { runCartOcr, parseCartOcrText, parseVisionOutput, splitNameAndPrice, decodeImageDataUrl, CART_OCR_MAX_ITEMS, cartOcrStatus } from "../src/lib/cartocr.js";
@@ -1642,7 +1647,7 @@ t("renderHome v5.2: 확정 손그림 홈 (제목·모드 3알약·벤토 5카드
   assert.ok(html.includes('class="h52-title"') && html.includes("정말 괜찮은 제품일까요?"));
   assert.ok(html.includes("data-hero-chip") && html.includes("data-hero-chip-txt>휴대폰<"));
   assert.ok(html.includes('data-mode-tab="verify"') && html.includes('data-mode-tab="search"') && html.includes('data-mode-tab="cart"'));
-  assert.ok(html.includes('placeholder="제품명 또는 URL 입력"') && html.includes('class="h52-go"'));
+  assert.ok(html.includes('placeholder="제품명 · 스토어/유튜브/블로그 링크"') && html.includes('class="h52-go"'));
   assert.ok(html.includes("data-cart-scan-host") && html.includes('data-cart-scan data-cs-variant="home"'));
   // the sketch has no extra hero copy / chips / marketing sections
   assert.ok(!html.includes("오늘은 무엇을 찾아볼까요"));
@@ -2040,7 +2045,7 @@ t("v4.2 /check brand entry: 브랜드 badge + honest brand bar + '자주 추천�
 t("v4.2 hydration manifest + /api/fragments builders use the same markup as SSR", () => {
   const home = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z"), hydrate: { page: "home", price: ["테스트"], reviews: [] } });
   assert.ok(home.includes('id="fb-hydrate"') && home.includes('"p":"home"'));
-  assert.ok(home.includes('/styles.css?v=53') && home.includes('/app.js?v=53'), "versioned static assets for immutable caching");
+  assert.ok(home.includes('/styles.css?v=54') && home.includes('/app.js?v=54'), "versioned static assets for immutable caching");
   const off = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
   assert.ok(!off.includes('id="fb-hydrate"'), "no hydrate manifest when nothing is pending");
   const f = renderFragments({ snap, kind: "home", prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
@@ -2544,16 +2549,16 @@ t("v4.7 /check motion: gauge + count-up, SVG line/area draw-in with staggered do
   assert.ok(mob.includes("body.page-check-v46 .alt-side .alt-link { flex: 0 0 auto; margin-left: auto; }"));
 });
 
-t("v5.3 version bump: 5.3.0 · ASSET_V 53 · HTML cache tag v53 · ?v=53 assets", () => {
+t("v5.4 version bump: 5.4.0 · ASSET_V 54 · HTML cache tag v55 · ?v=54 assets", () => {
   const cfg = fs.readFileSync(path.join(ROOT, "src", "lib", "config.js"), "utf8");
   const worker = fs.readFileSync(path.join(ROOT, "src", "worker.js"), "utf8");
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
-  assert.ok(cfg.includes('version: "5.3.0"') && cfg.includes('export const ASSET_V = "53"'));
-  assert.ok(worker.includes('const HTML_CACHE_TAG = "v54";') && worker.includes("/styles.css?v=53"));
-  assert.equal(pkg.version, "5.3.0");
+  assert.ok(cfg.includes('version: "5.4.0"') && cfg.includes('export const ASSET_V = "54"'));
+  assert.ok(worker.includes('const HTML_CACHE_TAG = "v55";') && worker.includes("/styles.css?v=54"));
+  assert.equal(pkg.version, "5.4.0");
   const home = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
-  assert.ok(home.includes("/styles.css?v=53") && home.includes("/app.js?v=53"));
-  assert.ok(!home.includes("?v=52") && !home.includes("?v=51") && !home.includes("?v=50") && !home.includes("?v=46") && !home.includes("?v=45"), "no stale asset version references");
+  assert.ok(home.includes("/styles.css?v=54") && home.includes("/app.js?v=54"));
+  assert.ok(!home.includes("?v=53") && !home.includes("?v=52") && !home.includes("?v=51") && !home.includes("?v=50") && !home.includes("?v=46") && !home.includes("?v=45"), "no stale asset version references");
 });
 
 // ---------- v4.8: daily price history accumulated in free KV + bug fixes ----------
@@ -2826,7 +2831,7 @@ t("v4.8 worker wiring: /check SSR + /api/fragments attach price history for the 
   assert.ok((worker.match(/attachPriceHistory\(env, /g) || []).length >= 3, "SSR /check, /check?q= and /api/fragments attach history");
   assert.ok(worker.includes("await withPriceHistory(env, price, price.query || q)"), "/api/price returns price.history");
   assert.ok(worker.includes('key_prefix: PRICE_HISTORY_PREFIX') && worker.includes("max_days: PRICE_HISTORY_MAX"));
-  assert.ok(worker.includes('const HTML_CACHE_TAG = "v54";'));
+  assert.ok(worker.includes('const HTML_CACHE_TAG = "v55";'));
 });
 
 // ================= v5.0: AI 거품·편향 탐지기 + 장바구니 팩트 진단 + 심사 기술 감점 전수 수정 =================
@@ -3407,7 +3412,7 @@ t("v5.2 /verify 확정 손그림: 제품/장바구니 2모드 · URL 붙여넣�
   assert.ok(html.includes('data-mode-tab="verify"') && html.includes('data-mode-tab="cart"') && html.includes(">제품</span>") && html.includes(">장바구니</span>"));
   assert.ok(!html.includes('data-mode-tab="search"'), "verify 는 제품·장바구니 2알약");
   assert.ok(html.includes("data-vf-paste-url") && html.includes("URL 붙여넣기"));
-  assert.ok(html.includes('placeholder="제품명 또는 URL 입력"') && html.includes('class="h52-go vf-go"'));
+  assert.ok(html.includes('placeholder="제품명 · 스토어/유튜브/블로그 링크"') && html.includes('class="h52-go vf-go"'));
   assert.ok(html.includes('class="vf-top h52-card"') && html.includes('data-vf-rank="1"') && html.includes('data-vf-rank="2"') && html.includes('data-vf-rank="3"'));
   assert.ok(html.includes("이번 주 1위") && !html.includes("이번 주 최고의 제품") && html.includes('class="vf-promo h52-card"') && html.includes("팩트쇼핑에서 쇼핑하기") && html.includes("가격 비교,<br>최고의 제품을 바로 찾아보세요."));
   for (const label of ["4주간 1위", "하락세 입니다", "최근 4주간 최저가예요"]) assert.ok(html.includes(label), "기울어진 알약 " + label);
@@ -3976,6 +3981,393 @@ t("v5.3 /cart 스케치 레이아웃: 큰 제목 + 찾기 검색 · 첫 카드 �
   assert.ok(app.includes("[data-cart-filter]") && app.includes("[data-cart-card]") && app.includes("__fbApplyCartFilter"), "실시간 필터 JS");
   const css = fs.readFileSync(path.join(ROOT, "public", "styles.css"), "utf8");
   assert.ok(css.includes(".ct-grid-v53 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));") && css.includes(".ct-grid-v53 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }"), "데스크톱 5열 · 모바일 2열");
+});
+
+
+// ================= v5.4: 유튜브 · 네이버 블로그 링크 제품 추출 + SSRF 방어 =================
+
+t("v5.4 유튜브 URL 판별·정규화: watch · youtu.be · shorts · m.youtube.com → canonical watch + oEmbed URL", () => {
+  for (const u of [
+    "https://www.youtube.com/watch?v=S8IONpriO9Y&t=12s&list=PL1",
+    "https://youtube.com/watch?v=S8IONpriO9Y",
+    "https://m.youtube.com/watch?v=S8IONpriO9Y&feature=share",
+    "https://youtu.be/S8IONpriO9Y?si=abc",
+    "youtu.be/S8IONpriO9Y",
+    "https://youtube.com/shorts/S8IONpriO9Y?feature=share",
+    "https://m.youtube.com/shorts/S8IONpriO9Y",
+  ]) {
+    const r = resolveInput(u);
+    assert.equal(r.fromUrl, true, u);
+    assert.equal(r.allowed, true, u);
+    assert.equal(r.needsFetch, true, u);
+    assert.equal(r.service, "youtube", u);
+    assert.equal(r.reason, "youtube", u);
+    assert.equal(r.videoId, "S8IONpriO9Y", u);
+    assert.equal(r.cleanUrl, "https://www.youtube.com/watch?v=S8IONpriO9Y", u);
+    assert.equal(r.query, "", u);
+    assert.ok(r.oembedUrl.startsWith("https://www.youtube.com/oembed?url="), u);
+    assert.ok(decodeURIComponent(r.oembedUrl).includes("https://www.youtube.com/watch?v=S8IONpriO9Y"), u);
+    assert.ok(r.oembedUrl.endsWith("&format=json"), u);
+  }
+  assert.equal(parseYouTubeUrl("https://youtu.be/S8IONpriO9Y").videoKind, "short");
+  assert.equal(parseYouTubeUrl("https://www.youtube.com/shorts/S8IONpriO9Y").videoKind, "shorts");
+  assert.equal(parseYouTubeUrl("https://www.youtube.com/watch?v=S8IONpriO9Y").videoKind, "watch");
+});
+
+t("v5.4 유튜브 잘못된 링크·SSRF 시도는 거부 (비디오 ID 없음 · 포트 · 계정 · 가짜 호스트 · 내부 IP)", () => {
+  assert.equal(parseYouTubeUrl("https://www.youtube.com/watch?v=bad"), null);
+  assert.equal(parseYouTubeUrl("https://www.youtube.com/watch"), null);
+  assert.equal(parseYouTubeUrl("https://www.youtube.com/@somechannel"), null);
+  assert.equal(parseYouTubeUrl("https://www.youtube.com/feed/subscriptions"), null);
+  assert.equal(parseYouTubeUrl("https://youtube.com:8443/watch?v=S8IONpriO9Y"), null);
+  assert.equal(parseYouTubeUrl("https://user:pass@youtube.com/watch?v=S8IONpriO9Y"), null);
+  assert.equal(parseYouTubeUrl("https://youtube.com.evil.example/watch?v=S8IONpriO9Y"), null);
+  assert.equal(parseYouTubeUrl("https://evil.example/youtube.com/watch?v=S8IONpriO9Y"), null);
+  assert.equal(parseYouTubeUrl("http://127.0.0.1/watch?v=S8IONpriO9Y"), null);
+  assert.equal(parseYouTubeUrl("https://www.youtube.com/watch?v=S8IONpriO9Y%0d%0aX"), null);
+  for (const u of [
+    "https://www.youtube.com/watch?v=bad&q=x", "https://youtube.com:8443/watch?v=S8IONpriO9Y",
+    "https://user:pass@youtube.com/watch?v=S8IONpriO9Y", "https://www.youtube.com.evil.com/watch?v=S8IONpriO9Y",
+    "http://127.0.0.1/watch?v=S8IONpriO9Y", "https://youtube.com/feed/subscriptions",
+  ]) {
+    const r = resolveInput(u);
+    assert.equal(r.allowed, false, u);
+    assert.equal(r.needsFetch, false, u);
+  }
+});
+
+t("v5.4 네이버 블로그 URL 판별·정규화: blog.naver.com/m.blog/blog.me/PostView → m.blog.naver.com fetch", () => {
+  for (const u of [
+    "https://blog.naver.com/holpi37/224212269794",
+    "https://blog.naver.com/holpi37/224212269794?utm_source=share&trackingCode=x",
+    "https://m.blog.naver.com/holpi37/224212269794",
+    "https://blog.me/holpi37/224212269794",
+    "https://blog.naver.com/PostView.naver?blogId=holpi37&logNo=224212269794&redirect=1",
+    "blog.naver.com/holpi37/224212269794",
+  ]) {
+    const r = resolveInput(u);
+    assert.equal(r.fromUrl, true, u);
+    assert.equal(r.allowed, true, u);
+    assert.equal(r.needsFetch, true, u);
+    assert.equal(r.service, "blog", u);
+    assert.equal(r.reason, "naver-blog", u);
+    assert.equal(r.blogId, "holpi37", u);
+    assert.equal(r.logNo, "224212269794", u);
+    assert.equal(r.fetchUrl, "https://m.blog.naver.com/holpi37/224212269794", u);
+    assert.equal(r.cleanUrl, "https://blog.naver.com/holpi37/224212269794", u);
+    assert.equal(r.query, "", u);
+  }
+  for (const u of [
+    "https://blog.naver.com/holpi37", "https://blog.naver.com/holpi37/abc", "https://m.blog.naver.com:444/holpi37/224212269794",
+    "https://user:pass@blog.naver.com/holpi37/224212269794", "https://blog.naver.com.evil.com/holpi37/224212269794",
+    "http://192.168.0.10/holpi37/224212269794", "https://blog.naver.com/../../etc/passwd",
+  ]) {
+    const r = resolveInput(u);
+    assert.equal(r.allowed, false, u);
+    assert.equal(r.needsFetch, false, u);
+  }
+  assert.equal(linkServiceOf("https://youtu.be/S8IONpriO9Y"), "youtube");
+  assert.equal(linkServiceOf("https://blog.naver.com/holpi37/224212269794"), "blog");
+  assert.equal(linkServiceOf("https://www.coupang.com/vp/products/123"), null);
+});
+
+t("v5.4 SSRF 방어: isSafePublicHost · isAllowedLinkFetchUrl · isAllowedBlogFetchUrl", () => {
+  for (const h of ["localhost", "127.0.0.1", "10.0.0.5", "172.16.0.1", "172.31.255.255", "192.168.0.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1", "8.8.8.8", "[::1]", "::1", "::ffff:127.0.0.1", "foo.local", "metadata.google.internal", "a.internal"]) {
+    assert.equal(isSafePublicHost(h), false, h);
+  }
+  for (const h of ["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "blog.naver.com", "m.blog.naver.com", "blog.me"]) assert.equal(isSafePublicHost(h), true, h);
+  assert.equal(isAllowedLinkFetchUrl("https://www.youtube.com/oembed?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DS8IONpriO9Y&format=json"), true);
+  assert.equal(isAllowedLinkFetchUrl("http://169.254.169.254/latest/meta-data"), false);
+  assert.equal(isAllowedLinkFetchUrl("https://m.blog.naver.com:444/holpi37/224212269794"), false);
+  assert.equal(isAllowedLinkFetchUrl("https://user@youtube.com/watch?v=S8IONpriO9Y"), false);
+  assert.equal(isAllowedLinkFetchUrl("file:///etc/passwd"), false);
+  assert.equal(isAllowedLinkFetchUrl("ftp://youtube.com/watch?v=S8IONpriO9Y"), false);
+  assert.equal(isAllowedBlogFetchUrl("https://m.blog.naver.com/holpi37/224212269794"), true);
+  assert.equal(isAllowedBlogFetchUrl("https://blog.naver.com/holpi37/224212269794"), true);
+  assert.equal(isAllowedBlogFetchUrl("https://blog.naver.com.evil.com/holpi37/224212269794"), false);
+  assert.equal(isAllowedBlogFetchUrl("http://m.blog.naver.com/holpi37/224212269794"), false);
+  assert.equal(isAllowedBlogFetchUrl("https://youtube.com/watch?v=S8IONpriO9Y"), false);
+  assert.equal(isAllowedBlogFetchUrl("https://m.blog.naver.com/../etc/passwd"), false);
+});
+
+t("v5.4 cleanLinkTitle: 리뷰·언박싱·내돈내산·해시태그·괄호·기간/개수 수식 제거 (제품명은 보존)", () => {
+  assert.equal(cleanLinkTitle("갤럭시 S26 울트라 내돈내산 1주일 솔직후기 #광고"), "갤럭시 S26 울트라");
+  assert.equal(cleanLinkTitle("에어팟 프로 3 언박싱 리뷰"), "에어팟 프로 3");
+  assert.equal(cleanLinkTitle("에어팟 프로 3 한달 써보니, 장점7가지 단점4가지 총 정리!"), "에어팟 프로 3");
+  assert.equal(cleanLinkTitle("[협찬][광고] 다이슨 에어랩 (신형) 비교 리뷰"), "다이슨 에어랩");
+  assert.ok(cleanLinkTitle("다이슨 에어랩 비교 리뷰 | 뷰티로그").startsWith("다이슨 에어랩"), "파이프 뒤 채널명은 제품 매칭을 방해하지 않음");
+  assert.equal(cleanLinkTitle("Sony WH-1000XM6 언박싱 리뷰"), "Sony WH-1000XM6");
+  assert.equal(cleanLinkTitle("에어프라이어 추천 솔직 후기"), "에어프라이어");
+  assert.equal(cleanLinkTitle("갤럭시 S26 울트라 : 실제 사용기"), "갤럭시 S26 울트라");
+  assert.equal(cleanLinkTitle("#광고 #내돈내산"), "");
+  assert.equal(cleanLinkTitle("   "), "");
+});
+
+t("v5.4 linkCandidates: 제목 노이즈 제거 → 983개 제품 후보 매칭 (예: 갤럭시 S26 울트라 · 에어팟 프로 3)", () => {
+  const a = linkCandidates(snap, "갤럭시 S26 울트라 내돈내산 1주일 솔직후기 #광고");
+  assert.equal(a.candidates.length, 1, JSON.stringify(a.candidates));
+  assert.equal(a.candidates[0].slug, "galaxy-s26-ultra");
+  assert.equal(a.candidates[0].name, "삼성 갤럭시 S26 울트라");
+  assert.ok(a.candidates[0].score >= MATCH_USABLE_SCORE);
+  const b = linkCandidates(snap, "에어팟 프로 3 언박싱 리뷰");
+  assert.equal(b.candidates.length, 1, JSON.stringify(b.candidates));
+  assert.equal(b.candidates[0].slug, "airpods-pro-3");
+  assert.equal(b.candidates[0].name, "애플 에어팟 프로 3");
+  for (const q of [
+    "에어팟 프로 3 한달 써보니, 장점7가지 단점4가지 총 정리!",
+    "역사상 가장 뛰어난 무선 이어폰 : 애플 에어팟 프로3 / 오목교 전자상가",
+  ]) {
+    const r = linkCandidates(snap, q);
+    assert.equal(r.candidates.length, 1, q + " → " + JSON.stringify(r.candidates));
+    assert.equal(r.candidates[0].slug, "airpods-pro-3", q);
+  }
+  const c = linkCandidates(snap, "갤럭시 S26 울트라 : 실제 사용기");
+  assert.equal(c.candidates[0].slug, "galaxy-s26-ultra");
+  const d = linkCandidates(snap, "갤럭시 S26 울트라 실사용 후기와 자급제 공동구매 가격 비교");
+  assert.equal(d.candidates[0].slug, "galaxy-s26-ultra");
+  assert.equal(linkCandidates(snap, "Sony WH-1000XM6 언박싱 리뷰").candidates[0].slug, "sony-wh-1000xm6");
+  const e = linkCandidates(snap, "다이슨 에어랩 1주일 사용 후기");
+  assert.equal(e.candidates.length, 1, JSON.stringify(e.candidates));
+  assert.equal(e.candidates[0].slug, "dyson-airwrap");
+});
+
+t("v5.4 linkCandidates: 여러 제품 비교 제목은 선택 목록 후보, 액세서리·무관한 제목은 가짜 매칭 0", () => {
+  const multi = linkCandidates(snap, "갤럭시 S26 울트라 vs 아이폰 18 프로 맥스 비교");
+  const slugs = multi.candidates.map((x) => x.slug);
+  assert.ok(slugs.includes("galaxy-s26-ultra") && slugs.includes("iphone-18-pro-max"), slugs.join(","));
+  assert.equal(slugs[0], "galaxy-s26-ultra", "제목에 먼저 나온 제품이 앞에");
+  assert.equal(linkCandidates(snap, "갤럭시 S26 울트라 케이스 리뷰").candidates.length, 0, "케이스 액세서리 가드");
+  assert.equal(linkCandidates(snap, "오늘 점심 뭐 먹지 리뷰").candidates.length, 0, "무관한 제목은 후보 0");
+  assert.equal(linkCandidates(snap, "#광고").candidates.length, 0);
+});
+
+await ta("v5.4 fetchYouTubeMeta: oEmbed 모의 응답 → 제목·채널 파싱 + 6시간 캐시", async () => {
+  store.clear();
+  let calledUrl = "";
+  globalThis.fetch = async (u) => {
+    calledUrl = String(u);
+    return new Response(JSON.stringify({ title: "에어팟 프로 3 한달 써보니, 장점7가지 단점4가지 총 정리!", author_name: "발품파는남자", author_url: "https://www.youtube.com/@발품파는남자", thumbnail_url: "https://i.ytimg.com/vi/S8IONpriO9Y/hqdefault.jpg", provider_name: "YouTube" }), { status: 200, headers: { "Content-Type": "application/json; charset=utf-8" } });
+  };
+  const meta = await fetchYouTubeMeta("https://youtu.be/S8IONpriO9Y?si=test");
+  assert.equal(meta.ok, true);
+  assert.equal(meta.service, "youtube");
+  assert.equal(meta.title, "에어팟 프로 3 한달 써보니, 장점7가지 단점4가지 총 정리!");
+  assert.equal(meta.channel, "발품파는남자");
+  assert.equal(meta.videoId, "S8IONpriO9Y");
+  assert.equal(meta.canonicalUrl, "https://www.youtube.com/watch?v=S8IONpriO9Y");
+  assert.ok(meta.thumbnailUrl.startsWith("https://i.ytimg.com/"));
+  assert.equal(meta.cached, false);
+  assert.ok(calledUrl.startsWith("https://www.youtube.com/oembed?url=") && calledUrl.endsWith("&format=json"), calledUrl);
+  assert.ok(calledUrl.includes(encodeURIComponent("https://www.youtube.com/watch?v=S8IONpriO9Y")), calledUrl);
+  const again = await fetchYouTubeMeta("https://www.youtube.com/watch?v=S8IONpriO9Y");
+  assert.equal(again.cached, true);
+  assert.equal(again.title, meta.title);
+  const { candidates } = linkCandidates(snap, meta.title);
+  assert.equal(candidates.length, 1);
+  assert.equal(candidates[0].slug, "airpods-pro-3");
+});
+
+await ta("v5.4 fetchYouTubeMeta: 실패(404·429·타임아웃·리다이렉트·비JSON)는 지어내지 않고 이유를 반환", async () => {
+  store.clear();
+  globalThis.fetch = async () => new Response("Not Found", { status: 404, headers: { "Content-Type": "text/plain" } });
+  assert.equal((await fetchYouTubeMeta("https://www.youtube.com/watch?v=S8IONpriO9Y")).reason, "not-found");
+  store.clear();
+  globalThis.fetch = async () => new Response("slow down", { status: 429 });
+  assert.equal((await fetchYouTubeMeta("https://www.youtube.com/watch?v=S8IONpriO9Y")).reason, "rate-limited");
+  store.clear();
+  globalThis.fetch = async () => { const e = new Error("aborted"); e.name = "AbortError"; throw e; };
+  assert.equal((await fetchYouTubeMeta("https://www.youtube.com/watch?v=S8IONpriO9Y")).reason, "timeout");
+  store.clear();
+  globalThis.fetch = async () => new Response(null, { status: 302, headers: { Location: "http://127.0.0.1/secret" } });
+  assert.equal((await fetchYouTubeMeta("https://www.youtube.com/watch?v=S8IONpriO9Y")).reason, "redirect");
+  store.clear();
+  globalThis.fetch = async () => new Response("<html>not json</html>", { status: 200, headers: { "Content-Type": "text/html" } });
+  assert.equal((await fetchYouTubeMeta("https://www.youtube.com/watch?v=S8IONpriO9Y")).ok, false);
+  store.clear();
+  globalThis.fetch = async () => new Response(JSON.stringify({ title: "" }), { status: 200, headers: { "Content-Type": "application/json" } });
+  assert.equal((await fetchYouTubeMeta("https://www.youtube.com/watch?v=S8IONpriO9Y")).reason, "no-title");
+  assert.equal((await fetchYouTubeMeta("https://vimeo.com/12345")).reason, "invalid");
+  assert.equal((await fetchYouTubeMeta("https://youtube.com:8443/watch?v=S8IONpriO9Y")).reason, "invalid");
+});
+
+await ta("v5.4 fetchNaverBlogMeta: blog.naver.com → m.blog.naver.com fetch · og:title 파싱 + 캐시", async () => {
+  store.clear();
+  const called = [];
+  globalThis.fetch = async (u) => {
+    called.push(String(u));
+    return new Response('<html><head><meta property="og:title" content="갤럭시 S26 울트라 : 실제 사용기"/><title>갤럭시 S26 울트라 : 실제 사용기 : 네이버 블로그</title></head></html>', { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
+  };
+  const meta = await fetchNaverBlogMeta("https://blog.naver.com/holpi37/224212269794?utm_source=x");
+  assert.equal(meta.ok, true);
+  assert.equal(meta.service, "blog");
+  assert.equal(meta.title, "갤럭시 S26 울트라 : 실제 사용기");
+  assert.equal(meta.source, "og:title");
+  assert.equal(meta.canonicalUrl, "https://blog.naver.com/holpi37/224212269794");
+  assert.equal(meta.fetchUrl, "https://m.blog.naver.com/holpi37/224212269794");
+  assert.equal(called[0], "https://m.blog.naver.com/holpi37/224212269794");
+  assert.equal(meta.cached, false);
+  const again = await fetchNaverBlogMeta("https://m.blog.naver.com/holpi37/224212269794");
+  assert.equal(again.cached, true);
+  assert.equal(called.length, 1, "두 번째는 캐시 hit");
+  const { candidates } = linkCandidates(snap, meta.title);
+  assert.equal(candidates.length, 1);
+  assert.equal(candidates[0].slug, "galaxy-s26-ultra");
+  store.clear(); called.length = 0;
+  const pv = await fetchNaverBlogMeta("https://blog.naver.com/PostView.naver?blogId=holpi37&logNo=224212269794");
+  assert.equal(pv.ok, true);
+  assert.equal(called[0], "https://m.blog.naver.com/holpi37/224212269794");
+  store.clear(); called.length = 0;
+  const bm = await fetchNaverBlogMeta("https://blog.me/holpi37/224212269794");
+  assert.equal(bm.ok, true);
+  assert.equal(called[0], "https://m.blog.naver.com/holpi37/224212269794");
+  store.clear();
+  globalThis.fetch = async () => new Response('<html><head><title>에어팟 프로 3 언박싱 리뷰 : 네이버 블로그</title></head></html>', { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
+  const fb = await fetchNaverBlogMeta("https://blog.naver.com/holpi37/224212269794");
+  assert.equal(fb.ok, true);
+  assert.equal(fb.title, "에어팟 프로 3 언박싱 리뷰");
+  assert.equal(fb.source, "title");
+  assert.equal(linkCandidates(snap, fb.title).candidates[0].slug, "airpods-pro-3");
+});
+
+await ta("v5.4 fetchNaverBlogMeta: 차단·리다이렉트 실패·타임아웃·로그인 페이지는 정직한 실패", async () => {
+  store.clear();
+  globalThis.fetch = async () => new Response("Forbidden", { status: 403, headers: { "Content-Type": "text/html" } });
+  let r = await fetchNaverBlogMeta("https://blog.naver.com/holpi37/224212269794");
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, "blocked");
+  store.clear();
+  globalThis.fetch = async () => new Response(null, { status: 302, headers: { Location: "https://evil.example/phish" } });
+  r = await fetchNaverBlogMeta("https://blog.naver.com/holpi37/224212269794");
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, "redirect");
+  store.clear();
+  let hop = 0;
+  globalThis.fetch = async () => {
+    hop++;
+    if (hop === 1) return new Response(null, { status: 302, headers: { Location: "https://m.blog.naver.com/holpi37/224212269794?redirect=1" } });
+    return new Response('<html><head><meta property="og:title" content="갤럭시 S26 울트라 : 실제 사용기"/></head></html>', { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
+  };
+  r = await fetchNaverBlogMeta("https://blog.naver.com/holpi37/224212269794");
+  assert.equal(r.ok, true);
+  assert.equal(hop, 2, "같은 블로그 호스트 리다이렉트는 따라감");
+  store.clear();
+  globalThis.fetch = async () => { const e = new Error("aborted"); e.name = "AbortError"; throw e; };
+  r = await fetchNaverBlogMeta("https://blog.naver.com/holpi37/224212269794");
+  assert.equal(r.reason, "timeout");
+  store.clear();
+  globalThis.fetch = async () => new Response('<html><head><title>NAVER 로그인</title></head></html>', { status: 200, headers: { "Content-Type": "text/html" } });
+  r = await fetchNaverBlogMeta("https://blog.naver.com/holpi37/224212269794");
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, "login");
+  store.clear();
+  globalThis.fetch = async () => new Response('<html><head><title>잠시만요</title></head></html>', { status: 200, headers: { "Content-Type": "text/html" } });
+  r = await fetchNaverBlogMeta("https://blog.naver.com/holpi37/224212269794");
+  assert.equal(r.ok, false);
+  assert.ok(["blocked", "no-title"].includes(r.reason), r.reason);
+  assert.equal((await fetchNaverBlogMeta("https://example.com/abc/123")).reason, "invalid");
+});
+
+await ta("v5.4 fetchNaverBlogMeta: 없는 글 안내(MobileErrorView.naver)로 같은 호스트 리다이렉트 → no-title 정직 실패", async () => {
+  store.clear();
+  let hop = 0;
+  globalThis.fetch = async (u) => {
+    hop++;
+    if (hop === 1) return new Response(null, { status: 302, headers: { Location: "/MobileErrorView.naver?errorType=displayMessage&msg=no-blog" } });
+    return new Response('<html><head><meta property="og:title" content="네이버 블로그"/></head></html>', { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
+  };
+  const r = await fetchNaverBlogMeta("https://blog.naver.com/zzqqxxnoexist999/999999999999");
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, "no-title");
+  assert.equal(hop, 2, "같은 호스트의 없는 글 안내는 따라가 제목 없음으로 정직 처리");
+});
+
+t("v5.4 cleanBlogTitle: ' : 네이버 블로그' 꼬리 제거 · 인용부호 정리", () => {
+  assert.equal(cleanBlogTitle("갤럭시 S26 울트라 : 실제 사용기 : 네이버 블로그"), "갤럭시 S26 울트라 : 실제 사용기");
+  assert.equal(cleanBlogTitle("에어팟 프로 3 리뷰 - 네이버 포스트"), "에어팟 프로 3 리뷰");
+  assert.equal(cleanBlogTitle("“갤럭시 S26 울트라”"), "갤럭시 S26 울트라");
+});
+
+t("v5.4 validateLinkSource: from·src 위조 배지 차단", () => {
+  assert.equal(validateLinkSource("youtube", "https://www.youtube.com/watch?v=S8IONpriO9Y").service, "youtube");
+  assert.equal(validateLinkSource("youtube", "https://www.youtube.com/watch?v=S8IONpriO9Y").url, "https://www.youtube.com/watch?v=S8IONpriO9Y");
+  assert.equal(validateLinkSource("blog", "https://blog.naver.com/holpi37/224212269794").service, "blog");
+  assert.equal(validateLinkSource("blog", "https://evil.example/holpi37/224212269794"), null);
+  assert.equal(validateLinkSource("youtube", "https://blog.naver.com/holpi37/224212269794"), null);
+  assert.equal(validateLinkSource("store", "https://www.coupang.com/vp/products/123"), null);
+  assert.equal(validateLinkSource("youtube", "javascript:alert(1)"), null);
+});
+
+t("v5.4 /check 출처 배지: 유튜브·네이버 블로그 라벨 + 원문 링크 + 제목 이스케이프", () => {
+  const yt = renderCheck({ snap, payload: snapshotPayload(snap, snap.items["airpods-pro-3"], { query: "애플 에어팟 프로 3" }), freshness: null, canonical: "x", prices: {}, reviews: null, source: { service: "youtube", url: "https://www.youtube.com/watch?v=S8IONpriO9Y", title: "에어팟 프로 3 한달 써보니 <script>alert(1)</script>" } });
+  assert.ok(yt.includes("ck-src ck-src-youtube") && yt.includes('data-link-source="youtube"'));
+  assert.ok(yt.includes(LINK_SOURCE_LABEL.youtube) && yt.includes('href="https://www.youtube.com/watch?v=S8IONpriO9Y"'));
+  assert.ok(yt.includes("&lt;script&gt;") && !yt.includes("<script>alert(1)</script>"), "제목 HTML 이스케이프");
+  assert.ok(yt.indexOf("class=\"ck-src-row\"") < yt.indexOf("class=\"pdp-hero\""), "배지는 결과 상단");
+  const blog = renderCheck({ snap, payload: snapshotPayload(snap, snap.items["galaxy-s26-ultra"], { query: "삼성 갤럭시 S26 울트라" }), freshness: null, canonical: "x", prices: {}, reviews: null, source: { service: "blog", url: "https://blog.naver.com/holpi37/224212269794", title: "갤럭시 S26 울트라 : 실제 사용기" } });
+  assert.ok(blog.includes("ck-src ck-src-blog") && blog.includes("네이버 블로그에서 확인") && blog.includes('href="https://blog.naver.com/holpi37/224212269794"'));
+  const none = renderCheck({ snap, payload: snapshotPayload(snap, snap.items["airpods-pro-3"], { query: "애플 에어팟 프로 3" }), freshness: null, canonical: "x", prices: {}, reviews: null });
+  assert.ok(!none.includes("ck-src-row") && !none.includes("data-link-source"), "출처 없는 검색에는 배지 없음");
+  const ul = renderCheck({ snap, payload: emptyPayload(snap, "갤럭시 S26 울트라 프로 케이스"), freshness: null, canonical: "x", prices: {}, reviews: null, source: { service: "youtube", url: "https://www.youtube.com/watch?v=S8IONpriO9Y", title: "영상 제목" } });
+  assert.ok(ul.includes("pdp-ul-wrap") && ul.includes('data-link-source="youtube"'), "미등재 상세에도 배지");
+  assert.equal(linkSourceBadge(null), "");
+  assert.equal(linkSourceBadge({ service: "youtube", url: "javascript:alert(1)" }), "");
+  assert.equal(linkSourceBadge({ service: "blog", url: "https://youtube.com/watch?v=S8IONpriO9Y" }), "");
+});
+
+t("v5.4 renderLinkChoices: 후보 여러 개 → 짧은 선택 목록 (출처 배지·원문·정리된 검색어 프리필)", () => {
+  const link = {
+    service: "youtube", url: "https://www.youtube.com/watch?v=S8IONpriO9Y", title: "에어팟 프로 3 vs 갤럭시 버즈 3 프로 비교",
+    channel: "테크채널", thumbnailUrl: "https://i.ytimg.com/vi/S8IONpriO9Y/hqdefault.jpg", cleanedTitle: "에어팟 프로 3 갤럭시 버즈 3 프로",
+    candidates: [
+      { slug: "airpods-pro-3", name: "애플 에어팟 프로 3", category: "무선 이어폰" },
+      { slug: "galaxy-buds-3-pro", name: "삼성 갤럭시 버즈 3 프로", category: "무선 이어폰" },
+    ],
+  };
+  const html = renderLinkChoices({ snap, freshness: null, link });
+  assert.ok(html.includes('<body class="page-verify page-link-choices">'));
+  assert.ok(html.includes("영상에서 찾은 제품 후보 2개") && html.includes("유튜브 영상에서 제품 찾기"));
+  assert.equal((html.match(/data-link-choice=/g) || []).length, 2);
+  assert.ok(html.includes('/check/airpods-pro-3?from=youtube&amp;src=' + encodeURIComponent("https://www.youtube.com/watch?v=S8IONpriO9Y")));
+  assert.ok(html.includes("애플 에어팟 프로 3") && html.includes("삼성 갤럭시 버즈 3 프로"));
+  assert.ok(html.includes('data-link-source="youtube"') && html.includes("유튜브 영상에서 확인") && html.includes("lk-quote-thumb"));
+  assert.ok(html.includes('value="에어팟 프로 3 갤럭시 버즈 3 프로"'), "정리된 검색어로 직접 검색 프리필");
+  const blog = renderLinkChoices({ snap, freshness: null, link: { ...link, service: "blog", url: "https://blog.naver.com/holpi37/224212269794", title: "갤럭시 S26 울트라 vs 아이폰 18 프로 맥스", cleanedTitle: "갤럭시 S26 울트라 아이폰 18 프로 맥스", thumbnailUrl: null, channel: "", candidates: [{ slug: "galaxy-s26-ultra", name: "삼성 갤럭시 S26 울트라", category: "스마트폰" }, { slug: "iphone-18-pro-max", name: "애플 아이폰 18 프로 맥스", category: "스마트폰" }] } });
+  assert.ok(blog.includes("블로그에서 찾은 제품 후보 2개") && blog.includes("네이버 블로그에서 확인") && blog.includes('data-link-source="blog"'));
+  assert.ok(blog.includes("포스팅 제목") && blog.includes('href="https://blog.naver.com/holpi37/224212269794"'));
+});
+
+t("v5.4 renderUrlUnreadable: 블로그·유튜브 실패 문구 정확성", () => {
+  const blog = renderUrlUnreadable({ snap, freshness: null, inputUrl: "https://blog.naver.com/holpi37/224212269794", host: "blog.naver.com", reason: "blocked", service: "blog" });
+  assert.ok(blog.includes("블로그 제목을 자동으로 읽지 못했어요 — 제품명을 직접 입력해 주세요"));
+  assert.ok(blog.includes('data-link-service="blog"') && blog.includes('data-reason="blocked"') && blog.includes("상품명 직접 입력"));
+  const yt = renderUrlUnreadable({ snap, freshness: null, inputUrl: "https://www.youtube.com/watch?v=S8IONpriO9Y", host: "www.youtube.com", reason: "timeout", service: "youtube" });
+  assert.ok(yt.includes("유튜브 영상 정보를 읽지 못했어요 — 제품명을 직접 입력해 주세요") && yt.includes('data-link-service="youtube"'));
+  const store = renderUrlUnreadable({ snap, freshness: null, inputUrl: "https://smartstore.naver.com/a/products/1", host: "smartstore.naver.com", reason: "blocked" });
+  assert.ok(store.includes("링크에서 상품명을 읽지 못했어요 — 상품명을 직접 입력해 주세요") && !store.includes("data-link-service"));
+});
+
+t("v5.4 UI 안내: 검색창 placeholder '제품명 · 스토어/유튜브/블로그 링크' (홈 · /verify · URL 붙여넣기)", () => {
+  const home = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-27T02:00:00Z") });
+  assert.ok(home.includes('placeholder="제품명 · 스토어/유튜브/블로그 링크"'));
+  assert.ok(home.includes("제품명 또는 스토어 · 유튜브 · 블로그 링크를 붙여넣으세요"));
+  const verify = renderVerify({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-27T02:00:00Z") });
+  assert.ok(verify.includes('placeholder="제품명 · 스토어/유튜브/블로그 링크"') && verify.includes('data-vf-paste-url title="유튜브·블로그·스토어 주소를 붙여넣어요"'));
+  const app = fs.readFileSync(path.join(ROOT, "public", "app.js"), "utf8");
+  assert.ok(app.includes('"제품명 · 스토어/유튜브/블로그 링크"') && app.includes("유튜브 링크를 붙여넣었어요") && app.includes("네이버 블로그 링크를 붙여넣었어요"));
+  const css = fs.readFileSync(path.join(ROOT, "public", "styles.css"), "utf8");
+  assert.ok(css.includes(".ck-src {") && css.includes(".ck-src-youtube .ck-src-badge") && css.includes("body.page-link-choices .lk-wrap") && css.includes("html[data-theme=\"dark\"] .ck-src"), "v5.4 배지·선택 목록 CSS(라이트/다크)");
+});
+
+t("v5.4 worker wiring: POST /api/resolve · 링크 후보 분기 · 출처 배지 파라미터 · health link_resolution", () => {
+  const worker = fs.readFileSync(path.join(ROOT, "src", "worker.js"), "utf8");
+  assert.ok(worker.includes('rawPathEarly === "/api/resolve"') && worker.includes("handleResolveApi"));
+  assert.ok(worker.includes("fetchLinkMeta") && worker.includes("linkCandidates(snapshot, meta.title)") && worker.includes("validateLinkSource"));
+  assert.ok(worker.includes("renderLinkChoices") && worker.includes("checkUrlWithSource") && worker.includes("sourceFromRequest"));
+  assert.ok(worker.includes("link_resolution:") && worker.includes("youtube.com/oembed") && worker.includes("m.blog.naver.com"));
+  assert.ok(worker.includes('service: resolved.service || (parsed.allowed ? "store" : null)'));
+  assert.ok(worker.includes("link.candidates.length === 1") && worker.includes("checkUrlWithSource(link.candidates[0].slug, link)"));
+  assert.ok(worker.includes("link.candidates.length > 1") && worker.includes("linkQueryParams(link, { q: link.cleanedTitle })"));
+  assert.ok(worker.includes('if (resolved.reason === "unsupported") return "unsupported";'), "지원하지 않는 링크는 unsupported 사유로 정직 안내");
 });
 
 console.log(`\nUNIT ${passed}/${passed + fails.length} passed`);if (fails.length) { console.log(fails.join("\n")); process.exit(1); }

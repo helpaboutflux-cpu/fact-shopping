@@ -517,7 +517,7 @@
       var hintInitHidden = hint ? hint.hidden : true;
       var scanHost = wrap.querySelector("[data-cart-scan-host]");
       var panes = Array.prototype.slice.call(wrap.querySelectorAll("[data-vf-pane]"));
-      if (form && !form.getAttribute("data-ph-verify")) form.setAttribute("data-ph-verify", (form.querySelector("input[name=q]") || {}).placeholder || "제품명 또는 URL 입력");
+      if (form && !form.getAttribute("data-ph-verify")) form.setAttribute("data-ph-verify", (form.querySelector("input[name=q]") || {}).placeholder || "제품명 · 스토어/유튜브/블로그 링크");
       function setMode(mode) {
         switches.forEach(function (sw) {
           Array.prototype.forEach.call(sw.querySelectorAll("[data-mode-tab]"), function (t) {
@@ -1515,7 +1515,7 @@
       if (navigator.clipboard && navigator.clipboard.readText) {
         navigator.clipboard.readText().then(function (txt) {
           var v = String(txt || "").trim();
-          if (v) { input.value = v; input.focus(); toast("클립보드의 주소를 붙여넣었어요"); }
+          if (v) { input.value = v; input.focus(); toast(/youtu\.be|youtube\.com/i.test(v) ? "유튜브 링크를 붙여넣었어요" : /blog\.naver\.com|blog\.me/i.test(v) ? "네이버 블로그 링크를 붙여넣었어요" : "클립보드의 주소를 붙여넣었어요"); }
           else toast("클립보드가 비어 있어요");
         }).catch(function () { input.focus(); toast("클립보드 읽기 권한이 없어요 — 직접 붙여넣어 주세요"); });
       } else { input.focus(); toast("이 브라우저는 클립보드 읽기를 지원하지 않아요 — 직접 붙여넣어 주세요"); }
