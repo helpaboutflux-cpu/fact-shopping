@@ -5,13 +5,17 @@
 // 가격이 확인되지 않은 항목은 금액을 지어내지 않고 "가격 확인 후 계산"으로 표시합니다.
 import { getItem, isBrandEntry, realRankItems } from "./data.js";
 import { formatWon, priceLinks } from "./price.js";
+import { diagnoseEntityRadar } from "./radar.js";
 
-export const CART_MAX = 10;
+// v5.1: 저장(북마크) + 장바구니 통합 목록 — 최대 20개 (브라우저 localStorage 단일 소스).
+export const CART_MAX = 20;
 export const CART_STORE_KEY = "factbadge.cart.v1";
+export const LEGACY_BOOKMARK_STORE_KEY = "factbadge.v1";
 
-// 예시 장바구니 — 실제 snapshot.json 항목만(고합의 1위 · 저합의/미언급 · 브랜드 항목 조합).
+// 예시 목록 — 실제 snapshot.json 항목만(고합의 1위 · 레이더 경고 · 저합의/미언급 · 브랜드 항목 조합).
 export const EXAMPLE_CART = [
-  "airpods-pro-3",          // 오디오 합의 6/6 · GenRank 1위
+  "airpods-pro-3",          // 오디오 합의 6/6 · GenRank 1위 · 레이더 신호 없음
+  "sony-zv-e10-ii",         // 카메라 · 블로그 인용 3/3(100%) · 글로벌 AI만 추천 (교체 검토)
   "샥즈-오픈런-프로-2",       // 같은 카테고리 · AI 미언급(0/6)
   "galaxy-s26-ultra",       // 스마트폰 합의 6/6 · GenRank 1위
   "갤럭시-z플립8",            // 같은 카테고리 · AI 미언급(0/6)
@@ -106,7 +110,7 @@ export function diagnoseCart(snap, slugs, { prices = {} } = {}) {
         mentioned: null, of: 6, meanRank: null, categoryName: "", catRank: null, catTotal: null,
         categoryKey: null, links: null, cite: null, alts: null, alt: null,
         price: priceOf(prices, slug), altPrice: null, savings: null, savingsPending: false, savingsNote: "가격 확인 후 계산",
-        evidence: [],
+        evidence: [], radar: [],
       };
     }
     const cs = item.consensus || {};
@@ -122,19 +126,21 @@ export function diagnoseCart(snap, slugs, { prices = {} } = {}) {
       cite: (item.citations || [])[0] ? { url: item.citations[0].url, domain: item.citations[0].domain, title: String(item.citations[0].title || item.citations[0].domain || "").slice(0, 100) } : null,
       price: priceOf(prices, item.name),
       alt: null, altPrice: null, savings: null, savingsPending: false, savingsNote: "",
+      // v5.1: 이 제품에 걸린 레이더(편향·거품) 신호 — 카트 판정 이유 옆에 1줄로 통합 표시.
+      radar: item.kind === "product" && !isBrandEntry(item) ? diagnoseEntityRadar(item, snap) : [],
     };
     if (item.kind !== "product") {
       return {
         ...base, verdict: "check", verdictLabel: CART_VERDICT_LABEL.check,
         reason: "제품 항목이 아니어서 장바구니 진단 대상이 아니에요 — 직접 확인해 주세요.",
-        evidence: [], alts: null,
+        evidence: [], alts: null, radar: [],
       };
     }
     if (base.isBrand) {
       return {
         ...base, verdict: "check", verdictLabel: CART_VERDICT_LABEL.check,
         reason: "브랜드 항목은 단일 제품이 아니라 AI 합의·최저가를 매길 수 없어요. 공식몰에서 대표 제품을 직접 확인하세요.",
-        evidence: [`단일 제품이 아닌 브랜드 항목 (AI 6곳 중 ${mentioned}곳 언급)`], alts: null,
+        evidence: [`단일 제품이 아닌 브랜드 항목 (AI 6곳 중 ${mentioned}곳 언급)`], alts: null, radar: [],
       };
     }
     const alt = altFor(snap, item);

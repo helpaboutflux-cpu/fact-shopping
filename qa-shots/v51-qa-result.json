@@ -1,0 +1,464 @@
+{
+  "passed": 90,
+  "total": 90,
+  "ttfb_ms": {
+    "/": 68.5,
+    "/explore": 67.9,
+    "/check/sony-zv-e10-ii": 45.1,
+    "/check/airpods-pro-3": 47.2,
+    "/radar": 57.5,
+    "/cart": 43.5
+  },
+  "results": [
+    {
+      "name": "HTTP / 200",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "홈 첫 HTML visible text ≥ 1,800자",
+      "ok": true,
+      "detail": "8484자"
+    },
+    {
+      "name": "홈 첫 HTML genrank.com 원문 링크 ≥ 10개",
+      "ok": true,
+      "detail": "59개"
+    },
+    {
+      "name": "홈: 저장·장바구니 통합 '내 목록' 단일 섹션 (분할 카드 0)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "홈: 상단 헤더 단일 진입점 (저장 아이콘 제거 · 내 목록 1개)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "홈: 단일 토글 버튼 (data-bookmark-toggle 0)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "홈: 오늘의 AI 반전 리포트 3건",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "홈: 카테고리별 AI 1위 표(16) · 팩트 점수 기준 · FAQ 7",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "/api/health version 5.1.0 · radar integrated · cart unified/20/legacy_redirect",
+      "ok": true,
+      "detail": "v5.1.0 radar={'page': '/radar', 'source': 'snapshot.json', 'citation_buckets': ['ugc', 'shop', 'video', 'other'], 'cards': ['citation', 'engine', 'contrast', 'volatility'], 'integrated': '/check/{slug}#radar-check', 'entity_diagnosis': 'diagnoseEntityRadar', 'volatility_min_steps': 10} cart.unified=True"
+    },
+    {
+      "name": "/saved → 301 Location /cart",
+      "ok": true,
+      "detail": "301 → https://factbadge.helpaboutflux.workers.dev/cart"
+    },
+    {
+      "name": "/saved 최종 도착 = 통합 내 목록 페이지",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Sony ZV-E10 II 200 · #radar-check flagged 2개",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Sony: 블로그 인용 100% + 글로벌 AI만 추천 + 실제 도메인/엔진 근거",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Sony: genrank 원문 링크 + 출처 표기 + 근거 원문",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Sony: #radar-check 위치 = 최저가 박스 아래 · 점수 분석 위",
+      "ok": true,
+      "detail": "10522 < 13326 < 15877"
+    },
+    {
+      "name": "Sony: 단일 담기 토글 1개 · 북마크 토글 0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "에어팟 프로 3 200 · #radar-check clean",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "에어팟: 경고 항목 0 (억지 신호 없음)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "샥즈 오픈런 프로 2: 데이터 부족 정직 안내 (limited)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "이케아(브랜드): 레이더 진단 제외 안내",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "클리오 킬래쉬: 국내 AI만 추천 + 3개 신호",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "/explore 200 · 단일 토글 · 하트/북마크 0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "/explore: 실제 신호 제품에만 레이더 태그 (1개 이상, 24개 카드 전부는 아님)",
+      "ok": true,
+      "detail": "tags=14"
+    },
+    {
+      "name": "/cart 200 · 통합 내 목록 (data-unified-list · 저장+장바구니 안내)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "/cart 예시: 6개 (유지 2 · 교체 검토 3 · 직접 확인 필요 1) · 레이더 1줄 · 1클릭 교체 3개",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "/cart: 레이더 근거 링크 → /check/sony-zv-e10-ii#radar-check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "/radar 200 · 상단 통합 안내 문구",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "/radar: 모든 항목 메인 링크 → /check/{slug}#radar-check",
+      "ok": true,
+      "detail": "items=31"
+    },
+    {
+      "name": "/radar: 기존 실측 통계·원문 링크·방법론 유지",
+      "ok": true,
+      "detail": "genrank=108"
+    },
+    {
+      "name": "TTFB < 200ms (홈 · explore · check flagged/clean · radar · cart)",
+      "ok": true,
+      "detail": "/=68.5ms · /explore=67.9ms · /check/sony-zv-e10-ii=45.1ms · /check/airpods-pro-3=47.2ms · /radar=57.5ms · /cart=43.5ms"
+    },
+    {
+      "name": "desktop Sony: 가로 오버플로 0",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "desktop Sony: #radar-check 강한 경고 카드 2개 렌더",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop Sony: 화면 문구 (제목 · 한 줄 결론 · 왜 주의 · 인용 도메인 · 원문 링크)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop Sony: 단일 담기 토글 1개 (북마크 하트 0)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop Sony: 깨진 이미지 0",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "desktop Sony: PDP 담기 토글 → 담김 + 헤더 배지 1",
+      "ok": true,
+      "detail": "담김"
+    },
+    {
+      "name": "desktop Sony: 콘솔 오류 0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop 에어팟: clean 안내 렌더 (경고 0)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop 에어팟: 가로 오버플로 0",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "desktop 에어팟: 단일 토글 1개 · 북마크 0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop 에어팟: 깨진 이미지 0",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "desktop 에어팟: 콘솔 오류 0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop /explore: 가로 오버플로 0",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "desktop /explore: 헤더 단일 '내 목록' 진입점 (중복 0)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop /explore: 카드마다 단일 담기 토글 · 찜 하트 0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop /explore: 실제 신호 카드에만 1개 태그 · 깨끗한 카드는 태그 0",
+      "ok": true,
+      "detail": "tagged=12/24 ex=['블로그 인용 60%', '블로그 인용 50%', '+10계단 급등']"
+    },
+    {
+      "name": "desktop /explore: 담기 토글 ON → 담김 · 배지 1",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop /explore: 담기 토글 OFF → 담기 · 배지 숨김",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop /explore: 깨진 이미지 0",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "desktop /explore: 콘솔 오류 0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "마이그레이션: 저장 2 + 장바구니 2 → 중복 제거 3개 (airpods 중복 1회)",
+      "ok": true,
+      "detail": "['airpods-pro-3', 'sony-zv-e10-ii', 'torriden-serum']"
+    },
+    {
+      "name": "마이그레이션: 기존 bookmarks 비움 · 체크리스트(checks) 보존",
+      "ok": true,
+      "detail": "{'checks': {'k': [True, False]}}"
+    },
+    {
+      "name": "마이그레이션: 헤더 배지 3 · 현재 페이지의 담긴 카드 버튼 담김 상태",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "마이그레이션: 기존 저장 제품(Sony)이 상세 페이지에서 담김으로 표시 (배지 3)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "마이그레이션 후 /cart → 통합 목록 3개 자동 진단 (기존 저장 항목 사라지지 않음)",
+      "ok": true,
+      "detail": "https://factbadge.helpaboutflux.workers.dev/cart?items=airpods-pro-3,sony-zv-e10-ii,torriden-serum"
+    },
+    {
+      "name": "마이그레이션 후 /cart: 콘솔 오류 0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop /cart(예시): 통합 내 목록 · 6개 판정 (유지 2 · 교체 검토 3 · 확인 1)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop /cart(예시): Sony 레이더 경고 1줄 통합 (블로그 인용 100% 외 1개)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop /cart(예시): 가로 오버플로 0",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "desktop /cart: 예시 목록 불러오기 → 내 목록 ?items= 자동 진단 · 6개 유지",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop /cart: 통합 목록 컨트롤 (공유 · 비우기 · 담긴 상품 6/20)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop /cart: 스크린샷 뷰포트 안에 통합 목록 제목·요약·Sony 레이더 경고가 함께 보임",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop /cart: 스크린샷 시점 가로 오버플로 0",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "desktop /cart: 깨진 이미지 0",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "desktop /cart: 1클릭 교체 → URL 교체 + 재진단 (canon-eos-r50-2)",
+      "ok": true,
+      "detail": "https://factbadge.helpaboutflux.workers.dev/cart?items=airpods-pro-3,canon-eos-r50-2,%EC%83%A5%EC%A6%88-%EC%98%A4%ED%94%88%EB%9F%B0-%ED%94%8"
+    },
+    {
+      "name": "desktop /cart: 콘솔 오류 0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop /radar: 첫 항목 링크가 /check/{slug}#radar-check",
+      "ok": true,
+      "detail": "/check/sony-zv-e10-ii#radar-check"
+    },
+    {
+      "name": "desktop /radar: 항목 클릭 → 제품 상세 #radar-check 도착",
+      "ok": true,
+      "detail": "https://factbadge.helpaboutflux.workers.dev/check/sony-zv-e10-ii#radar-check"
+    },
+    {
+      "name": "desktop /saved → 통합 /cart 도착",
+      "ok": true,
+      "detail": "https://factbadge.helpaboutflux.workers.dev/cart"
+    },
+    {
+      "name": "mobile 390 Sony: 가로 오버플로 0",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "mobile 390 Sony: 전체 스크롤 후 가로 오버플로 0",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "mobile 390 Sony: #radar-check flagged 2개 + 단일 토글",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile 390 Sony: 깨진 이미지 0",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "mobile 390 Sony: 콘솔 오류 0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile 390 /: 첫 화면 가로 오버플로 0",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "mobile 390 /: 전체 스크롤 후 가로 오버플로 0",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "mobile 390 /: 깨진 이미지 0",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "mobile 390 home: 상단 5탭 + 단일 내 목록 진입점 + 대표 카드 + 반전 리포트",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile 390 /explore: 첫 화면 가로 오버플로 0",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "mobile 390 /explore: 전체 스크롤 후 가로 오버플로 0",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "mobile 390 /explore: 깨진 이미지 0",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "mobile 390 explore: 카드 2열 · 단일 담기 토글 · 북마크 0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile 390 /cart: 첫 화면 가로 오버플로 0",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "mobile 390 /cart: 전체 스크롤 후 가로 오버플로 0",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "mobile 390 /cart: 깨진 이미지 0",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "mobile 390 cart: 예시 통합 목록 6개 + 레이더 1줄",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile 390 /radar: 첫 화면 가로 오버플로 0",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "mobile 390 /radar: 전체 스크롤 후 가로 오버플로 0",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "mobile 390 /radar: 깨진 이미지 0",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "mobile 390: 콘솔 오류 0",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

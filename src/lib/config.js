@@ -8,7 +8,7 @@ export const SITE = {
   grBase: "https://www.genrank.com/ko-kr",
   grApiDocs: "https://www.genrank.com/api/v2/docs.md",
   grApiPage: "https://www.genrank.com/data/api",
-  version: "5.0.0",
+  version: "5.1.0",
   apiVersion: "2.0.0",
   tagline: "AI 6곳 합의 순위와 인용 출처, 가격 비교까지 — 광고 없는 제품 검증",
   description:
@@ -18,15 +18,16 @@ export const SITE = {
   zipName: "factbadge-extension-v1.0.0.zip",
 };
 
-export const ASSET_V = "50";
+export const ASSET_V = "51";
 
+// v5.1: 저장·장바구니 통합 — 상단 헤더의 단일 진입점(아이콘 1개 + 숫자 배지 1개, /cart)으로 정리하고
+// 내비게이션 탭에서는 중복되는 장바구니 항목을 제거했습니다.
 export const NAV = [
   { href: "/", label: "홈", id: "home" },
   { href: "/verify", label: "검증", id: "verify" },
   { href: "/explore", label: "둘러보기", id: "explore" },
   { href: "/ranking", label: "순위", id: "ranking" },
   { href: "/radar", label: "레이더", id: "radar" },
-  { href: "/cart", label: "장바구니", id: "cart" },
 ];
 
 // v4 home hero title category chip: label · real GenRank category · line-art illustration.

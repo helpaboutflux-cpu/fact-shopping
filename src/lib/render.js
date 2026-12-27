@@ -14,7 +14,7 @@ import {
   factScoreForItem, factScoreForUnlisted, priceAmountsForCategory,
   FACT_SCORE_VERSION, FACT_SCORE_WEIGHTS, FACT_SCORE_PART_ORDER, FACT_SCORE_TOTAL,
 } from "./score.js";
-import { buildRadar, radarHighlights, CITATION_BUCKETS } from "./radar.js";
+import { buildRadar, radarHighlights, classifyCitationDomain, diagnoseEntityRadar, entityRadarTag, CITATION_BUCKETS } from "./radar.js";
 import { diagnoseCart, EXAMPLE_CART, CART_MAX, cartQuery, parseCartSlugs, CART_VERDICT_LABEL } from "./cart.js";
 
 export { esc };
@@ -44,8 +44,7 @@ function topbar(active) {
     <a class="brand" href="/" aria-label="팩트쇼핑 홈"><span class="brand-mark">${brandIcon(20)}</span><span class="brand-name">팩트쇼핑</span></a>
     <div class="topbar-right">
       <nav class="nav" aria-label="주요 메뉴">${links}</nav>
-      <a class="topbar-ic topbar-saved" href="/saved" data-saved-link aria-label="저장한 제품" title="저장한 제품"${active === "saved" ? ' aria-current="page"' : ""}>${icon("bookmarks", "", 20)}<span class="topbar-badge" data-saved-count-badge hidden>0</span></a>
-      <a class="topbar-ic topbar-cart" href="/cart" data-cart-link aria-label="장바구니 팩트 진단" title="장바구니 팩트 진단"${active === "cart" ? ' aria-current="page"' : ""}>${icon("cart", "", 20)}<span class="topbar-badge" data-cart-count-badge hidden>0</span></a>
+      <a class="topbar-ic topbar-cart topbar-list" href="/cart" data-cart-link data-unified-link aria-label="내 목록 — 저장·장바구니 통합" title="내 목록 — 저장·장바구니 통합"${active === "cart" || active === "saved" ? ' aria-current="page"' : ""}>${icon("cart", "", 20)}<span class="topbar-list-lbl">내 목록</span><span class="topbar-badge" data-cart-count-badge hidden>0</span></a>
       <button class="topbar-ic topbar-theme" type="button" data-theme-toggle aria-label="다크 모드 전환" aria-pressed="false" title="다크 모드"><span class="ic-moon">${icon("moon", "", 19)}</span><span class="ic-sun">${icon("sun", "", 19)}</span></button>
     </div>
   </div></header>`;
@@ -81,10 +80,18 @@ function gnSrc(snap, itemOrLinks, { kinds = "eq", cls = "", week = null } = {}) 
   return `<p class="gn-src${cls ? " " + cls : ""}" data-gn-src><span class="gn-src-tag">출처: GenRank.com · ${esc(wk)}</span>${links ? `<span class="gn-src-links">${links}</span>` : ""}</p>`;
 }
 
-// v5.0: 전 페이지 카드·상세 공용 ‘+ 장바구니 진단 담기’ 버튼 (localStorage · 로그인 불필요).
-function cartAddBtn(it, { cls = "" } = {}) {
+// v5.1: 저장(북마크)과 장바구니를 합친 단일 토글 버튼 — 한 번 누르면 내 목록에 담기/빼기 (localStorage · 로그인 불필요).
+function cartAddBtn(it, { cls = "", label = "담기", aria = null } = {}) {
   const cat = it.categoryLabel || (it.category && it.category.name) || "";
-  return `<button class="cart-add${cls ? " " + cls : ""}" type="button" data-cart-add data-cart-slug="${esc(it.slug)}" data-cart-name="${esc(it.name)}" data-cart-cat="${esc(cat)}" aria-label="${esc(it.name)} 장바구니 진단에 담기">+ 장바구니 담기</button>`;
+  const off = label || "담기";
+  return `<button class="cart-add${cls ? " " + cls : ""}" type="button" data-cart-add data-cart-slug="${esc(it.slug)}" data-cart-name="${esc(it.name)}" data-cart-cat="${esc(cat)}" aria-pressed="false" aria-label="${esc(aria || `${it.name} 내 목록에 담기`)}"><span class="cart-add-txt" data-cart-add-txt data-off-label="${esc(off)}" data-on-label="담김">${esc(off)}</span></button>`;
+}
+
+// v5.1: 카드용 절제된 레이더 태그 — 실제 신호가 걸린 제품에만 가장 중요한 1개(shortLabel)를, 없으면 아무것도 붙이지 않습니다.
+function radarTagHtml(it, { cls = "" } = {}) {
+  const sig = entityRadarTag(it);
+  if (!sig) return "";
+  return `<span class="radar-tag radar-tag-${esc(sig.level)}${cls ? " " + cls : ""}" data-radar-tag="${esc(sig.kind)}" data-radar-level="${esc(sig.level)}" title="${esc(sig.headline)}">${esc(sig.shortLabel)}</span>`;
 }
 
 function footer(snap) {
@@ -312,12 +319,14 @@ function consensusPill(it) {
 }
 
 function itemCard(it, prices, { rank, snap = null } = {}) {
+  const rtag = radarTagHtml(it);
   return `<article class="item-card" data-item="${esc(it.slug)}" data-kind="${esc(it.kind)}">
     <div class="ic-top">
       ${rank ? `<span class="ic-rank">${rank}위</span>` : ""}
       <span class="ic-cat">${esc(KIND_LABEL[it.kind] || "제품")} · ${esc(it.category?.name || "")}</span>
     </div>
     <h3 class="ic-name"><a class="ic-link" href="${esc(checkPath(it.slug))}">${esc(it.name)}</a></h3>
+    ${rtag ? `<div class="ic-tag-row">${rtag}</div>` : ""}
     <div class="ic-cons">${consensusPill(it)}</div>
     <div class="ic-foot">
       ${slotFor(it, prices, { size: "ps-sm" })}
@@ -374,6 +383,7 @@ function rankRow(it, prices, rank, peers = [], snap = null) {
     <div class="rr-body">
       <a class="rr-name" href="${esc(checkPath(it.slug))}">${esc(it.name)}</a>
       <span class="rr-meta">${esc(it.category?.name || "")} · AI ${cs.of || 6}곳 가운데 ${cs.mentioned ?? 0}곳 언급${cs.meanRank !== null && cs.meanRank !== undefined ? ` · 평균 ${cs.meanRank}위` : ""}</span>
+      ${radarTagHtml(it, { cls: "rr-radar" })}
       <span class="rr-scores">${factScoreChip(factScoreForItem(it, prices, peers))}</span>
       ${snap ? gnSrc(snap, it, { kinds: "ec", cls: "gn-src-sm" }) : ""}
     </div>
@@ -396,6 +406,7 @@ function podiumHtml(items, prices, snap = null) {
         <span class="podium-cat">${esc(it.category?.name || "")}${it.category?.rank ? ` ${it.category.rank}위` : ""}</span>
       </div>
       <h3 class="podium-name"><a href="${esc(checkPath(it.slug))}">${esc(it.name)}</a></h3>
+      ${radarTagHtml(it, { cls: "podium-radar" })}
       <div class="podium-cons">${consensusPill(it)}</div>
       <div class="podium-score">${factScoreChip(factScoreForItem(it, prices, items))}</div>
       <div class="podium-slot">${slotFor(it, prices, { size: "ps-sm" })}</div>
@@ -1015,6 +1026,7 @@ function featuredResultCard(snap, prices = {}, reviews = null) {
   const cite = (it.citations && it.citations[0]) || null;
   const wk = weekOf(snap, { weekLabel: snap.meta.week_label });
   const verdictTxt = verdictComment({ consensus: cs, category: cat, trend: it.trend || [], isBrand: false, name: it.name }, fs);
+  const rtag = radarTagHtml(it);
   const reasonBits = [
     cs.mentioned === 6 ? `AI 6곳 만장일치 ${cs.mentioned}/${cs.of || 6}` : `AI ${cs.of || 6}곳 가운데 ${cs.mentioned ?? 0}곳 언급`,
     cs.meanRank !== null && cs.meanRank !== undefined ? `평균 ${cs.meanRank}위` : "",
@@ -1033,6 +1045,7 @@ function featuredResultCard(snap, prices = {}, reviews = null) {
             <p class="hv-feat-cat">${esc(cat.name || "제품")}${cat.rank ? ` · GenRank ${esc(String(cat.rank))}위 / ${esc(String(cat.total || ""))}개 중` : ""}</p>
             <h2 class="hv-feat-name"><a href="${esc(checkPath(it.slug))}">${esc(it.name)}</a></h2>
             <p class="hv-feat-reason">${esc(reasonBits.join(" · "))}</p>
+            ${rtag ? `<p class="hv-feat-tagrow">${rtag}<a class="hv-feat-taglink" href="${esc(checkPath(it.slug))}#radar-check">편향·거품 진단 보기</a></p>` : ""}
             <p class="hv-feat-verdict">${esc(verdictTxt)}</p>
           </div>
           <div class="hv-feat-score">
@@ -1051,8 +1064,7 @@ function featuredResultCard(snap, prices = {}, reviews = null) {
         <div class="hv-actions" data-featured-actions>
           <a class="btn btn-ok" href="${esc(priceHref)}" target="_blank" rel="noopener" data-action="price">최저가 판매처 열기 ${icon("arrowUpRight", "", 14)}</a>
           ${alt ? `<a class="btn btn-ghost" href="${esc(checkPath(alt.slug))}" data-action="alt">대체 1위 비교하기 · ${esc(alt.name)} ${icon("arrowRight", "", 14)}</a>` : `<a class="btn btn-ghost" href="/ranking" data-action="alt">대체 1위 비교하기 ${icon("arrowRight", "", 14)}</a>`}
-          <button class="btn btn-ghost hv-save-btn" type="button" data-bookmark-toggle data-bm-slug="${esc(it.slug)}" data-bm-name="${esc(it.name)}" data-bm-cat="${esc(cat.name || "")}" data-bm-score="${sc.text === null ? "" : esc(sc.text)}" aria-pressed="false"><span class="bm-ic-off">${icon("bookmarks", "", 15)}</span><span class="bm-ic-on">${icon("bookmarkCheck", "", 15)}</span><span data-bm-label data-off-label="관심 상품 저장 · 가격 변동 추적" data-on-label="저장됨 · 가격 변동 추적 중">관심 상품 저장 · 가격 변동 추적</span></button>
-          ${cartAddBtn(it, { cls: "cart-add-sm" })}
+          ${cartAddBtn(it, { cls: "hv-save-btn cart-add-sm", label: "내 목록에 담기", aria: `${it.name} 내 목록에 담기 · 가격 변동 추적` })}
         </div>
         ${gnSrc(snap, it, { kinds: "eqc" })}
       </article>
@@ -1073,7 +1085,7 @@ function homeRadarReport(snap, now = Date.now()) {
       <h3 class="hv-radar-name"><a href="${esc(checkPath(it.slug))}">${esc(it.name)}</a></h3>
       <ul class="hv-radar-evid">${evid}</ul>
       <p class="hv-radar-why">${esc(h.why)}</p>
-      <div class="hv-radar-acts"><a class="hv-radar-more" href="${esc(checkPath(it.slug))}">상세 검증 ${icon("arrowRight", "", 13)}</a>${cartAddBtn(it, { cls: "cart-add-sm" })}</div>
+      <div class="hv-radar-acts"><a class="hv-radar-more" href="${esc(checkPath(it.slug))}#radar-check">편향·거품 진단 보기 ${icon("arrowRight", "", 13)}</a>${cartAddBtn(it, { cls: "cart-add-sm" })}</div>
       ${gnSrc(snap, it, { kinds: "eq", cls: "gn-src-sm" })}
     </article>`;
   }).join("");
@@ -1091,41 +1103,31 @@ function homeRadarReport(snap, now = Date.now()) {
   </section>`;
 }
 
-// 홈 — 다시 찾아올 이유: 내 저장 목록 · 장바구니 팩트 진단 (localStorage · 로그인 불필요 · 팝업 금지).
+// 홈 — 다시 찾아올 이유: 저장·장바구니를 합친 '내 목록' 하나 (localStorage · 로그인 불필요 · 팝업 금지).
 function homeReturnSection(snap, prices = {}) {
   const quickItems = [];
   const addQuick = (it) => { if (it && !quickItems.some((x) => x.slug === it.slug)) quickItems.push(it); };
   addQuick(featuredItem(snap));
   addQuick(realRankItems(snap, "all").items.find((x) => x.slug !== (quickItems[0] && quickItems[0].slug)) || null);
   addQuick(realRankItems(snap, "all").items[1] || null);
-  const quicks = quickItems.slice(0, 3).map((it) => {
-    const fs = factScoreForItem(it, prices, realRankItems(snap, it.category?.key || "all").items);
-    const sc = scoreShown(fs);
-    return `<button class="hv-quick" type="button" data-bookmark-toggle data-bm-slug="${esc(it.slug)}" data-bm-name="${esc(it.name)}" data-bm-cat="${esc(it.category?.name || "")}" data-bm-score="${sc.text === null ? "" : esc(sc.text)}" aria-pressed="false"><span class="hv-quick-name">${esc(it.name)}</span><span class="hv-quick-st" data-bm-label data-off-label="+ 저장" data-on-label="저장됨">+ 저장</span></button>`;
-  }).join("");
+  const quicks = quickItems.slice(0, 3).map((it) => cartAddBtn(it, { cls: "hv-quick", label: "+ 담기" })).join("");
   const exSlugs = cartQuery(EXAMPLE_CART);
   const exNames = EXAMPLE_CART.map((s) => (getItem(snap, s) || {}).name).filter(Boolean);
-  return `<section class="hv-sec hv-return-sec" id="my-lists" aria-label="내 저장 목록과 장바구니 진단">
+  return `<section class="hv-sec hv-return-sec" id="my-lists" aria-label="내 목록 — 저장·장바구니 통합">
     <div class="v4-shell">
-      <div class="hv-return-grid">
-        <div class="hv-return-card" data-home-saved data-fb-reveal>
-          <div class="hv-return-head"><h2>내 저장 목록</h2><span class="hv-return-count"><strong data-saved-count>0</strong>개</span><a class="hv-return-link" href="/saved">전체 저장 목록 ${icon("arrowRight", "", 13)}</a></div>
-          <p class="hv-return-sub">관심 상품을 저장하면 이 브라우저에 모여 다시 찾아올 수 있어요. 저장한 제품의 가격 변동 이력은 /check 상세의 ‘최저가 흐름’ 그래프에서 확인합니다.</p>
-          <ul class="hv-saved-list" data-home-saved-list hidden></ul>
-          <div class="hv-return-empty" data-home-saved-empty>
-            <p>아직 저장한 제품이 없어요. 아래 인기 제품에서 바로 저장해 보세요.</p>
-            <div class="hv-quick-row">${quicks}</div>
-          </div>
+      <div class="hv-return-card hv-unified" data-home-unified data-unified-list data-fb-reveal>
+        <div class="hv-return-head"><h2>내 목록</h2><span class="hv-return-count"><strong data-cart-count>0</strong>개 담김</span><a class="hv-return-link" href="/cart">내 목록 열기 ${icon("arrowRight", "", 13)}</a></div>
+        <p class="hv-return-sub">저장한 제품과 장바구니를 <strong>하나의 목록</strong>으로 합쳤어요. 담아 둔 상품을 한 번에 팩트 진단해 유지 / 교체 검토 / 직접 확인 필요로 나누고, 같은 카테고리 AI 합의가 더 높은 대체품·실측 최저가 기준 절약액·개별 제품의 편향·거품 신호까지 보여 드려요. 최대 ${CART_MAX}개 · 로그인 불필요 · 이 브라우저에만 저장.</p>
+        <ul class="hv-saved-list" data-home-list hidden></ul>
+        <div class="hv-return-empty" data-home-empty>
+          <p>아직 담긴 상품이 없어요. 인기 제품에서 바로 담아 보세요.</p>
+          <div class="hv-quick-row">${quicks}</div>
         </div>
-        <div class="hv-return-card" data-home-cart data-fb-reveal>
-          <div class="hv-return-head"><h2>장바구니 팩트 진단</h2><span class="hv-return-count"><strong data-cart-count>0</strong>개 담김</span><a class="hv-return-link" href="/cart">장바구니 열기 ${icon("arrowRight", "", 13)}</a></div>
-          <p class="hv-return-sub">담아 둔 상품 여러 개를 한 번에 진단해 유지 / 교체 검토 / 직접 확인 필요로 나누고, 같은 카테고리 AI 합의가 더 높은 대체품과 절약 가능 금액을 보여 드려요. 최대 ${CART_MAX}개 · 로그인 불필요.</p>
-          <div class="hv-cart-cta">
-            <a class="btn btn-ok" href="/cart">장바구니 진단 열기 ${icon("arrowRight", "", 14)}</a>
-            <a class="btn btn-ghost" href="/cart?items=${esc(exSlugs)}">예시 장바구니 진단 보기</a>
-          </div>
-          <p class="hv-return-note">예시 장바구니: ${esc(exNames.join(" · "))} — 모두 실제 스냅샷 항목입니다.</p>
+        <div class="hv-cart-cta">
+          <a class="btn btn-ok" href="/cart">내 목록 진단 열기 ${icon("arrowRight", "", 14)}</a>
+          <a class="btn btn-ghost" href="/cart?items=${esc(exSlugs)}">예시 목록 진단 보기</a>
         </div>
+        <p class="hv-return-note">예시 목록: ${esc(exNames.join(" · "))} — 모두 실제 스냅샷 항목입니다.</p>
       </div>
     </div>
   </section>`;
@@ -1145,6 +1147,7 @@ function homePopularSummary(snap, prices = {}) {
       <div class="hv-pop-body">
         <a class="hv-pop-name" href="${esc(checkPath(it.slug))}">${esc(it.name)}</a>
         <p class="hv-pop-meta">${esc(cat.name || "")} · GenRank ${esc(String(cat.rank ?? "-"))}위/${esc(String(cat.total ?? "-"))} · AI ${cs.of || 6}곳 가운데 ${cs.mentioned ?? 0}곳 언급${cs.meanRank !== null && cs.meanRank !== undefined ? ` · 평균 ${cs.meanRank}위` : ""}</p>
+        ${radarTagHtml(it, { cls: "hv-pop-radar" })}
         ${gnSrc(snap, it, { kinds: "ec", cls: "gn-src-xs" })}
       </div>
       <span class="hv-pop-score">${factScoreChip(fs)}</span>
@@ -1224,9 +1227,9 @@ function homeFaqList(snap) {
     { q: "AI 6곳 합의는 어떤 데이터인가요?", a: `GenRank.com API v2가 매주 측정하는 한국어 색인 AI 6곳의 답변에서 이 제품을 언급한 AI 수(0~6곳), 평균 순위, 1순위 횟수를 계산합니다. 측정 주(${m.week_label || ""})와 개별 제품·질문·카테고리 원문 링크를 모든 카드에 표시합니다.` },
     { q: "팩트 점수 100점은 어떻게 계산하나요?", a: `AI 6곳 합의 ${FACT_SCORE_WEIGHTS.ai}점 + 순위 안정성 ${FACT_SCORE_WEIGHTS.stability}점 + 가격 경쟁력 ${FACT_SCORE_WEIGHTS.price}점 + 실구매 평가 ${FACT_SCORE_WEIGHTS.rating}점입니다. 측정할 수 없는 항목은 숫자를 만들지 않고, 측정 가능한 항목만으로 100점 환산해 잠정으로 표시합니다.` },
     { q: "최저가와 별점은 어디서 가져오나요?", a: "Serper.dev Google Shopping에서 실제 최저가·판매처·상품 사진·평점을 조회합니다(72시간 캐시). 별점이 비어 있으면 상품명 그대로의 Google 검색 유기 결과 중 해당 제품과 일치하는 쇼핑몰·상품 페이지의 리치 스니펫 별점만 사용하고, 둘 다 없으면 ‘별점 없음’으로 표시합니다. 가짜 가격·가짜 별점은 만들지 않습니다." },
-    { q: "AI 거품·편향 탐지기(/radar)는 무엇을 보여 주나요?", a: `같은 스냅샷(${m.week_label || ""})에서 인용 출처 편중(블로그·커뮤니티 비중), 국내 AI와 글로벌 AI의 의견 불일치, 카테고리 1~3위인데 AI 언급이 적은 제품, 4주 순위 급변동을 자동 계산해 근거 수치와 원문 링크로 보여 줍니다.` },
-    { q: "장바구니 팩트 진단(/cart)은 어떻게 쓰나요?", a: `전 페이지 카드와 상세의 ‘+ 장바구니 담기’로 최대 ${CART_MAX}개 상품을 담으면, 한 번에 유지 / 교체 검토 / 직접 확인 필요로 진단하고 같은 카테고리 AI 합의가 더 높은 대체품과 절약 가능 금액을 보여 줍니다. 가격이 확인되지 않은 항목은 금액을 지어내지 않고 ‘가격 확인 후 계산’으로 표시합니다.` },
-    { q: "저장한 제품과 장바구니는 어디에 저장되나요?", a: "계정·로그인 없이 이 브라우저의 localStorage에만 저장됩니다(factbadge.v1 북마크 · factbadge.cart.v1 장바구니). 서버로 보내지 않으며, 장바구니 진단 결과는 ?items=주소로 공유할 수 있습니다." },
+    { q: "AI 거품·편향 탐지기(/radar)는 무엇을 보여 주나요?", a: `같은 스냅샷(${m.week_label || ""})에서 인용 출처 편중(블로그·커뮤니티 비중), 국내 AI와 글로벌 AI의 의견 불일치, 카테고리 1~3위인데 AI 언급이 적은 제품, 4주 순위 급변동을 자동 계산해 근거 수치와 원문 링크로 보여 줍니다. 개별 제품 상세(/check/{slug})에도 그 제품에 걸린 신호를 ‘이 제품의 편향·거품 진단’(#radar-check) 블록으로 통합해 보여 줍니다.` },
+    { q: "내 목록·장바구니 팩트 진단(/cart)은 어떻게 쓰나요?", a: `저장한 제품과 장바구니를 하나의 ‘내 목록’으로 합쳤습니다. 카드와 상세의 ‘담기’ 버튼으로 최대 ${CART_MAX}개 상품을 담으면, 한 번에 유지 / 교체 검토 / 직접 확인 필요로 진단하고 같은 카테고리 AI 합의가 더 높은 대체품·절약 가능 금액·개별 제품의 편향·거품 신호 1줄을 함께 보여 줍니다. 가격이 확인되지 않은 항목은 금액을 지어내지 않고 ‘가격 확인 후 계산’으로 표시합니다.` },
+    { q: "저장한 제품과 장바구니는 어디에 저장되나요?", a: "계정·로그인 없이 이 브라우저의 localStorage(factbadge.cart.v1)에만 저장됩니다. 업데이트 전 저장(북마크) 항목(factbadge.v1.bookmarks)은 자동으로 읽어 중복 없이 내 목록에 합칩니다. 서버로 보내지 않으며, 진단 결과는 ?items=주소로 공유할 수 있습니다." },
   ];
 }
 
@@ -1302,27 +1305,10 @@ export function renderHome({ snap, freshness, simQuery = "", prices = {}, review
   });
 }
 
-export function renderSaved({ snap, freshness, simQuery = "" }) {
-  const body = `<div class="wrap page-wrap page-saved">
-    ${banner(freshness, simQuery)}
-    <header class="page-head">
-      <p class="eyebrow">저장함</p>
-      <h1>저장한 제품</h1>
-      <p class="lede">제품 검증 결과에서 <strong>저장</strong>한 제품을 이 브라우저에서 다시 봅니다. 저장 목록은 서버로 보내지 않습니다.</p>
-    </header>
-    <ul class="saved-list" data-saved-list></ul>
-    <div class="saved-empty" data-saved-empty>
-      <p class="kicker">저장한 제품이 없어요</p>
-      <p>제품 검증 결과의 <strong>저장</strong> 버튼을 누르면 여기에 모여요.</p>
-      <div class="cta-row"><a class="btn btn-ok" href="/verify">제품 검증하기 ${icon("arrowRight", "", 14)}</a><a class="btn btn-ghost" href="/ranking">순위 보기</a></div>
-    </div>
-  </div>`;
-  return layout({
-    snap,
-    title: "저장한 제품 | 팩트쇼핑",
-    description: `제품 검증 결과에서 저장(북마크)한 제품을 이 브라우저에서 다시 봅니다. 장바구니 팩트 진단으로 한 번에 비교할 수도 있어요. 출처: GenRank.com · ${snap.meta.week_label}.`,
-    canonical: `${SITE.base}/saved`, ogImage: `${SITE.base}/og/saved.png`, active: "saved", body, bodyClass: "page-saved",
-  });
+// v5.1: /saved 는 Worker가 /cart 로 301 리다이렉트합니다(기존 북마크·SEO 호환).
+// 호환용으로 직접 호출되면 저장+장바구니 통합 '내 목록' 화면을 그대로 렌더합니다.
+export function renderSaved({ snap, freshness, simQuery = "", items = "", prices = {}, hydrate = null }) {
+  return renderCart({ snap, freshness, simQuery, items, prices, hydrate });
 }
 
 export function renderVerify({ snap, freshness, simQuery = "", prices = {}, now = Date.now(), hydrate = null }) {
@@ -1425,15 +1411,16 @@ function shopCard(it, prices, peers = [], index = null, snap = null) {
   const idx = index === null || index === undefined ? "" : String(index).padStart(2, "0");
   const brandEntry = isBrandEntry(it);
   const priceHtml = brandEntry ? brandSlot(it.name, { size: "ps-sm" }) : shopPriceBlock(it, price);
+  const rtag = radarTagHtml(it);
   return `<article class="shop-card" data-item="${esc(it.slug)}" data-kind="product" data-cat="${esc(it.category?.key || "")}" data-thumb="${live ? "live" : "placeholder"}" data-fb-reveal>
     <div class="sc-media">
       <a class="sc-thumb" href="${esc(href)}" aria-label="${esc(it.name)} 검증 결과 보기" tabindex="-1">${shopThumb(it, price)}</a>
       ${idx ? `<span class="sc-idx" aria-hidden="true">${idx}</span>` : ""}
-      <button class="sc-wish" type="button" data-bookmark-toggle data-bm-slug="${esc(it.slug)}" data-bm-name="${esc(it.name)}" data-bm-cat="${esc(cat)}" data-bm-score="${sc.text === null ? "" : esc(sc.text)}" aria-pressed="false" aria-label="${esc(it.name)} 찜하기"><span class="bm-ic-off">${icon("heart", "", 17)}</span><span class="bm-ic-on">${icon("heart", "", 17)}</span></button>
     </div>
     <div class="sc-body">
       <div class="sc-top"><span class="sc-cat">${esc(cat)}</span>${factScoreChip(fs, { compact: true })}</div>
       <h3 class="sc-name"><a href="${esc(href)}">${esc(it.name)}</a></h3>
+      ${rtag ? `<div class="sc-tagrow">${rtag}</div>` : ""}
       <div class="sc-foot">${priceHtml}</div>
       ${brandEntry ? `<p class="sc-meta">AI ${mentioned}/${of} 언급</p>` : shopMeta(it, price)}
       <div class="sc-acts">${cartAddBtn(it, { cls: "cart-add-sm" })}</div>
@@ -1516,7 +1503,7 @@ function exploreTop4Html(snap, tab, prices) {
     const cat = it.categoryLabel || (it.category && it.category.name) || "";
     return `<li class="rk-card" data-fb-reveal data-rank-item="${esc(it.slug)}" data-rank="${i + 1}">
       <div class="rk-head"><span class="rk-n"><span class="rk-idx">${String(i + 1).padStart(2, "0")}</span><span class="sr-only">${i + 1}위</span></span><span class="rk-score"><strong>${sc.text === null ? "-" : esc(sc.text)}</strong>점</span></div>
-      <a class="rk-body" href="${esc(checkPath(it.slug))}">${v4Thumb(it, priceEntry(prices, it.name), 40)}<span class="rk-info"><span class="rk-name">${esc(it.name)}</span>${cat ? `<span class="rk-cat">${esc(cat)}</span>` : ""}</span></a>
+      <a class="rk-body" href="${esc(checkPath(it.slug))}">${v4Thumb(it, priceEntry(prices, it.name), 40)}<span class="rk-info"><span class="rk-name">${esc(it.name)}</span>${cat ? `<span class="rk-cat">${esc(cat)}</span>` : ""}${radarTagHtml(it, { cls: "rk-radar" })}</span></a>
       <div class="rk-foot">${cartAddBtn(it, { cls: "cart-add-xs" })}${gnSrc(snap, it, { kinds: "e", cls: "gn-src-xs" })}</div>
     </li>`;
   }).join("");
@@ -2323,7 +2310,6 @@ function pdpMedia(p, price, cat, scoreStr) {
       ${live
         ? `<img class="pdp-photo-img" src="${esc(img)}" alt="${esc(p.name)} 상품 사진" decoding="async" referrerpolicy="no-referrer" fetchpriority="high" data-fb-mono="${esc(ch)}">`
         : `<span class="pdp-mono" aria-hidden="true">${esc(ch)}</span><span class="pdp-ph-ic" aria-hidden="true">${icon(GROUP_ICON[p.group] || "bagCheck", "", 44)}</span>`}
-      <button class="bm-toggle bm-icon" type="button" data-bookmark-toggle data-bm-slug="${esc(p.slug)}" data-bm-name="${esc(p.name)}" data-bm-cat="${esc(cat.name || "")}" data-bm-score="${esc(scoreStr)}" aria-pressed="false" aria-label="${esc(p.name)} 찜하기"><span class="bm-ic-off">${icon("heart", "", 19)}</span><span class="bm-ic-on">${icon("heart", "", 19)}</span><span class="sr-only" data-bm-label>저장</span></button>
     </figure>
     <div class="pdp-media-bar">
       <p class="pdp-media-src">${esc(srcNote)}</p>
@@ -2579,6 +2565,54 @@ function factScoreFragment(factScore) {
   return `<div class="fact-score-frag" data-frag="factscore">${factScoreBlock(factScore)}</div>`;
 }
 
+// ---------- v5.1: 제품 상세에 통합된 AI 편향·거품 진단 (#radar-check) ----------
+function pdpRadarCheckHtml(p, snap) {
+  const week = p.weekLabel || (snap && snap.meta && snap.meta.week_label) || "";
+  const brand = !!(p.isBrand || isBrandName(p.name));
+  const kicker = `<p class="pdp-radar-kicker">AI 거품·편향 진단</p><h2 class="pdp-radar-title" id="radar-check-title">이 제품의 편향·거품 진단</h2>`;
+  if (brand) {
+    return `<section class="pdp-radar is-brand" id="radar-check" data-radar-check="brand" data-radar-count="0" data-fb-reveal aria-labelledby="radar-check-title">
+      <div class="pdp-radar-head">${kicker}</div>
+      <p class="pdp-radar-clean"><span>브랜드 항목은 단일 제품이 아니어서 AI 거품·편향 진단 대상에서 제외돼요.</span></p>
+    </section>`;
+  }
+  const signals = diagnoseEntityRadar(p, snap);
+  const cs = p.consensus || null;
+  const of = (cs && cs.of) || 6;
+  const mentioned = cs && cs.mentioned !== null && cs.mentioned !== undefined ? Number(cs.mentioned) : null;
+  if (!signals.length) {
+    const limited = !cs || mentioned === null || mentioned === 0;
+    const citeCount = Array.isArray(p.citations) ? p.citations.length : 0;
+    const detail = limited
+      ? (!cs || mentioned === null
+        ? "AI 6곳 합의 데이터가 부족해 편향 여부를 단정하기 어려워요."
+        : `AI ${of}곳 모두 이 제품을 언급하지 않았어요(0/${of}) — 데이터가 적어 편향 여부를 단정하기 어려워요${citeCount ? "" : " · 인용 URL 없음"}.`)
+      : "AI 합의와 인용 출처가 고른 편이에요";
+    return `<section class="pdp-radar is-${limited ? "limited" : "clean"}" id="radar-check" data-radar-check="${limited ? "limited" : "clean"}" data-radar-count="0" data-fb-reveal aria-labelledby="radar-check-title">
+      <div class="pdp-radar-head">${kicker}</div>
+      <p class="pdp-radar-clean"><span class="pdp-radar-ok" aria-hidden="true">${icon("shieldCheck", "", 15)}</span><strong>${limited ? "데이터가 적어 편향 여부를 단정하기 어려워요" : "특이 편향 신호 없음"}</strong><span> · ${esc(detail)}</span></p>
+      <p class="pdp-radar-foot">같은 기준으로 전체 제품을 보려면 <a href="/radar">AI 거품·편향 탐지기</a>에서 확인하세요. 출처: GenRank.com · ${esc(week)}</p>
+    </section>`;
+  }
+  const items = signals.map((s) => `<li class="pdp-radar-item is-${esc(s.level)}" data-radar-kind="${esc(s.kind)}" data-radar-level="${esc(s.level)}">
+      <div class="pdp-radar-item-head">
+        <span class="pdp-radar-tag">${esc(s.shortLabel)}</span>
+        <p class="pdp-radar-headline">${esc(s.headline)}</p>
+      </div>
+      <p class="pdp-radar-detail">${esc(s.detail)}</p>
+      <ul class="pdp-radar-evid">${(s.evidence || []).map((e) => `<li>${esc(e)}</li>`).join("")}</ul>
+      <p class="pdp-radar-src">${s.sourceUrl ? `근거 원문: <a href="${esc(s.sourceUrl)}" target="_blank" rel="noopener">GenRank.com에서 보기 ${icon("arrowUpRight", "", 12)}</a> · ` : ""}출처: GenRank.com · ${esc(week)}</p>
+    </li>`).join("");
+  return `<section class="pdp-radar is-flagged" id="radar-check" data-radar-check="flagged" data-radar-count="${signals.length}" data-fb-reveal aria-labelledby="radar-check-title">
+    <div class="pdp-radar-head">
+      ${kicker}
+      <p class="pdp-radar-lede">GenRank.com ${esc(week)} 실측에서 이 제품에 걸린 신호 ${signals.length}개를 근거와 함께 보여 드려요. 구매 전에 꼭 확인하세요.</p>
+    </div>
+    <ul class="pdp-radar-list">${items}</ul>
+    <p class="pdp-radar-foot">같은 기준을 전체 제품에 적용한 리포트는 <a href="/radar">AI 거품·편향 탐지기</a>에서 볼 수 있어요. 출처: GenRank.com · ${esc(week)}</p>
+  </section>`;
+}
+
 function productDetailV4({ snap, p, factScore, prices, reviews }) {
   const cat = p.category || {};
   const brand = !!(p.isBrand || isBrandName(p.name));
@@ -2607,7 +2641,8 @@ function productDetailV4({ snap, p, factScore, prices, reviews }) {
         </div>
         ${ckHeroHtml(factScore, p)}
         ${ckPriceBar(p, prices, reviews)}
-        <div class="pdp-cart-row" data-pdp-cart-row>${cartAddBtn({ slug: p.slug, name: p.name, category: p.category }, { cls: "cart-add-pdp" })}<a class="pdp-cart-link" href="/cart">장바구니 팩트 진단 ${icon("arrowRight", "", 13)}</a></div>
+        <div class="pdp-cart-row" data-pdp-cart-row>${cartAddBtn({ slug: p.slug, name: p.name, category: p.category }, { cls: "cart-add-pdp", label: "내 목록에 담기" })}<a class="pdp-cart-link" href="/cart">내 목록 · 팩트 진단 ${icon("arrowRight", "", 13)}</a></div>
+        ${pdpRadarCheckHtml(p, snap)}
       </div>
     </div>
     ${ckAnalyzeFragment({ p, fs: factScore, prices, reviews })}
@@ -2674,7 +2709,7 @@ export function renderCheck({ snap, payload: p, freshness, simQuery = "", canoni
           <p class="eyebrow"><span><span class="kind-tag">${esc(KIND_LABEL[p.kind] || "제품")}</span> · ${esc(p.category.name)} · ${esc(p.editionLabel || "")}</span></p>
           <h1>${esc(p.name)}</h1>
         </div>
-        ${canBookmark ? `<button class="bm-toggle" type="button" data-bookmark-toggle data-bm-slug="${esc(p.slug)}" data-bm-name="${esc(p.name)}" data-bm-cat="${esc(p.category.name || "")}" data-bm-score="${esc(bmScore)}" aria-pressed="false" aria-label="${esc(p.name)} 저장"><span class="bm-ic-off">${icon("bookmarks", "", 16)}</span><span class="bm-ic-on">${icon("bookmarkCheck", "", 16)}</span><span class="bm-txt" data-bm-label>저장</span></button>` : ""}
+        ${canBookmark ? cartAddBtn({ slug: p.slug, name: p.name, category: p.category }, { cls: "cart-add-sm", label: "내 목록에 담기" }) : ""}
       </div>
       <p class="lede">${esc(p.blurb || `${esc(p.category.name)} 카테고리에서 GenRank.com이 매주 측정한 AI 6곳의 합의 순위와 인용 출처입니다.`)}</p>
       ${canBookmark ? `<div hidden data-recent-product data-slug="${esc(p.slug)}" data-name="${esc(p.name)}" data-cat="${esc(p.category.key || "")}" data-cat-name="${esc(p.category.name || "")}"></div>` : ""}
@@ -2729,15 +2764,16 @@ function radarItemHtml(snap, cardId, it) {
   } else if (cardId === "contrast") {
     extra = `<p class="rd-contrast-badge">GenRank ${esc(String(it.catRank))}위 / ${esc(String(it.catTotal))}개 중 · AI ${esc(String(it.mentioned))}/${esc(String(it.of))}곳 언급${it.why ? ` · ${esc(it.why)}` : ""}</p>`;
   }
+  const detailHref = `${checkPath(it.slug)}#radar-check`;
   return `<li class="rd-item" data-item="${esc(it.slug)}" data-radar-item="${esc(cardId)}">
     <div class="rd-item-head">
-      <a class="rd-item-name" href="${esc(checkPath(it.slug))}">${esc(it.name)}</a>
+      <a class="rd-item-name" href="${esc(detailHref)}">${esc(it.name)}</a>
       <span class="rd-item-cat">${esc(cat)}</span>
     </div>
     <ul class="rd-evid">${evid}</ul>
     ${extra}
     <div class="rd-item-acts">
-      <a class="btn btn-ghost btn-sm" href="${esc(checkPath(it.slug))}">상세 검증 ${icon("arrowRight", "", 13)}</a>
+      <a class="btn btn-ghost btn-sm" href="${esc(detailHref)}">상세 검증 ${icon("arrowRight", "", 13)}</a>
       ${cartAddBtn(it, { cls: "cart-add-sm" })}
     </div>
     ${gnSrc(snap, it, { kinds: "eqc", cls: "gn-src-sm" })}
@@ -2792,6 +2828,7 @@ export function renderRadar({ snap, freshness, simQuery = "" }) {
       <p class="rd-eyebrow"><span class="rd-eyebrow-rule" aria-hidden="true"></span>AI 거품·편향 탐지기<span class="rd-sep" aria-hidden="true">·</span><span>출처: <a href="${SITE.grBase}" target="_blank" rel="noopener">GenRank.com</a> · ${esc(m.edition_label)}</span></p>
       <h1 class="rd-h1">AI가 추천한 이유를, 데이터로 뜯어봤어요.</h1>
       <p class="rd-lede">GenRank.com API v2가 매주 측정한 <strong>개별 제품 ${esc(String(radar.totalReal))}개 · 인용 URL ${esc(String(radar.citeTotal))}건 · AI 엔진 6곳</strong>의 실제 응답에서 자동 계산한 반전 사실입니다. 이 서비스가 아니면 발견하기 어려운 인용 출처 편중, 국내·글로벌 AI 의견 불일치, 고순위·저합의 제품, 4주 순위 급변동을 근거 수치와 원문 링크로 공개합니다.</p>
+      <p class="rd-integrated-note" data-radar-integrated>${icon("info", "", 15)}<span>개별 제품 상세 화면에도 같은 진단이 통합돼 있어요 — 아래 제품을 누르면 <a href="/check/sony-zv-e10-ii#radar-check">제품 상세의 진단(#radar-check)</a>으로 바로 이동합니다.</span></p>
     </header>
     <ul class="rd-stats" aria-label="탐지기 요약 통계">${stats}</ul>
     <nav class="rd-toc" aria-label="탐지기 목차">${radar.cards.map((c) => `<a href="#radar-${esc(c.id)}">${esc(c.kicker)}</a>`).join("")}</nav>
@@ -2840,11 +2877,16 @@ function cartItemHtml(snap, it) {
       <div class="ct-item-top"><span class="ct-verdict is-check">${esc(it.verdictLabel)}</span><span class="ct-cat">목록에 없는 slug</span></div>
       <h3 class="ct-name">${esc(it.name)}</h3>
       <p class="ct-reason">${esc(it.reason)}</p>
-      <div class="ct-acts"><button class="ct-remove" type="button" data-cart-remove="${esc(it.slug)}">${icon("trash", "", 14)} 장바구니에서 빼기</button></div>
+      <div class="ct-acts"><button class="ct-remove" type="button" data-cart-remove="${esc(it.slug)}">${icon("trash", "", 14)} 내 목록에서 빼기</button></div>
     </li>`;
   }
   const item = getItem(snap, it.slug);
   const alt = it.alt;
+  const radar = Array.isArray(it.radar) ? it.radar : [];
+  const radarTop = radar[0] || null;
+  const radarHtml = radarTop
+    ? `<p class="ct-radar is-${esc(radarTop.level)}" data-ct-radar="${esc(radarTop.kind)}" data-ct-radar-count="${radar.length}"><span class="ct-radar-k">편향·거품 진단</span><strong class="ct-radar-tag">${esc(radarTop.shortLabel)}${radar.length > 1 ? ` 외 ${radar.length - 1}개` : ""}</strong><span class="ct-radar-txt">— ${esc(radarTop.headline)}</span><a class="ct-radar-link" href="${esc(checkPath(it.slug))}#radar-check">근거 보기 ${icon("arrowRight", "", 11)}</a></p>`
+    : "";
   const altHtml = alt
     ? `<div class="ct-alt">
         <p class="kicker">같은 카테고리 AI 합의 1순위</p>
@@ -2862,6 +2904,7 @@ function cartItemHtml(snap, it) {
     </div>
     <h3 class="ct-name"><a href="${esc(checkPath(it.slug))}">${esc(it.name)}</a></h3>
     <p class="ct-reason">${esc(it.reason)}</p>
+    ${radarHtml}
     <ul class="ct-evid">${(it.evidence || []).map((e) => `<li>${esc(e)}</li>`).join("")}</ul>
     <div class="ct-grid">
       <div class="ct-now"><p class="kicker">${it.isBrand ? "브랜드 항목" : "지금 담은 상품"}</p><p class="ct-now-price">${cartPriceHtml(it.price)}</p></div>
@@ -2896,7 +2939,7 @@ function cartDiagnosisHtml({ snap, diag, isExample = false }) {
         <li class="is-review"><span>교체 검토</span><strong>${s.review}</strong></li>
         <li class="is-check"><span>직접 확인 필요</span><strong>${s.check}</strong></li>
       </ul>
-      <p class="ct-sum-note">판정 기준: AI 6곳 중 5곳 이상 언급 → 유지 · 같은 카테고리 AI 합의 1순위가 더 높으면 → 교체 검토 · 그 밖에는 직접 확인 필요. 현재 최저가가 확인된 상품 ${s.knownPriceItems}개.</p>
+      <p class="ct-sum-note">판정 기준: AI 6곳 중 5곳 이상 언급 → 유지 · 같은 카테고리 AI 합의 1순위가 더 높으면 → 교체 검토 · 그 밖에는 직접 확인 필요. 각 항목에 편향·거품 신호가 걸리면 판정 이유 옆에 1줄로 함께 표시합니다. 현재 최저가가 확인된 상품 ${s.knownPriceItems}개.</p>
     </section>
     <ol class="ct-items">${items}</ol>
   </div>`;
@@ -2909,36 +2952,37 @@ export function renderCart({ snap, freshness, simQuery = "", items = "", prices 
   const slugs = isExample ? EXAMPLE_CART.slice() : parsed;
   const diag = diagnoseCart(snap, slugs, { prices });
   const exNames = EXAMPLE_CART.map((s) => (getItem(snap, s) || {}).name).filter(Boolean);
+  const exEntries = EXAMPLE_CART.map((s) => { const it = getItem(snap, s); return { slug: s, name: (it && it.name) || s, cat: (it && it.category && it.category.name) || "" }; });
   const shareQuery = cartQuery(slugs);
   const shareUrl = `${SITE.base}/cart?items=${shareQuery}`;
-  const body = `<div class="ct-shell">
+  const body = `<div class="ct-shell" data-unified-list="1">
     ${banner(freshness, simQuery)}
     <header class="ct-head" data-fb-reveal>
-      <p class="ct-eyebrow"><span class="ct-eyebrow-rule" aria-hidden="true"></span>장바구니 팩트 진단<span class="ct-sep" aria-hidden="true">·</span><span>출처: <a href="${SITE.grBase}" target="_blank" rel="noopener">GenRank.com</a> · ${esc(m.week_label)}</span></p>
-      <h1 class="ct-h1">담아 둔 상품, 한 번에 팩트 체크.</h1>
-      <p class="ct-lede">여러 상품을 한 번에 진단해 <strong>유지 · 교체 검토 · 직접 확인 필요</strong>로 나누고, 같은 카테고리에서 AI 6곳 합의가 더 높은 대체품과 절약 가능 금액을 보여 드려요. 최대 ${CART_MAX}개 · 로그인 불필요 · 이 브라우저(localStorage)에만 저장됩니다.</p>
+      <p class="ct-eyebrow"><span class="ct-eyebrow-rule" aria-hidden="true"></span>내 목록 · 장바구니 팩트 진단<span class="ct-sep" aria-hidden="true">·</span><span>출처: <a href="${SITE.grBase}" target="_blank" rel="noopener">GenRank.com</a> · ${esc(m.week_label)}</span></p>
+      <h1 class="ct-h1">내 목록, 한 번에 팩트 체크.</h1>
+      <p class="ct-lede"><strong>저장한 제품과 장바구니를 하나의 목록으로 합쳤어요.</strong> 담아 둔 상품을 한 번에 진단해 <strong>유지 · 교체 검토 · 직접 확인 필요</strong>로 나누고, 같은 카테고리에서 AI 6곳 합의가 더 높은 대체품·실측 최저가 기준 절약액·개별 제품의 편향·거품 신호까지 보여 드려요. 최대 ${CART_MAX}개 · 로그인 불필요 · 이 브라우저(localStorage)에만 저장됩니다.</p>
     </header>
     <div class="ct-controls" data-cart-controls>
-      <button class="btn btn-ok btn-sm" type="button" data-cart-example data-cart-slugs="${esc(cartQuery(EXAMPLE_CART))}">예시 장바구니 불러오기</button>
-      ${isExample ? "" : `<button class="btn btn-ghost btn-sm" type="button" data-cart-share>진단 결과 링크 복사</button><button class="btn btn-ghost btn-sm" type="button" data-cart-clear>장바구니 비우기</button>`}
+      <button class="btn btn-ok btn-sm" type="button" data-cart-example data-cart-slugs="${esc(cartQuery(EXAMPLE_CART))}" data-cart-entries="${esc(JSON.stringify(exEntries))}">예시 목록 불러오기</button>
+      ${isExample ? "" : `<button class="btn btn-ghost btn-sm" type="button" data-cart-share>진단 결과 링크 복사</button><button class="btn btn-ghost btn-sm" type="button" data-cart-clear>내 목록 비우기</button>`}
       <a class="btn btn-ghost btn-sm" href="/explore">상품 더 담으러 가기 ${icon("arrowRight", "", 13)}</a>
       <span class="ct-count">담긴 상품 <strong data-cart-count>${diag.summary.total}</strong> / ${CART_MAX}</span>
     </div>
     ${isExample
-      ? `<p class="ct-example-note">지금은 <strong>예시 장바구니 미리보기</strong>예요 — ${esc(exNames.join(" · "))} (모두 실제 스냅샷 항목). ‘예시 장바구니 불러오기’를 누르면 이 브라우저 장바구니에 담겨요.</p>`
+      ? `<p class="ct-example-note">지금은 <strong>예시 목록 미리보기</strong>예요 — ${esc(exNames.join(" · "))} (모두 실제 스냅샷 항목). ‘예시 목록 불러오기’를 누르면 이 브라우저 내 목록에 담겨요.</p>`
       : `<p class="ct-example-note">공유 주소: <code class="ct-share-url">${esc(shareUrl)}</code></p>`}
     ${cartDiagnosisHtml({ snap, diag, isExample })}
     ${hydrateScript(hydrate)}
   </div>`;
   const jsonLd = {
-    "@context": "https://schema.org", "@type": "WebPage", name: "장바구니 팩트 진단 — 팩트쇼핑", url: isExample ? `${SITE.base}/cart` : shareUrl,
-    description: `담아 둔 상품 최대 ${CART_MAX}개를 AI 6곳 합의로 진단하고 같은 카테고리 대체품·절약 가능 금액을 계산합니다. 출처: GenRank.com · ${m.week_label}.`,
+    "@context": "https://schema.org", "@type": "WebPage", name: "내 목록 — 저장·장바구니 통합 팩트 진단 — 팩트쇼핑", url: isExample ? `${SITE.base}/cart` : shareUrl,
+    description: `저장한 제품과 장바구니를 합친 내 목록(최대 ${CART_MAX}개)을 AI 6곳 합의로 진단하고 같은 카테고리 대체품·절약 가능 금액·편향 신호를 계산합니다. 출처: GenRank.com · ${m.week_label}.`,
     isPartOf: { "@type": "WebSite", name: "팩트쇼핑 (FACT shopping)", url: SITE.base },
   };
   return layout({
     snap,
-    title: isExample ? "장바구니 팩트 진단 — 담아 둔 상품 한 번에 진단 | 팩트쇼핑" : `장바구니 팩트 진단 — ${diag.summary.total}개 상품 유지·교체 검토 | 팩트쇼핑`,
-    description: `담아 둔 상품을 AI 6곳 합의로 유지·교체 검토·직접 확인 필요로 진단하고, 같은 카테고리 AI 합의 1순위 대체품과 절약 가능 금액을 계산합니다. 가격 미확인 항목은 ‘가격 확인 후 계산’. 출처: GenRank.com · ${m.week_label}.`,
+    title: isExample ? "내 목록 — 저장·장바구니 한 번에 팩트 진단 | 팩트쇼핑" : `내 목록 — ${diag.summary.total}개 상품 유지·교체 검토 팩트 진단 | 팩트쇼핑`,
+    description: `저장한 제품과 장바구니를 하나로 합친 내 목록을 AI 6곳 합의로 유지·교체 검토·직접 확인 필요로 진단하고, 같은 카테고리 AI 합의 1순위 대체품과 절약 가능 금액, 편향·거품 신호를 계산합니다. 가격 미확인 항목은 ‘가격 확인 후 계산’. 출처: GenRank.com · ${m.week_label}.`,
     canonical: isExample ? `${SITE.base}/cart` : shareUrl, ogImage: `${SITE.base}/og/cart.png`, active: "cart", body, jsonLd, bodyClass: "page-cart",
   });
 }
@@ -3180,7 +3224,7 @@ export function renderAbout({ snap, freshness, simQuery = "" }) {
     <section class="sec-tight">
       <h2>개인정보</h2>
       <ul class="bullets">
-        <li>계정·로그인 없음. 개인 기록은 브라우저의 <code>localStorage</code>에만 저장됩니다: <code>factbadge.v1</code>(구매 전 체크리스트 · 저장한 제품 북마크), <code>factbadge.recents</code>(최근 찾아본 제품 — 홈 추천 위젯용), <code>factbadge.duel.v1</code>(오늘의 비교 선택, 당일 한정), <code>factbadge.theme</code>(라이트/다크 모드). 모두 서버로 보내지 않습니다.</li>
+        <li>계정·로그인 없음. 개인 기록은 브라우저의 <code>localStorage</code>에만 저장됩니다: <code>factbadge.cart.v1</code>(저장·장바구니를 통합한 내 목록 최대 20개 — 기존 <code>factbadge.v1.bookmarks</code>는 자동 병합), <code>factbadge.v1</code>(구매 전 체크리스트), <code>factbadge.recents</code>(최근 찾아본 제품 — 홈 추천 위젯용), <code>factbadge.duel.v1</code>(오늘의 비교 선택, 당일 한정), <code>factbadge.theme</code>(라이트/다크 모드). 모두 서버로 보내지 않습니다.</li>
         <li>크롬 확장은 지원 사이트의 상품명·장소명 한 줄만 팩트쇼핑 Worker로 보냅니다. 방문 기록·쿠키는 보내지 않습니다.</li>
         <li>GenRank.com 공식 앱이 아닌 별도 도구이며, 모든 판독 카드·배지에 <strong>출처: GenRank.com</strong>을 표시합니다.</li>
       </ul>

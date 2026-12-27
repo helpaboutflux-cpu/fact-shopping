@@ -327,3 +327,201 @@ export function radarHighlights(snap, { now = Date.now(), limit = 3 } = {}) {
   }
   return out;
 }
+
+// ================= v5.1: 단일 제품(엔티티)별 레이더 판정 =================
+// /radar 전체 집계와 같은 기준·같은 snapshot.json 실측값만 사용해, 한 제품에 어떤 신호가 걸리는지 계산한다.
+// 신호는 { kind, level, shortLabel, headline, detail, evidence, sourceUrl } 형태이며,
+// 신호가 없으면 억지로 만들지 않고 []를 돌려준다.
+//   kind  : citation | engine | contrast | volatility
+//   level : high (강한 주의) | warn (주의)
+
+export const RADAR_VOLATILITY_MIN = 10; // 최근 4주 순위 변화가 이 계단 수 이상이면 급변동
+const RADAR_KIND_ORDER = { citation: 0, engine: 1, contrast: 2, volatility: 3 };
+const RADAR_LEVEL_ORDER = { high: 0, warn: 1 };
+
+function hostOfUrl(url) {
+  try { return new URL(String(url)).hostname.replace(/^www\./i, ""); } catch { return ""; }
+}
+
+function citationDomainOf(c) {
+  const d = String((c && c.domain) || "").trim();
+  return (d || hostOfUrl(c && c.url)).toLowerCase().replace(/^www\./, "");
+}
+
+function sourceUrlOf(entity) {
+  const l = (entity && entity.links) || {};
+  return l.genrankEntity || l.genrankQuestion || l.genrankCategory || null;
+}
+
+function mentionEvidenceOf(cs) {
+  if (!cs) return "";
+  const of = cs.of || 6;
+  const m = cs.mentioned ?? 0;
+  if (!m) return `AI ${of}곳 모두 언급 없음 (0/${of})`;
+  return `AI ${of}곳 가운데 ${m}곳 언급${cs.meanRank !== null && cs.meanRank !== undefined ? ` · 평균 ${cs.meanRank}위` : ""}`;
+}
+
+function sortEntitySignals(signals) {
+  return signals.sort((a, b) =>
+    ((RADAR_LEVEL_ORDER[a.level] ?? 9) - (RADAR_LEVEL_ORDER[b.level] ?? 9)) ||
+    ((RADAR_KIND_ORDER[a.kind] ?? 9) - (RADAR_KIND_ORDER[b.kind] ?? 9)));
+}
+
+const _entityRadarMemo = new WeakMap();
+
+/**
+ * diagnoseEntityRadar(entity) → 단일 제품에 걸린 레이더 신호 배열 (신호 없으면 []).
+ * entity: snapshot item 또는 /check payload(같은 필드: consensus · citations · category · trend · links · kind · isBrand).
+ * 순수 브랜드 항목 · 제품이 아닌 항목(장소·플랫폼)은 단일 제품 판정 대상이 아니라 []를 돌려준다.
+ */
+export function diagnoseEntityRadar(entity, snap) {
+  if (!entity || typeof entity !== "object") return [];
+  if (_entityRadarMemo.has(entity)) return _entityRadarMemo.get(entity);
+  const out = computeEntitySignals(entity);
+  _entityRadarMemo.set(entity, out);
+  return out;
+}
+
+function computeEntitySignals(entity) {
+  if (entity.kind && entity.kind !== "product") return [];
+  if (entity.isBrand === true || isBrandEntry(entity)) return [];
+
+  const cs = entity.consensus || null;
+  const mentioned = cs && cs.mentioned !== undefined && cs.mentioned !== null ? Number(cs.mentioned) : null;
+  const of = (cs && cs.of) || 6;
+  const cat = entity.category || {};
+  const sourceUrl = sourceUrlOf(entity);
+  const signals = [];
+
+  // ---------- 1) 인용 출처 편중: 인용 1건 이상 & 블로그·커뮤니티 ≥ 50% (100%면 강조) ----------
+  const cites = (Array.isArray(entity.citations) ? entity.citations : []).filter((c) => c && (c.domain || c.url));
+  const ugcCites = cites.filter((c) => classifyCitationDomain(citationDomainOf(c)).key === "ugc");
+  if (cites.length >= 1 && ugcCites.length >= 1 && (ugcCites.length / cites.length) >= 0.5) {
+    const total = cites.length;
+    const ugc = ugcCites.length;
+    const pctVal = Math.round((ugc / total) * 100);
+    const allUgc = ugc === total;
+    const doms = [];
+    const seen = new Set();
+    for (const c of cites) {
+      const d = citationDomainOf(c);
+      if (d && !seen.has(d)) { seen.add(d); doms.push(d); }
+    }
+    signals.push({
+      kind: "citation",
+      level: allUgc ? "high" : "warn",
+      shortLabel: `블로그 인용 ${pctVal}%`,
+      headline: allUgc
+        ? `인용 출처 ${total}건이 모두 블로그·커뮤니티 글이에요`
+        : `인용 ${total}건 중 ${ugc}건(${pctVal}%)이 블로그·커뮤니티 글이에요`,
+      detail: "개인 블로그·커뮤니티 글에는 협찬·광고성 후기가 섞일 수 있어요. AI가 추천 상위에 올렸더라도 어떤 글이 근거였는지 원문을 먼저 확인하세요.",
+      evidence: [
+        `인용 ${total}건 중 ${ugc}건(${pctVal}%)이 블로그·커뮤니티 글`,
+        doms.length ? `인용 도메인: ${doms.join(" · ")}` : "",
+        mentionEvidenceOf(cs),
+      ].filter(Boolean),
+      sourceUrl,
+    });
+  }
+
+  // ---------- 2) AI 엔진 불일치: 국내 AI만 / 글로벌 AI만 / 양쪽 편차 뚜렷(≥50%p) ----------
+  const models = cs && Array.isArray(cs.models) ? cs.models : [];
+  if (models.length >= 2) {
+    const naverAll = models.filter((m) => m && isNaverEngine(m));
+    const globalAll = models.filter((m) => m && !isNaverEngine(m));
+    const nvM = naverAll.filter((m) => m.mentioned).map((m) => m.name).filter(Boolean);
+    const glM = globalAll.filter((m) => m.mentioned).map((m) => m.name).filter(Boolean);
+    const nv = nvM.length, gl = glM.length;
+    const nvAll = naverAll.length || 2;
+    const glAll = globalAll.length || 4;
+    let engineSignal = null;
+    if (nv > 0 && gl === 0) {
+      engineSignal = {
+        level: nv >= 2 ? "high" : "warn",
+        shortLabel: "국내 AI만 추천",
+        headline: `국내 AI ${nv}곳만 추천 · 글로벌 AI ${glAll}곳은 언급 없음`,
+        detail: "한국어 쇼핑 검색에서는 네이버 AI의 답이 눈에 잘 띄어요. 내가 본 추천이 국내 AI만의 의견인지, 6곳이 함께 꼽은 결론인지 구분해서 보세요.",
+      };
+    } else if (nv === 0 && gl > 0) {
+      engineSignal = {
+        level: gl >= 3 ? "high" : "warn",
+        shortLabel: "글로벌 AI만 추천",
+        headline: `글로벌 AI ${gl}곳만 추천 · 국내 AI ${nvAll}곳은 언급 없음`,
+        detail: "네이버 AI 검색에서는 이 제품을 추천하지 않았어요. 내가 본 추천이 글로벌 AI만의 의견인지, 국내 AI도 함께 꼽았는지 구분해서 보세요.",
+      };
+    } else if (nv > 0 && gl > 0 && Math.abs((nv / nvAll) - (gl / glAll)) >= 0.5) {
+      engineSignal = {
+        level: "warn",
+        shortLabel: `국내 ${nv}/${nvAll} · 글로벌 ${gl}/${glAll}`,
+        headline: `국내 AI ${nv}/${nvAll}곳 vs 글로벌 AI ${gl}/${glAll}곳 — 한쪽으로 쏠렸어요`,
+        detail: "같은 제품인데 국내 AI와 글로벌 AI가 추천한 비율이 크게 달라요. 어느 쪽 검색 결과를 보고 있는지 확인하세요.",
+      };
+    }
+    if (engineSignal) {
+      signals.push({
+        kind: "engine",
+        level: engineSignal.level,
+        shortLabel: engineSignal.shortLabel,
+        headline: engineSignal.headline,
+        detail: engineSignal.detail,
+        evidence: [
+          `국내 AI ${nv}/${nvAll}곳 언급${nvM.length ? ` (${nvM.join(" · ")})` : ""} · 글로벌 AI ${gl}/${glAll}곳 언급${glM.length ? ` (${glM.join(" · ")})` : ""}`,
+          mentionEvidenceOf(cs),
+        ].filter(Boolean),
+        sourceUrl,
+      });
+    }
+  }
+
+  // ---------- 3) 고순위 vs 저합의: 카테고리 1~3위인데 AI 언급 ≤ 2곳 (특히 0/6) ----------
+  if (mentioned !== null && cat.rank >= 1 && cat.rank <= 3 && mentioned <= 2) {
+    const rank1Zero = cat.rank === 1 && mentioned === 0;
+    signals.push({
+      kind: "contrast",
+      level: cat.rank === 1 ? "high" : "warn",
+      shortLabel: `${cat.rank}위·합의 ${mentioned}/${of}`,
+      headline: mentioned === 0
+        ? `카테고리 ${cat.rank}위인데 AI ${of}곳 모두 언급하지 않았어요`
+        : `카테고리 ${cat.rank}위인데 AI ${of}곳 중 ${mentioned}곳만 언급했어요`,
+      detail: rank1Zero
+        ? "쇼핑몰의 ‘카테고리 1위’ 배지와 AI 추천은 다른 값이에요. 공식 순위가 높아도 AI 6곳이 추천하지 않았을 수 있으니 두 지표를 함께 보세요."
+        : "공식 순위가 높아도 AI가 함께 꼽은 수는 적어요. ‘카테고리 순위’ 배지만 믿지 말고 AI 합의(N/6)도 함께 보세요.",
+      evidence: [
+        `${cat.name || "카테고리"} GenRank ${cat.rank}위 / ${cat.total ?? "-"}개 중`,
+        mentioned === 0 ? `AI ${of}곳 모두 언급 없음 (0/${of})` : `AI ${of}곳 가운데 ${mentioned}곳만 언급${cs.meanRank !== null && cs.meanRank !== undefined ? ` · 평균 ${cs.meanRank}위` : ""}`,
+      ],
+      sourceUrl,
+    });
+  }
+
+  // ---------- 4) 4주 순위 급변동: 최근 4주 변화 ≥ 10계단 (급상승/급하락) ----------
+  const trend = (Array.isArray(entity.trend) ? entity.trend : [])
+    .filter((t) => t && Number(t.rank) > 0)
+    .map((t) => ({ week: String(t.week || ""), rank: Number(t.rank) }));
+  if (trend.length >= 3) {
+    const change = trend[0].rank - trend[trend.length - 1].rank;
+    if (Math.abs(change) >= RADAR_VOLATILITY_MIN) {
+      const up = change > 0;
+      signals.push({
+        kind: "volatility",
+        level: Math.abs(change) >= 50 ? "high" : "warn",
+        shortLabel: up ? `+${change}계단 급등` : `${change}계단 급락`,
+        headline: `최근 ${trend.length}주 사이 ${trend[0].rank}위 → ${trend[trend.length - 1].rank}위로 ${Math.abs(change)}계단 ${up ? "올랐어요" : "내렸어요"}`,
+        detail: "한 주 만에 급등한 제품은 신제품·시즌 이슈·질문 변경일 수 있어요. AI 6곳 언급 수(N/6)와 함께 보면 실제 합의인지 잠깐 튄 것인지 가려낼 수 있어요.",
+        evidence: [
+          `최근 ${trend.length}주 ${trend.map((t) => `${t.rank}위`).join(" → ")} (${up ? "+" : ""}${change}계단)`,
+          mentionEvidenceOf(cs),
+        ].filter(Boolean),
+        sourceUrl,
+      });
+    }
+  }
+
+  return sortEntitySignals(signals);
+}
+
+/** 카드용 대표 태그 — 레이더 신호가 있으면 가장 중요한 1개(shortLabel)를, 없으면 null을 돌려준다. */
+export function entityRadarTag(entity) {
+  const signals = diagnoseEntityRadar(entity);
+  return signals.length ? signals[0] : null;
+}

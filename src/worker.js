@@ -32,10 +32,11 @@ import { fetchPageMeta } from "./lib/urlmeta.js";
 import { FACT_SCORE_VERSION, FACT_SCORE_TOTAL, FACT_SCORE_WEIGHTS } from "./lib/score.js";
 import {
   renderHome, renderVerify, renderExplore, renderRanking, renderCheck, renderUrlUnreadable,
-  renderExtension, renderAbout, renderNotFound, renderRobots, renderSitemap, renderSaved,
+  renderExtension, renderAbout, renderNotFound, renderRobots, renderSitemap,
   renderFragments, renderRadar, renderCart,
 } from "./lib/render.js";
 import { parseCartSlugs, cartNames, EXAMPLE_CART, CART_MAX } from "./lib/cart.js";
+import { RADAR_VOLATILITY_MIN } from "./lib/radar.js";
 
 const HTML_HEADERS = {
   "Content-Type": "text/html; charset=utf-8",
@@ -85,7 +86,7 @@ async function badgeResponse(request, payload) {
 // ---------- v4.2 HTML edge cache (Cache API, stale-while-revalidate) ----------
 
 const HTML_CACHE_ORIGIN = "https://html.factshop.internal";
-const HTML_CACHE_TAG = "v50"; // v5.0: new key prefix → no stale v4.8/v5.0-rc HTML is served after deploy
+const HTML_CACHE_TAG = "v51"; // v5.1: new key prefix → no stale v5.0/v4.8 HTML is served after deploy
 const HTML_FRESH_MS = 300 * 1000;        // fresh for 5 minutes
 const HTML_STALE_MS = 86400 * 1000;      // then serve stale + background refresh for up to 24h
 
@@ -125,7 +126,7 @@ function isCacheablePage(rawPath, method, simError) {
   if (method !== "GET" || simError) return false;
   if (rawPath === "/" || rawPath === "/home") return true;
   if (rawPath === "/verify" || rawPath === "/explore" || rawPath === "/ranking") return true;
-  if (rawPath === "/saved" || rawPath === "/extension" || rawPath === "/about") return true;
+  if (rawPath === "/extension" || rawPath === "/about") return true;
   if (rawPath === "/radar" || rawPath === "/cart") return true;
   if (rawPath === "/check" || /^\/check\/[^/]+$/.test(rawPath)) return true;
   return false;
@@ -212,7 +213,7 @@ async function peekPagePrices(env, names) {
   // v4.5: 350ms budget (was 130ms) — parallel Cache API + KV reads still take 100–250ms for 24 names
   // from a cold isolate, and a wider budget lets the first HTML paint include the cached product photos.
   // HTML pages themselves stay edge-cached (cache hits ~50ms); this only affects a cold/background render.
-  try { return await peekPrices(env, names, { limit: 44, timeoutMs: 350 }); }
+  try { return await peekPrices(env, names, { limit: 48, timeoutMs: 350 }); }
   catch { return { prices: {}, missing: [] }; }
 }
 
@@ -322,9 +323,6 @@ async function renderPage(request, env, ctx, url, rawPath) {
     const body = renderExplore({ snap: snapshot, freshness, simQuery, prices, cat, sort, page, q, hydrate: { page: "explore", price: missing, reviews: [] } });
     return finishHtml(url, body, 200, simError);
   }
-  if (rawPath === "/saved") {
-    return finishHtml(url, renderSaved({ snap: snapshot, freshness, simQuery }), 200, simError);
-  }
   if (rawPath === "/ranking") {
     const cat = url.searchParams.get("cat") || "all";
     const { prices, missing } = await peekPagePrices(env, priceNamesRanking(snapshot, cat));
@@ -425,7 +423,8 @@ async function buildFragments(request, env, ctx, url) {
   let target;
   try { target = new URL(pathParam, "https://factbadge.local"); } catch { return null; }
   if (target.searchParams.get("sim") === "error") return null;
-  const rawPath = target.pathname.replace(/\/+$/, "") || "/";
+  let rawPath = target.pathname.replace(/\/+$/, "") || "/";
+  if (rawPath === "/saved") rawPath = "/cart"; // v5.1: 통합 내 목록 호환
   const now = Date.now();
   const peek = async (names) => peekPagePrices(env, names);
 
@@ -506,6 +505,11 @@ export default {
     const simQuery = simError ? "1" : "";
 
     try {
+      // v5.1: 저장(/saved) + 장바구니(/cart) 통합 — 기존 /saved 주소는 /cart 로 301 이동(기존 북마크·SEO 호환).
+      if (rawPath === "/saved") {
+        const target = new URL("/cart" + (url.search || ""), url).toString();
+        return new Response(null, { status: 301, headers: { Location: target, "Cache-Control": "public, max-age=3600" } });
+      }
       if (rawPath === "/robots.txt") {
         return new Response(renderRobots(), { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
       }
@@ -557,8 +561,15 @@ export default {
             provisional_rescale: true, zero_when_no_ai_mention: true,
             surfaces: ["/check/{slug}", "/check?q=", "/ranking", "/explore", "/about", "/", "/radar", "/cart"],
           },
-          radar: { page: "/radar", source: "snapshot.json", citation_buckets: ["ugc", "shop", "video", "other"], cards: ["citation", "engine", "contrast", "volatility"] },
-          cart: { page: "/cart", storage: "localStorage", key: "factbadge.cart.v1", max_items: CART_MAX, share_param: "items", example_slugs: EXAMPLE_CART },
+          radar: {
+            page: "/radar", source: "snapshot.json", citation_buckets: ["ugc", "shop", "video", "other"],
+            cards: ["citation", "engine", "contrast", "volatility"],
+            integrated: "/check/{slug}#radar-check", entity_diagnosis: "diagnoseEntityRadar", volatility_min_steps: RADAR_VOLATILITY_MIN,
+          },
+          cart: {
+            page: "/cart", storage: "localStorage", key: "factbadge.cart.v1", max_items: CART_MAX, share_param: "items", example_slugs: EXAMPLE_CART,
+            unified: true, list_name: "내 목록", legacy_bookmark_store: "factbadge.v1", legacy_bookmark_field: "bookmarks", legacy_redirect: "/saved",
+          },
           url_resolution: { timeout_ms: 4000, og_title: true, seller_slug_never_used: true },
           time: new Date().toISOString(),
         }, 200, { "Cache-Control": "public, max-age=0, s-maxage=60" });
@@ -675,7 +686,7 @@ export default {
 
       return await renderPage(request, env, ctx, url, rawPath);
     } catch (err) {
-      return html(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>잠시 오류가 났어요 | 팩트쇼핑</title><link rel="stylesheet" href="/styles.css?v=50"></head><body><main class="wrap page-wrap"><header class="page-head"><p class="eyebrow">500</p><h1>잠시 문제가 생겼어요.</h1><p class="lede">페이지를 다시 불러와 주세요.</p><p><a class="btn btn-ok" href="/">팩트쇼핑 홈</a></p></header></main></body></html>`, 500);
+      return html(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>잠시 오류가 났어요 | 팩트쇼핑</title><link rel="stylesheet" href="/styles.css?v=51"></head><body><main class="wrap page-wrap"><header class="page-head"><p class="eyebrow">500</p><h1>잠시 문제가 생겼어요.</h1><p class="lede">페이지를 다시 불러와 주세요.</p><p><a class="btn btn-ok" href="/">팩트쇼핑 홈</a></p></header></main></body></html>`, 500);
     }
   },
 };
