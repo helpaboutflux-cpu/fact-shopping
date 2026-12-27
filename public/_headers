@@ -1,4 +1,4 @@
-# v4.2 static asset caching — versioned URLs (?v=48) let browsers keep these for a day+ without revalidation.
+# v4.2 static asset caching — versioned URLs (?v=50) let browsers keep these for a day+ without revalidation.
 /styles.css
   Cache-Control: public, max-age=86400, immutable
 

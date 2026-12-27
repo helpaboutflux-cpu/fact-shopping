@@ -33,8 +33,9 @@ import { FACT_SCORE_VERSION, FACT_SCORE_TOTAL, FACT_SCORE_WEIGHTS } from "./lib/
 import {
   renderHome, renderVerify, renderExplore, renderRanking, renderCheck, renderUrlUnreadable,
   renderExtension, renderAbout, renderNotFound, renderRobots, renderSitemap, renderSaved,
-  renderFragments,
+  renderFragments, renderRadar, renderCart,
 } from "./lib/render.js";
+import { parseCartSlugs, cartNames, EXAMPLE_CART, CART_MAX } from "./lib/cart.js";
 
 const HTML_HEADERS = {
   "Content-Type": "text/html; charset=utf-8",
@@ -84,7 +85,7 @@ async function badgeResponse(request, payload) {
 // ---------- v4.2 HTML edge cache (Cache API, stale-while-revalidate) ----------
 
 const HTML_CACHE_ORIGIN = "https://html.factshop.internal";
-const HTML_CACHE_TAG = "v48"; // v4.8: new key prefix → no stale v4.7 HTML is served after deploy
+const HTML_CACHE_TAG = "v50"; // v5.0: new key prefix → no stale v4.8/v5.0-rc HTML is served after deploy
 const HTML_FRESH_MS = 300 * 1000;        // fresh for 5 minutes
 const HTML_STALE_MS = 86400 * 1000;      // then serve stale + background refresh for up to 24h
 
@@ -125,6 +126,7 @@ function isCacheablePage(rawPath, method, simError) {
   if (rawPath === "/" || rawPath === "/home") return true;
   if (rawPath === "/verify" || rawPath === "/explore" || rawPath === "/ranking") return true;
   if (rawPath === "/saved" || rawPath === "/extension" || rawPath === "/about") return true;
+  if (rawPath === "/radar" || rawPath === "/cart") return true;
   if (rawPath === "/check" || /^\/check\/[^/]+$/.test(rawPath)) return true;
   return false;
 }
@@ -146,13 +148,28 @@ function heroChipTopName(snap) {
   return null;
 }
 
+// Featured home result item name (same rule as render.js featuredItem) — priced and reviewed on SSR when cached.
+function featuredName(snap) {
+  const it = getItem(snap, "airpods-pro-3");
+  if (it && it.kind === "product" && !isBrandEntry(it)) return it.name;
+  const top = realRankItems(snap, "all").items[0];
+  return top ? top.name : null;
+}
+
 function priceNamesHome(snap, now) {
   const duel = dailyDuel(snap, now);
   const top3 = realRankItems(snap, "all").items.slice(0, 3);
   const names = productNames([duel.a, duel.b, ...top3]);
   const hero = heroChipTopName(snap);
   if (hero) names.push(hero);
+  const feat = featuredName(snap);
+  if (feat) names.push(feat);
   return [...new Set(names)];
+}
+
+function cartSlugsFromParam(itemsParam) {
+  const parsed = parseCartSlugs(itemsParam || "");
+  return parsed.length ? parsed : EXAMPLE_CART.slice();
 }
 
 function priceNamesVerify(snap, now) {
@@ -277,7 +294,18 @@ async function renderPage(request, env, ctx, url, rawPath) {
 
   if (rawPath === "/" || rawPath === "/home") {
     const { prices, missing } = await peekPagePrices(env, priceNamesHome(snapshot, now));
-    const body = renderHome({ snap: snapshot, freshness, simQuery, prices, now, hydrate: { page: "home", price: missing, reviews: [] } });
+    const featReviews = await peekPageReviews(env, featuredName(snapshot));
+    const body = renderHome({ snap: snapshot, freshness, simQuery, prices, reviews: featReviews.reviews, now, hydrate: { page: "home", price: missing, reviews: [] } });
+    return finishHtml(url, body, 200, simError);
+  }
+  if (rawPath === "/radar") {
+    return finishHtml(url, renderRadar({ snap: snapshot, freshness, simQuery }), 200, simError);
+  }
+  if (rawPath === "/cart") {
+    const itemsParam = url.searchParams.get("items") || "";
+    const slugs = cartSlugsFromParam(itemsParam);
+    const { prices, missing } = await peekPagePrices(env, cartNames(snapshot, slugs));
+    const body = renderCart({ snap: snapshot, freshness, simQuery, items: itemsParam, prices, hydrate: { page: "cart", price: missing, reviews: [] } });
     return finishHtml(url, body, 200, simError);
   }
   if (rawPath === "/verify") {
@@ -409,6 +437,12 @@ async function buildFragments(request, env, ctx, url) {
     const { prices } = await peek(priceNamesVerify(snapshot, now));
     return renderFragments({ snap: snapshot, kind: "verify", prices, now });
   }
+  if (rawPath === "/cart") {
+    const itemsParam = target.searchParams.get("items") || "";
+    const slugs = cartSlugsFromParam(itemsParam);
+    const { prices } = await peek(cartNames(snapshot, slugs));
+    return renderFragments({ snap: snapshot, kind: "cart", params: { items: itemsParam }, prices, now });
+  }
   if (rawPath === "/explore") {
     const params = {
       cat: target.searchParams.get("cat") || "all",
@@ -521,8 +555,10 @@ export default {
           fact_score: {
             version: FACT_SCORE_VERSION, total: FACT_SCORE_TOTAL, weights: FACT_SCORE_WEIGHTS,
             provisional_rescale: true, zero_when_no_ai_mention: true,
-            surfaces: ["/check/{slug}", "/check?q=", "/ranking", "/explore", "/about"],
+            surfaces: ["/check/{slug}", "/check?q=", "/ranking", "/explore", "/about", "/", "/radar", "/cart"],
           },
+          radar: { page: "/radar", source: "snapshot.json", citation_buckets: ["ugc", "shop", "video", "other"], cards: ["citation", "engine", "contrast", "volatility"] },
+          cart: { page: "/cart", storage: "localStorage", key: "factbadge.cart.v1", max_items: CART_MAX, share_param: "items", example_slugs: EXAMPLE_CART },
           url_resolution: { timeout_ms: 4000, og_title: true, seller_slug_never_used: true },
           time: new Date().toISOString(),
         }, 200, { "Cache-Control": "public, max-age=0, s-maxage=60" });
@@ -639,7 +675,7 @@ export default {
 
       return await renderPage(request, env, ctx, url, rawPath);
     } catch (err) {
-      return html(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>잠시 오류가 났어요 | 팩트쇼핑</title><link rel="stylesheet" href="/styles.css?v=48"></head><body><main class="wrap page-wrap"><header class="page-head"><p class="eyebrow">500</p><h1>잠시 문제가 생겼어요.</h1><p class="lede">페이지를 다시 불러와 주세요.</p><p><a class="btn btn-ok" href="/">팩트쇼핑 홈</a></p></header></main></body></html>`, 500);
+      return html(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>잠시 오류가 났어요 | 팩트쇼핑</title><link rel="stylesheet" href="/styles.css?v=50"></head><body><main class="wrap page-wrap"><header class="page-head"><p class="eyebrow">500</p><h1>잠시 문제가 생겼어요.</h1><p class="lede">페이지를 다시 불러와 주세요.</p><p><a class="btn btn-ok" href="/">팩트쇼핑 홈</a></p></header></main></body></html>`, 500);
     }
   },
 };

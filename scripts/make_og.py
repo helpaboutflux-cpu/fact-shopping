@@ -91,11 +91,51 @@ def card(name, kicker, title, sub, chip=None, big=None, big_sub=None):
     img.save(os.path.join(OUT, name), "PNG", optimize=True)
 
 
+def real_citation_total():
+    """Count citation URLs across individual products (pure brand entries excluded, same rule as radar.js)."""
+    import re
+    src = open(os.path.join(ROOT, "src", "lib", "brands.js"), encoding="utf-8").read()
+    m = re.search(r"BRAND_ENTRY_SLUGS\s*=\s*\[(.*?)\]", src, re.S)
+    brands = set(re.findall(r'"([^"]+)"', m.group(1))) if m else set()
+    total = 0
+    for slug, it in SNAP["items"].items():
+        if it.get("kind") != "product" or slug in brands:
+            continue
+        total += len(it.get("citations") or [])
+    return total
+
+
 def main():
     card("home.png", "팩트쇼핑 · FACT shopping · AI 6곳 합의 + 최저가 비교",
          "오늘은 무엇을 찾아볼까요?",
          "제품명 또는 스토어 링크를 붙여넣으면 AI 6곳 합의 순위·인용 출처 1줄·최저가 비교까지 한 화면에 확인하세요.",
          f"측정 제품 {SNAP['meta']['counts']['items']}개 · AI 6곳 · {SNAP['meta']['week_label']}")
+    card("explore.png", "팩트쇼핑 둘러보기 · 102개 쇼핑 카테고리",
+         "둘러보기 — 쇼핑 제품 탐색",
+         "AI 6곳 합의 순위와 인용 출처, 실제 최저가를 한 화면에서 비교하는 쇼핑 카탈로그. 카테고리·정렬·검색을 지원합니다.",
+         f"제품 {SNAP['meta']['counts']['products']}개 · 카테고리 {SNAP['meta']['counts']['categories']}개 · {SNAP['meta']['week_label']}")
+    card("ranking.png", "팩트쇼핑 순위 · GenRank.com 실측",
+         "AI 6곳 합의 순위",
+         "AI 6곳이 실제 답변에 넣은 빈도(언급 수)와 평균 순위로 정렬한 이번 주 쇼핑 제품 순위입니다.",
+         f"언급 수 → 평균 순위 → 카테고리 순위 · {SNAP['meta']['week_label']}")
+    card("verify.png", "팩트쇼핑 제품 검증 · 스토어 링크·제품명 입력",
+         "정말로 괜찮은 제품일까요?",
+         "스토어 링크나 제품명을 넣으면 3초 결론, AI 6곳 합의 순위, 인용 출처 1줄, 최저가 비교를 한 화면에 보여 줍니다.",
+         f"출처: GenRank.com · {SNAP['meta']['week_label']}")
+    card("saved.png", "팩트쇼핑 저장한 제품 · localStorage",
+         "저장한 제품을 다시 봅니다.",
+         "제품 검증 결과에서 저장(북마크)한 제품을 이 브라우저에서 다시 보고, 장바구니 팩트 진단으로 한 번에 비교하세요.",
+         f"로그인 불필요 · 서버 전송 없음 · {SNAP['meta']['week_label']}")
+    card("radar.png", "AI 거품·편향 탐지기 · GenRank.com 실측",
+         "AI가 추천한 이유를,\n데이터로 뜯어봤어요.",
+         "인용 출처 편중 · 국내·글로벌 AI 의견 불일치 · 고순위·저합의 제품 · 4주 순위 급변동을 근거와 원문 링크로 공개합니다.",
+         f"개별 제품 598개 · 인용 {real_citation_total()}건 · {SNAP['meta']['week_label']}",
+         big=f"{real_citation_total()}", big_sub="개별 제품 인용 URL")
+    card("cart.png", "장바구니 팩트 진단 · GenRank.com 실측",
+         "담아 둔 상품,\n한 번에 팩트 체크.",
+         "유지 · 교체 검토 · 직접 확인 필요로 진단하고 같은 카테고리 AI 합의 1순위 대체품과 절약 가능 금액을 계산합니다.",
+         f"최대 10개 · localStorage · 로그인 불필요 · {SNAP['meta']['week_label']}",
+         big="교체", big_sub="1클릭 대체 1위")
     card("extension.png", "크롬 확장 프로그램 · Manifest V3 · v1.0.0",
          "광고 옆에 붙는 팩트쇼핑 배지.",
          "쿠팡·네이버 쇼핑·네이버 지도·카카오맵에서 상품명·장소명 옆에 AI 6곳 합의 순위가 조용히 붙습니다.",
@@ -109,7 +149,11 @@ def main():
          "3초 결론과 바로 할 일 3가지, AI 6곳 합의 순위와 인용 출처 1줄, 최저가 비교를 한 화면에.",
          f"측정 제품 {SNAP['meta']['counts']['items']}개 · {SNAP['meta']['edition_label']}")
     groups = {g["id"]: g["name"] for g in SNAP["meta"]["groups"]}
-    for slug, it in SNAP["items"].items():
+    # Only the curated og_slugs list (29) gets a per-product card — keeps public/og small.
+    for slug in SNAP["meta"].get("og_slugs", []):
+        it = SNAP["items"].get(slug)
+        if not it:
+            continue
         c = it["category"]
         cs = it.get("consensus") or {}
         sub = it.get("blurb") or ""

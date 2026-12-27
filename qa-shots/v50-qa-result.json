@@ -1,0 +1,273 @@
+{
+  "passed": 52,
+  "total": 52,
+  "ttfb_ms": {
+    "home": 53.8,
+    "explore": 56.2,
+    "check": 45.1,
+    "radar": 51.4,
+    "cart": 42.6
+  },
+  "results": [
+    {
+      "name": "HTTP / 200",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "홈 첫 HTML visible text ≥ 1,800자 (v4.8 447자 → Now)",
+      "ok": true,
+      "detail": "8482자"
+    },
+    {
+      "name": "홈 첫 HTML genrank.com 원문 링크 ≥ 10개",
+      "ok": true,
+      "detail": "59개"
+    },
+    {
+      "name": "홈 첫 HTML '출처: GenRank.com · 2026-52 주' 표기 ≥ 10회",
+      "ok": true,
+      "detail": "34회"
+    },
+    {
+      "name": "홈: 대표 검증 결과 카드 + 다음 행동 3버튼",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "홈: 오늘의 AI 반전 리포트 3건",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "홈: 저장 목록·장바구니 재방문 영역",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "홈: 카테고리별 AI 1위 표(16) · 팩트 점수 기준 · FAQ 7",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "/radar 200 · visible 12560자 · genrank 108개 · 측정 주 32회 · AI 거품·편향 탐지기",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "/cart 200 · visible 3026자 · genrank 17개 · 측정 주 9회 · 장바구니 팩트 진단",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "/explore 200 · genrank 링크 33개 · 측정 주 37회",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "/ranking 200 · genrank 링크 61개 · 측정 주 41회",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "/verify 200 · genrank 링크 13개 · 측정 주 14회",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "/about 200 · genrank 링크 2개 · 측정 주 4회",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "/check/airpods-pro-3 200 · genrank 링크 11개 · 측정 주 11회",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "/api/health version 5.0.0 · radar/cart",
+      "ok": true,
+      "detail": "v5.0.0"
+    },
+    {
+      "name": "TTFB < 200ms (홈 · explore · check · radar · cart)",
+      "ok": true,
+      "detail": "/ 53.8ms · /explore 56.2ms · /check 45.1ms · /radar 51.4ms · /cart 42.6ms"
+    },
+    {
+      "name": "desktop home: 가로 오버플로 0",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "desktop home: 깨진 이미지 0",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "desktop home: 대표 검증 결과 카드가 첫 화면 안에 보임 (top < 900)",
+      "ok": true,
+      "detail": "{'h': 362, 'top': 473}"
+    },
+    {
+      "name": "desktop home: 다음 행동 버튼 ≥ 3 (최저가·대체 1위·저장 + 장바구니)",
+      "ok": true,
+      "detail": "['최저가 판매처 열기', '대체 1위 비교하기 · Bose QuietComfort Ultra Headphones (2nd Gen)', '관심 상품 저장 · 가격 변동 추적', '+ 장바구니 담기']"
+    },
+    {
+      "name": "desktop home: 반전 리포트 카드 3개 렌더",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop home: 저장 0 → 빠른 저장 버튼 노출",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop home: 관심 상품 저장 → 저장 목록 인라인 표시 + 카운트 1",
+      "ok": true,
+      "detail": "count=1 rows=1"
+    },
+    {
+      "name": "desktop home: + 장바구니 담기 → 헤더 배지 1",
+      "ok": true,
+      "detail": "badge=1"
+    },
+    {
+      "name": "desktop home: 콘솔 오류 0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "내 장바구니 자동 진단: 상단 장바구니 이동 → /cart?items=airpods-pro-3 (예시 아님)",
+      "ok": true,
+      "detail": "https://factbadge.helpaboutflux.workers.dev/cart?items=airpods-pro-3"
+    },
+    {
+      "name": "desktop /radar: 가로 오버플로 0",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "desktop /radar: 깨진 이미지 0",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "desktop /radar: 반전 카드 4섹션 + 항목 카드 ≥ 20",
+      "ok": true,
+      "detail": "items=31"
+    },
+    {
+      "name": "desktop /radar: genrank.com 원문 링크 ≥ 30",
+      "ok": true,
+      "detail": "107"
+    },
+    {
+      "name": "desktop /radar: 각 항목에 출처 줄 + 상세 검증 + 장바구니 담기",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop /radar: 반전 카드에서 장바구니 담기 → 배지 1",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop /radar: 콘솔 오류 0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop /cart(예시): 가로 오버플로 0",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "desktop /cart(예시): 판정 유지 2 · 교체 검토 2 · 직접 확인 필요 1",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop /cart(예시): '절약 가능 금액'이 가짜 숫자 없이 '가격 확인 후 계산' 또는 실측 합산",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop /cart(예시): 1클릭 교체 버튼 2개",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop /cart: 깨진 이미지 0",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "desktop /cart: 1클릭 교체 → URL 바뀌고 재진단(교체 검토 1 감소)",
+      "ok": true,
+      "detail": "https://factbadge.helpaboutflux.workers.dev/cart?items=airpods-pro-3,bose-quietcomfort-ultra-headphones-2nd-gen,galaxy-s"
+    },
+    {
+      "name": "desktop /cart: 콘솔 오류 0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "느린 응답: 1.5초 뒤 'AI 6곳·최저가 확인 중… 조금 걸리고 있어요' 안내 표시",
+      "ok": true,
+      "detail": "AI 6곳·최저가 확인 중… 조금 걸리고 있어요"
+    },
+    {
+      "name": "mobile 390 home: 가로 오버플로 0",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "mobile 390 home: 가로 오버플로 0 (전체 스크롤 후)",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "mobile 390 home: 깨진 이미지 0",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "mobile 390 home: 상단 6탭 내비게이션 + 대표 결과 카드 + 반전 리포트",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile 390 home: 콘솔 오류 0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile 390 /cart: 가로 오버플로 0",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "mobile 390 /cart: 가로 오버플로 0 (전체 스크롤 후)",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "mobile 390 /cart: 깨진 이미지 0",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "mobile 390 /cart: 예시 미리보기 + 요약 + 판정 카드 5개",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile 390 /cart: 콘솔 오류 0",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}
