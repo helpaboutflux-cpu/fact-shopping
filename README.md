@@ -1,14 +1,14 @@
 # 팩트쇼핑 (FACT shopping) — 정말로 괜찮은 제품일까요?
 
-**AI 6곳 합의 순위 · 인용 출처 1줄 · 최저가 비교로 고르는 광고 없는 제품 검증 서비스.** (2026-12-27 **v5.1** — **제품 상세에 통합된 AI 편향·거품 진단(`#radar-check`)** + **저장·장바구니 통합 '내 목록'**: ① `/check/{slug}` 최저가 박스 바로 아래에 `이 제품의 편향·거품 진단` 블록 — 인용 출처 편중(블로그·커뮤니티 ≥50%·100% 강조) · AI 엔진 불일치(국내 AI만/글로벌 AI만/편차) · 고순위 vs 저합의(1~3위인데 언급 ≤2) · 4주 순위 급변동(±10계단+)을 실측 근거·인용 도메인·엔진명·GenRank.com 원문 링크와 함께 표시. 신호 0개 제품은 `특이 편향 신호 없음`, 0/6 등은 `데이터가 적어 단정 어려움`으로 정직 안내. ② 카드(`/explore` · `/` · `/ranking`)에 신호가 걸린 제품만 절제된 태그 1개, `/cart` 각 항목에 레이더 경고 1줄 통합 ③ `/radar` 항목은 `/check/{slug}#radar-check`로 직행 + 상단 통합 안내 ④ **저장(북마크)+장바구니 단일 '내 목록'**(`factbadge.cart.v1`, 최대 20개): 기존 `factbadge.v1.bookmarks` 자동 무손실 병합(중복 제거) · `/saved` → 301 `/cart` · 헤더 단일 진입점(내 목록 아이콘 1 + 배지 1, 5탭) · 카드/상세의 찜+담기 버튼을 단일 `담기/담김` 토글로 통합 · 홈 재방문 섹션 1개로 통합 · 예시 목록 6개(Sony ZV-E10 II 레이더 경고 포함)) / 2026-12-27 **v5.0** — **AI 거품·편향 탐지기 `/radar`** + **장바구니 팩트 진단기 `/cart`** + GenRank 1차 심사(35.6/80) 기술 감점 전수 수정: ① 모든 페이지·카드 첫 HTML에 실제 `genrank.com` 원문 링크 + `출처: GenRank.com · 2026-52 주` 표기 ② `/` 첫 HTML visible text **447자 → 8,000자+** (대표 검증 결과 카드·반전 리포트·인기 검증 제품·카테고리별 AI 1위 표·팩트 점수 기준·FAQ) + 페이지별 고유 title/description/og:image/canonical ③ 홈 첫 화면에 완성된 대표 검증 결과(`애플 에어팟 프로 3` — AI 6/6·팩트 점수·최저가·별점) + 다음 행동 3버튼(최저가 판매처 열기·대체 1위 비교하기·관심 상품 저장·가격 변동 추적) + 내 저장 목록/장바구니 재방문 영역 ④ `/radar`: 스냅샷 실측에서 인용 출처 편중·국내 vs 글로벌 AI 불일치·고순위 저합의·4주 급변동 4종 자동 계산(홈에 오늘의 반전 리포트 3건) ⑤ `/cart`: localStorage 최대 10개 장바구니 → 유지/교체 검토/직접 확인 필요 판정 + 같은 카테고리 1순위 1클릭 교체 + 실측 최저가 둘 다 있을 때만 절약액 합산 + `?items=` 공유 ⑥ 전 페이지 `+ 장바구니 담기`·헤더 개수 배지·느린 응답 1.5초 안내(`AI 6곳·최저가 확인 중… 조금 걸리고 있어요`) · 단위 197/197) / 2026-12-27 **v4.8** — **가격 변동 이력 자동 누적(KV)**: 무료 KV `PRICE_CACHE`에 `pricehist:v1:<상품명>` 키로 하루 1회(KST) 최저가 스냅샷 `{ date, price, store }`을 최대 60일 누적(같은 날 중복 저장 방지·TTL 60일, 크론·유료 DB·추가 Serper 호출 0) → `/api/price` 응답에 `price.history` 배열 · `/check/{slug}` 가격 변동 추이 그래프가 기록 2개 이상이면 실제 곡선+**최근 변동 ▼/▲ 금액(％)·최저~최고 범위·관측 기록** 요약 행(`.pdp-price-facts`)을, 1개면 기존 정직 기준선을 그림 + 코드 점검 버그 수정 3건(`/explore` 검색어에 색인 글자가 없을 때 전체 983개를 결과로 속이던 문제 → 0건 빈 상태 · `/check` 빈 검색어 `<title>` `‘’ — 순위에 없음` → `검색어가 비어 있어요` · 상품 사진 로딩 실패 시 깨진 이미지 → `data-fb-mono` 모노그램 플레이스홀더로 교체) · 단위 187/187 · 라이브 QA 54/54 · TTFB 43–59ms) / 2026-12-27 **v4.7** — 곳곳에 **부드러운 모션 애니메이션**: 공용 모션 토큰 `--ease-flow: cubic-bezier(0.22,1,0.36,1)` · `--dur-fast 240ms / --dur-med 420ms / --dur-draw 650ms` · `--stagger 55ms`, `html.fb-anim` 점진적 스크롤 리빌(상단 즉시·55ms 스태거, 2.6s 페일세이프, JS 꺼짐/`prefers-reduced-motion`이면 최종 상태 그대로) · 원형 팩트 점수 게이지 650ms 스윕+히어로 점수 카운트업 · 순위 변화/안정성 SVG 라인 드로우(화면 좌표 실측 길이)+영역 페이드+점 스태거 · 점수 분석 인라인 아코디언 `grid-template-rows` 펼침/접힘+셰브런 회전 · 오늘의 비교 공개 스프링 · 찜 하트 팝 스프링(탭할 때만) · 카드/원형 아이콘/CTA 택타일 프레스·호버 리프트(이미지 1.03) · 모바일 `/check/이케아` 대체 1위 슬롯 전체 폭 정리) / 2026-12-27 **v4.6** — `/check` 제품 상세 페이지(PDP) **에디토리얼 쇼핑몰 리디자인**(`body.page-check-v46` 스코프: 홈›둘러보기›카테고리›제품명 브레드크럼 · 좌측 스티키 1:1 상품 사진 프레임+찜 하트·공유 · 우측 카테고리/브랜드 아이브로+상태 배지(확정/잠정/브랜드/AI 미언급)+SVG 원형 게이지 팩트 점수 카드+최저가·실구매 구매 박스 · 점수 분석 6카드 3열/모바일 2열+인라인 확장 · AI 6곳 합의 표·판매처 최저가 비교·실사용 후기/영상·인용 출처·팩트 점수 상세 · 하단 같은 카테고리 추천 제품 v4.5 쇼핑카드) + **가격 변동 추이·순위 변화 SVG 라인/영역 그래프**(막대그래프 제거, 실제 관측 1건뿐이면 정직한 기준선+‘관측 시작 · 추후 누적 시 추이 표시’, 실제 4주 순위 이력은 부드러운 곡선+그라데이션 영역) / 2026-12-26 **v4.5** — `/explore` 둘러보기 **실제 쇼핑몰 6열 상품 그리드**(1440px+ 6열 · DeX 4열 · 좁은 태블릿 3열 · 모바일 2열, 정사각 흰 배경 상품 사진 · 인덱스 · 찜 하트 · 카테고리/팩트 점수 1줄 · 상품명 2줄 · 최저가 굵게+판매처 · 별점/리뷰·AI 언급 메타) + **상품 이미지 누락 개선**(Serper Shopping 한영 별칭·세대 표기 매칭, 1회 단순화 2차 쿼리, 사진 전용 동일상품 매칭, Cache API+KV 병렬 peek, `/explore` 1–2페이지 실제 상품 KV 워밍, 실 상품 우선 정렬) + **'이번 주 추천' 카드 상하 2단 레이아웃**(큰 상품 사진 쇼케이스 + 컴팩트 원형 게이지) / 2026-12-26 **v4.4** — `/explore` 둘러보기 에디토리얼 셀렉트숍 매거진 리디자인(웜 페이퍼 `#FAF9F6` · 잉크 `#111318` · SVG 점수 게이지 애니메이션 · 에디토리얼 인덱스 `01–24` · 텍스트 탭 필터 · 사진 확대/카드 부상 모션 · 다크 옵시디언 `#0F1115`, 손그림 4단 흐름·데이터·`/api/fragments` 하이드레이션 그대로) / 2026-12-26 **v4.3** — `실구매 평가(15점)`에 Serper `/search` 유기 결과 **리치 스니펫 별점 연동**(`ratingSummary`: 제품명이 정확히 일치하는 쿠팡·다나와·스마트스토어·공식몰 상품 페이지의 `rating`·`ratingCount`·스니펫 표기만, 목록·블로그·액세서리·중고·다른 모델 차단) + `미연결` → **`별점 없음 · 실사용 후기 N건 · 영상 M건 확인`** 문구 개선 / 2026-12-26 **v4.2** — 전체 속도·렌더링 최적화(SSR은 캐시 hit 가격만 주입 + 클라이언트 비동기 하이드레이션 · 엣지 HTML 캐시 · snapshot 1회 인덱싱 · 정적 자산 immutable 캐시) + 순수 브랜드명 항목 분리(`isBrandEntry` 385개: 메인 순위·추천·비교·둘러보기 인기 순위에서 제외, 브랜드 `/check`는 브랜드 배지·공식몰 링크만, `/api/price` 브랜드명 즉시 반환) / 2026-12-26 **v4.1** — 홈 `오늘의 비교` 카드 썸네일 넘침 수정·위젯/둘러보기 카드 폴리싱 + 둘러보기 배너 배경 이미지 3장(`/banners/*.jpg`) + `/check` 잠정 코멘트 실제 측정 기준 분기 + OG 메타 `팩트쇼핑` 통일 / 2026-12-26 **v4.0** — 사용자 손그림 3장 그대로: 홈 · 검증 결과(`/check/{slug}`) · 둘러보기(`/explore`) 전면 리디자인 + 라이트/다크 테마 + `SERPER_API_KEY` 실연동)
+**AI 6곳 합의 순위 · 인용 출처 1줄 · 최저가 비교로 고르는 광고 없는 제품 검증 서비스.** (2026-12-27 **v5.4** — **유튜브·네이버 블로그 링크 3초 검증(`POST /api/resolve`)**: oEmbed·`og:title` 제목 정리 → 제품 981개 한영 별칭 매칭, 후보 1개면 `/check/{slug}` 바로 이동(출처 배지)·여러 개면 선택 목록·없으면 정직한 `순위에 없음` · 허용 호스트·IP·리다이렉트 SSRF 방어) / 2026-12-27 **v5.3** — 홈·검증·순위·상세 정밀 다듬기 + 전 페이지 공통 마스터 카드 B/C(`--mc-*`) + N일 최저가 자동 배지·목표가 알림 + 한영 별칭 검색 + 공통 3컬럼 푸터 / 2026-12-27 **v5.2** — 장바구니 캡처 4단계 OCR(`POST /api/cart-ocr`) + 확정 손그림 홈·검증·순위·상세 + 개별 제품 사진 585/598 / 2026-12-27 **v5.1** — **제품 상세에 통합된 AI 편향·거품 진단(`#radar-check`)** + **저장·장바구니 통합 '내 목록'**: ① `/check/{slug}` 최저가 박스 바로 아래에 `이 제품의 편향·거품 진단` 블록 — 인용 출처 편중(블로그·커뮤니티 ≥50%·100% 강조) · AI 엔진 불일치(국내 AI만/글로벌 AI만/편차) · 고순위 vs 저합의(1~3위인데 언급 ≤2) · 4주 순위 급변동(±10계단+)을 실측 근거·인용 도메인·엔진명·GenRank.com 원문 링크와 함께 표시. 신호 0개 제품은 `특이 편향 신호 없음`, 0/6 등은 `데이터가 적어 단정 어려움`으로 정직 안내. ② 카드(`/explore` · `/` · `/ranking`)에 신호가 걸린 제품만 절제된 태그 1개, `/cart` 각 항목에 레이더 경고 1줄 통합 ③ `/radar` 항목은 `/check/{slug}#radar-check`로 직행 + 상단 통합 안내 ④ **저장(북마크)+장바구니 단일 '내 목록'**(`factbadge.cart.v1`, 최대 20개): 기존 `factbadge.v1.bookmarks` 자동 무손실 병합(중복 제거) · `/saved` → 301 `/cart` · 헤더 단일 진입점(내 목록 아이콘 1 + 배지 1, 5탭) · 카드/상세의 찜+담기 버튼을 단일 `담기/담김` 토글로 통합 · 홈 재방문 섹션 1개로 통합 · 예시 목록 6개(Sony ZV-E10 II 레이더 경고 포함)) / 2026-12-27 **v5.0** — **AI 거품·편향 탐지기 `/radar`** + **장바구니 팩트 진단기 `/cart`** + GenRank 1차 심사(35.6/80) 기술 감점 전수 수정: ① 모든 페이지·카드 첫 HTML에 실제 `genrank.com` 원문 링크 + `출처: GenRank.com · 2026-52 주` 표기 ② `/` 첫 HTML visible text **447자 → 8,000자+** (대표 검증 결과 카드·반전 리포트·인기 검증 제품·카테고리별 AI 1위 표·팩트 점수 기준·FAQ) + 페이지별 고유 title/description/og:image/canonical ③ 홈 첫 화면에 완성된 대표 검증 결과(`애플 에어팟 프로 3` — AI 6/6·팩트 점수·최저가·별점) + 다음 행동 3버튼(최저가 판매처 열기·대체 1위 비교하기·관심 상품 저장·가격 변동 추적) + 내 저장 목록/장바구니 재방문 영역 ④ `/radar`: 스냅샷 실측에서 인용 출처 편중·국내 vs 글로벌 AI 불일치·고순위 저합의·4주 급변동 4종 자동 계산(홈에 오늘의 반전 리포트 3건) ⑤ `/cart`: localStorage 최대 10개 장바구니 → 유지/교체 검토/직접 확인 필요 판정 + 같은 카테고리 1순위 1클릭 교체 + 실측 최저가 둘 다 있을 때만 절약액 합산 + `?items=` 공유 ⑥ 전 페이지 `+ 장바구니 담기`·헤더 개수 배지·느린 응답 1.5초 안내(`AI 6곳·최저가 확인 중… 조금 걸리고 있어요`) · 단위 197/197) / 2026-12-27 **v4.8** — **가격 변동 이력 자동 누적(KV)**: 무료 KV `PRICE_CACHE`에 `pricehist:v1:<상품명>` 키로 하루 1회(KST) 최저가 스냅샷 `{ date, price, store }`을 최대 60일 누적(같은 날 중복 저장 방지·TTL 60일, 크론·유료 DB·추가 Serper 호출 0) → `/api/price` 응답에 `price.history` 배열 · `/check/{slug}` 가격 변동 추이 그래프가 기록 2개 이상이면 실제 곡선+**최근 변동 ▼/▲ 금액(％)·최저~최고 범위·관측 기록** 요약 행(`.pdp-price-facts`)을, 1개면 기존 정직 기준선을 그림 + 코드 점검 버그 수정 3건(`/explore` 검색어에 색인 글자가 없을 때 전체 983개를 결과로 속이던 문제 → 0건 빈 상태 · `/check` 빈 검색어 `<title>` `‘’ — 순위에 없음` → `검색어가 비어 있어요` · 상품 사진 로딩 실패 시 깨진 이미지 → `data-fb-mono` 모노그램 플레이스홀더로 교체) · 단위 187/187 · 라이브 QA 54/54 · TTFB 43–59ms) / 2026-12-27 **v4.7** — 곳곳에 **부드러운 모션 애니메이션**: 공용 모션 토큰 `--ease-flow: cubic-bezier(0.22,1,0.36,1)` · `--dur-fast 240ms / --dur-med 420ms / --dur-draw 650ms` · `--stagger 55ms`, `html.fb-anim` 점진적 스크롤 리빌(상단 즉시·55ms 스태거, 2.6s 페일세이프, JS 꺼짐/`prefers-reduced-motion`이면 최종 상태 그대로) · 원형 팩트 점수 게이지 650ms 스윕+히어로 점수 카운트업 · 순위 변화/안정성 SVG 라인 드로우(화면 좌표 실측 길이)+영역 페이드+점 스태거 · 점수 분석 인라인 아코디언 `grid-template-rows` 펼침/접힘+셰브런 회전 · 오늘의 비교 공개 스프링 · 찜 하트 팝 스프링(탭할 때만) · 카드/원형 아이콘/CTA 택타일 프레스·호버 리프트(이미지 1.03) · 모바일 `/check/이케아` 대체 1위 슬롯 전체 폭 정리) / 2026-12-27 **v4.6** — `/check` 제품 상세 페이지(PDP) **에디토리얼 쇼핑몰 리디자인**(`body.page-check-v46` 스코프: 홈›둘러보기›카테고리›제품명 브레드크럼 · 좌측 스티키 1:1 상품 사진 프레임+찜 하트·공유 · 우측 카테고리/브랜드 아이브로+상태 배지(확정/잠정/브랜드/AI 미언급)+SVG 원형 게이지 팩트 점수 카드+최저가·실구매 구매 박스 · 점수 분석 6카드 3열/모바일 2열+인라인 확장 · AI 6곳 합의 표·판매처 최저가 비교·실사용 후기/영상·인용 출처·팩트 점수 상세 · 하단 같은 카테고리 추천 제품 v4.5 쇼핑카드) + **가격 변동 추이·순위 변화 SVG 라인/영역 그래프**(막대그래프 제거, 실제 관측 1건뿐이면 정직한 기준선+‘관측 시작 · 추후 누적 시 추이 표시’, 실제 4주 순위 이력은 부드러운 곡선+그라데이션 영역) / 2026-12-26 **v4.5** — `/explore` 둘러보기 **실제 쇼핑몰 6열 상품 그리드**(1440px+ 6열 · DeX 4열 · 좁은 태블릿 3열 · 모바일 2열, 정사각 흰 배경 상품 사진 · 인덱스 · 찜 하트 · 카테고리/팩트 점수 1줄 · 상품명 2줄 · 최저가 굵게+판매처 · 별점/리뷰·AI 언급 메타) + **상품 이미지 누락 개선**(Serper Shopping 한영 별칭·세대 표기 매칭, 1회 단순화 2차 쿼리, 사진 전용 동일상품 매칭, Cache API+KV 병렬 peek, `/explore` 1–2페이지 실제 상품 KV 워밍, 실 상품 우선 정렬) + **'이번 주 추천' 카드 상하 2단 레이아웃**(큰 상품 사진 쇼케이스 + 컴팩트 원형 게이지) / 2026-12-26 **v4.4** — `/explore` 둘러보기 에디토리얼 셀렉트숍 매거진 리디자인(웜 페이퍼 `#FAF9F6` · 잉크 `#111318` · SVG 점수 게이지 애니메이션 · 에디토리얼 인덱스 `01–24` · 텍스트 탭 필터 · 사진 확대/카드 부상 모션 · 다크 옵시디언 `#0F1115`, 손그림 4단 흐름·데이터·`/api/fragments` 하이드레이션 그대로) / 2026-12-26 **v4.3** — `실구매 평가(15점)`에 Serper `/search` 유기 결과 **리치 스니펫 별점 연동**(`ratingSummary`: 제품명이 정확히 일치하는 쿠팡·다나와·스마트스토어·공식몰 상품 페이지의 `rating`·`ratingCount`·스니펫 표기만, 목록·블로그·액세서리·중고·다른 모델 차단) + `미연결` → **`별점 없음 · 실사용 후기 N건 · 영상 M건 확인`** 문구 개선 / 2026-12-26 **v4.2** — 전체 속도·렌더링 최적화(SSR은 캐시 hit 가격만 주입 + 클라이언트 비동기 하이드레이션 · 엣지 HTML 캐시 · snapshot 1회 인덱싱 · 정적 자산 immutable 캐시) + 순수 브랜드명 항목 분리(`isBrandEntry` 385개: 메인 순위·추천·비교·둘러보기 인기 순위에서 제외, 브랜드 `/check`는 브랜드 배지·공식몰 링크만, `/api/price` 브랜드명 즉시 반환) / 2026-12-26 **v4.1** — 홈 `오늘의 비교` 카드 썸네일 넘침 수정·위젯/둘러보기 카드 폴리싱 + 둘러보기 배너 배경 이미지 3장(`/banners/*.jpg`) + `/check` 잠정 코멘트 실제 측정 기준 분기 + OG 메타 `팩트쇼핑` 통일 / 2026-12-26 **v4.0** — 사용자 손그림 3장 그대로: 홈 · 검증 결과(`/check/{slug}`) · 둘러보기(`/explore`) 전면 리디자인 + 라이트/다크 테마 + `SERPER_API_KEY` 실연동)
 
 GenRank.com API v2가 매주 측정한 한국어 색인 AI 6곳(Claude Haiku 5.5 · Gemini 3.5 Flash-Lite · GPT-6 Luna · Google AI Overviews · Naver AI Tab · Naver AI Briefing)의 답변에서 합의 순위·인용 출처·대체 1위를 뽑고, 결과 맨 위에 **3초 결론 + 바로 할 일 3버튼 + 가격 슬롯**을 배치한 **웹 서비스 + 크롬 확장(MV3)** 세트입니다.
 
 - **라이브 웹**: https://factbadge.helpaboutflux.workers.dev (Worker 이름·URL 유지)
 - **5탭 + 통합 내 목록**: `팩트쇼핑` `/` · `제품 검증` `/verify` · `둘러보기` `/explore` · `순위` `/ranking` · `AI 레이더` `/radar` (AI 거품·편향 탐지기) + 헤더 단일 진입점 **내 목록** `/cart` (저장·장바구니 통합 팩트 진단기, 아이콘 1개 + 숫자 배지 1개 · 구 `/saved` → 301)
 - **크롬 확장 내려받기**: https://factbadge.helpaboutflux.workers.dev/downloads/factbadge-extension-v1.0.0.zip (`29,272 bytes`, v1.0.0 — 기존 zip 그대로 유지)
-- **데이터 기준**: GenRank API v2 · 방법론 v7.2 · `2026-52 주 · 2026-12-20 에디션` · **출처: GenRank.com · 2026-52 주**
-- **수집 규모**: **쇼핑 카테고리 102개 · 제품 983개**(구 14개 + 신규 968개) · 인용 1,449건 · 항목 997개(구 `/check` SEO용 플랫폼·장소 14개 포함)
+- **데이터 기준**: GenRank API v2 · 방법론 v7.3 · `2026-53 주 · 2026-12-27 에디션` · **출처: GenRank.com · 2026-53 주**
+- **수집 규모**: **쇼핑 카테고리 102개 · 제품 981개**(구 15개 + 신규 966개) · 인용 1,417건 · 항목 995개(구 `/check` SEO용 플랫폼·장소 14개 포함)
 - **스택**: Cloudflare Worker(SSR + 정적 자산 + Cache API) + 바닐라 JS · 빌드 도구 없음 · 비용 0원
 - **GitHub 저장소**: https://github.com/helpaboutflux-cpu/fact-shopping (공개 · MIT 라이선스)
 
@@ -25,7 +25,7 @@ GenRank.com API v2가 매주 측정한 한국어 색인 AI 6곳(Claude Haiku 5.5
 # 요구 사항: Node.js 22+ · Cloudflare 계정(무료 플랜) · (선택) Serper.dev 무료 키
 npm install
 
-# 1) 단위·회귀 테스트 — 네트워크 0 (197/197)
+# 1) 단위·회귀 테스트 — 네트워크 0 (260/260)
 node scripts/test_unit.mjs
 
 # 2) 로컬 실행 — .dev.vars.example을 복사해 빈 값을 채운 뒤 (키 없이도 동작)
@@ -43,6 +43,25 @@ python3 scripts/e2e_v42.py
 
 - 시크릿은 Cloudflare Worker 시크릿으로만 넣습니다(코드·저장소·브라우저에 값 0건). 키가 없어도 가격·리뷰 슬롯이 `가격 비교 ↗` 링크로 정직하게 폴백합니다.
 - 전체 설명은 아래 **로컬 실행 · 테스트 · 배포** 절을 참고하세요.
+
+---
+
+## v5.4 · v5.3에서 바뀐 것 (2026-12-27 — 링크 3초 검증 · 정밀 다듬기 · 마스터 카드 B/C · 최저가 배지·목표가 알림)
+
+### v5.4 — 유튜브·네이버 블로그 링크 3초 검증 (`POST /api/resolve`)
+- 홈·`/verify` 검색창에 유튜브(`youtube.com/watch` · `youtu.be` · `shorts` · `m.youtube.com`)나 네이버 블로그(`blog.naver.com` · `m.blog` · `blog.me` · `PostView.naver`) 주소를 붙여넣으면 API 키 없이 유튜브 공식 oEmbed(제목·채널) · 네이버 블로그 모바일 `og:title`(5초 타임아웃)로 제목을 읽어 제품 981개와 한영 별칭으로 매칭합니다(`src/lib/linkurl.js` · `src/lib/linkmeta.js`).
+- 제목 노이즈(`내돈내산`·`리뷰`·`언박싱`·`추천`·`솔직후기`·`비교`·`협찬`·`광고`·`shorts`·`#태그`·`[...]`·`(...)`·기간/개수 수식)를 `cleanLinkTitle`으로 정리하고 `linkCandidates`로 후보를 찾습니다. 후보 1개면 `/check/{slug}`로 바로 이동(상단 출처 배지 `유튜브 영상에서 확인` / `네이버 블로그에서 확인` + 원문 링크), 여러 개면 짧은 선택 목록, 없으면 정리한 검색어로 `순위에 없음`을 정직하게 안내합니다(가짜 매칭 0).
+- `POST /api/resolve` — 링크 하나로 `{ service, title, query, candidates, redirect }` JSON을 반환합니다.
+- **SSRF 방어** — 허용 호스트(유튜브·네이버 블로그 도메인)만 fetch, 계정정보·비표준 포트·IP 리터럴·내부 호스트 차단, 리다이렉트는 같은 블로그 호스트만 최대 2회 재검증(`isSafePublicHost` · `isAllowedLinkFetchUrl` · `isAllowedBlogFetchUrl`). 서버·브라우저 어디에도 API 키를 저장하지 않습니다.
+
+### v5.3 — 홈·검증·순위·상세 정밀 다듬기
+- 전 페이지 공통 **마스터 카드 B**(가로 스플릿: 이름·메타·에메랄드 점수 알약·큰 가격·북마크 / 우측 1:1 썸네일) · **C**(풀블리드 갤러리) 토큰(`--mc-*`)과 다크모드 오버라이드.
+- `/check` · `/cart` · 홈 내 목록에 **N일/N주 최저가 자동 배지**(`priceHistoryStats`, 일일 가격 이력 기반 — 2일↑ `최근 N일 중 최저가 · 이전 대비 ▼/▲ 금액`, 1일차 `오늘 관측 시작`)와 **목표가 알림 인라인 입력**(`factbadge.targets.v1`, 알림 권한은 버튼 클릭 시에만 요청).
+- 한영 별칭 검색 매칭(`갤럭시 워치 9` → `samsung-galaxy-watch9`), 가격 경쟁력 점수를 판매처 최저가 기준으로 합리화, 한국어 조사 판별, 인기 급상승 카드 재구성, `/ranking` 1위 포디움·4위 이하 마스터 카드 B, `/verify` 정돈, 공통 3컬럼 푸터 통합.
+
+### 스냅샷 갱신 · 검증 (2026-12-28)
+- `src/snapshot.json`을 GenRank API v2 **`2026-53 주 · 2026-12-27 에디션`**(방법론 v7.3)으로 갱신 — 쇼핑 카테고리 102개 · 제품 981개 · 인용 1,417건 · 항목 995개. 수집: `scripts/collect_catalog.py --plan/--fetch/--build` + `scripts/build_snapshot.py` + `scripts/merge_snapshot.py`.
+- 단위·회귀 **260/260** (`node scripts/test_unit.mjs` — 2026-53 스냅샷 실측값 기준).
 
 ---
 
@@ -374,7 +393,7 @@ GenRank 쇼핑 카테고리에는 "가성비 좋은 가구 브랜드는?" 같은
 | **둘러보기** | `/explore` | v4: `환영해요...` 헤더+검색 pill · 에디토리얼 캐러셀(2027 새해 · 만장일치 · 급상승) + 추천 카드 · 카테고리 원형 아이콘 8 · 인기 순위 4카드 + 카테고리 드롭다운 · 카테고리 칩 103 · 정렬 3종 · 상품 그리드(2/3/4열) · 더 보기. |
 | **순위** | `/ranking` | `전체` + 102개 쇼핑 카테고리 탭(가로 스크롤) · 시상대 `2위·1위·3위` + 4위 이하 리스트 · 가격 슬롯. |
 | **확장·소개** | `/extension`, `/about` | 확장 zip·5단계 설치·시뮬레이터 유지. `/about`에 v3 카탈로그 API 경로 추가. |
-| **기타** | `/api/badge`, `/api/price`, `/api/reviews`, `/api/resolve-url`, `/api/health`, `/sitemap.xml`, `/robots.txt`, `/og/*.png` | `?sim=error` 폴백 배너 유지. 모든 카드에 `출처: GenRank.com`·에디션·방법론 v7.2. |
+| **기타** | `/api/badge`, `/api/price`, `/api/reviews`, `/api/resolve`, `/api/resolve-url`, `/api/cart-ocr`, `/api/cart-resolve`, `/api/reco-card`, `/api/health`, `/sitemap.xml`, `/robots.txt`, `/og/*.png` | `?sim=error` 폴백 배너 유지. 모든 카드에 `출처: GenRank.com`·에디션·방법론 v7.3. |
 
 ### 수집한 쇼핑 카테고리 102개 (GenRank `name_ko`)
 
@@ -464,7 +483,7 @@ printf '%s' "<SERPER_API_KEY>" | ./node_modules/.bin/wrangler secret put SERPER_
 ## 캐시 · ETag · 폴백
 
 - 같은 이름의 `/api/badge` 판독은 5분 Cache API, 이후 GenRank `ETag`/`If-None-Match` 재검증(304면 본문 0), 응답 자체도 ETag 304.
-- GenRank 429·503·네트워크 오류 → 직전 정상 응답 → 스냅샷(`2026-52 주 · 2026-12-20 에디션`) 순 폴백 + 상단 노란 배너(`data-fallback-banner`).
+- GenRank 429·503·네트워크 오류 → 직전 정상 응답 → 스냅샷(`2026-53 주 · 2026-12-27 에디션`) 순 폴백 + 상단 노란 배너(`data-fallback-banner`).
 - `?sim=error`를 붙이면 API 호출 없이 같은 폴백 배너를 재현(페이지·`/api/badge`).
 
 ---
@@ -480,8 +499,8 @@ printf '%s' "<SERPER_API_KEY>" | ./node_modules/.bin/wrangler secret put SERPER_
 ```
 src/
   worker.js              라우터: / · /verify · /explore · /ranking · /check[/{slug}] · /extension · /about
-                         + /api/badge · /api/price · /api/reviews · /api/resolve-url · /api/health · sitemap/robots
-  snapshot.json          GenRank 실측 스냅샷(3.19MB, gzip 284KB): 항목 997 · 제품 983 · 쇼핑 카테고리 102 · 그룹 10
+                         + /api/badge · /api/price · /api/reviews · /api/resolve · /api/resolve-url · /api/cart-ocr · /api/cart-resolve · /api/reco-card · /api/health · sitemap/robots
+  snapshot.json          GenRank 실측 스냅샷(3.16MB): 항목 995 · 제품 981 · 쇼핑 카테고리 102 · 그룹 10
   lib/config.js          사이트·4탭 내비·그룹 라벨·정렬 3종·FAQ
   lib/data.js            URL 파싱 · 엄격 매칭(브랜드 충돌·모델 수식어 가드) · 카테고리 탭/순위/둘러보기 · 오늘의 대결 · 순위에 없음 카테고리 추론
   lib/urlmeta.js         og:title/<title> 안전 조회 (4s 타임아웃, 허용 호스트, 로그인/차단 감지)
@@ -504,7 +523,7 @@ scripts/
   merge_snapshot.py      구 29개 항목(_build/legacy_snapshot.json) + 신규 카탈로그 → src/snapshot.json
   build_snapshot.py      (v1 시드 29개용, 보존)
   curation.json · make_og.py · make_icons.py · build_zip.py · serve_local.mjs
-  test_unit.mjs          단위·회귀 테스트 124개 (네트워크 0, fetch/caches/KV 모킹)
+  test_unit.mjs          단위·회귀 테스트 260개 (네트워크 0, fetch/caches/KV 모킹)
   e2e.py                 라이브 E2E (HTTP/SSR + Playwright 데스크톱 1440×900 · 모바일 390×844)
 qa-shots/                v3-*.png · v31-*.png · e2e-results.json
 ```
@@ -530,7 +549,7 @@ export PATH=/workspace/node22/bin:$PATH
 cd /workspace/work/factbadge
 
 # 1) 단위·회귀 테스트 (네트워크 0)
-node scripts/test_unit.mjs                         # UNIT 174/174
+node scripts/test_unit.mjs                         # UNIT 260/260
 
 # 2) 로컬 실행 (선택) — .dev.vars.example을 복사해 빈 값을 채운 뒤
 cp .dev.vars.example .dev.vars
@@ -557,8 +576,8 @@ python3 scripts/collect_catalog.py --build && python3 scripts/merge_snapshot.py
 
 ## GenRank 데이터 출처 · API 활용 방식
 
-- **출처 표기**: 모든 순위·합의·인용 카드에 `출처: GenRank.com`, 에디션(`2026-52 주 · 2026-12-20 에디션`), 방법론 `v7.2`, API `v2`를 표시합니다. 팩트쇼핑은 GenRank.com 공식 앱이 아닌 별도 도구입니다.
-- **스냅샷 구축(빌드 시)**: `GET /categories?language=ko`에서 `products-*` 쇼핑 카테고리 102개를 고르고 `rankings`·`questions`·`history`·`questions/{slug}/results`를 실측 수집해 제품 983개·인용 1,449건을 `src/snapshot.json`으로 만듭니다. 없는 값은 만들지 않고, 언급이 없으면 `0/6`으로 정직하게 표시합니다.
+- **출처 표기**: 모든 순위·합의·인용 카드에 `출처: GenRank.com`, 에디션(`2026-53 주 · 2026-12-27 에디션`), 방법론 `v7.3`, API `v2`를 표시합니다. 팩트쇼핑은 GenRank.com 공식 앱이 아닌 별도 도구입니다.
+- **스냅샷 구축(빌드 시)**: `GET /categories?language=ko`에서 `products-*` 쇼핑 카테고리 102개를 고르고 `rankings`·`questions`·`history`·`questions/{slug}/results`를 실측 수집해 제품 981개·인용 1,417건을 `src/snapshot.json`으로 만듭니다. 없는 값은 만들지 않고, 언급이 없으면 `0/6`으로 정직하게 표시합니다.
 - **실시간 판독(런타임)**: `/api/badge`·`/check?q=`는 `GET /entities/search` → `GET /entities/{id}/overview` → `GET /questions/{slug}/results` 흐름으로 확인하고, 5분 Cache API + `ETag`/`If-None-Match` 재검증, 429·503·네트워크 오류 시 직전 정상 응답 → 스냅샷 순으로 폴백합니다(`?sim=error`로 재현). `pickEntity`는 정확·이름·별칭·도메인 강한 매칭만 신뢰하고, 액세서리/중고 수식어와 **교차 브랜드 충돌**을 거부합니다.
 - **합의 지표**: 언급 수(6곳 중 N곳) · 평균 순위 · 1순위 수 · GenRank 카테고리 순위·점수. 정렬은 언급 수 → 평균 순위 → 카테고리 순위 → 점수.
 - **캐시**: 판독 5분, 가격·리뷰 72시간(Cache API + KV), 신선도 확인 1시간, HTML `s-maxage=300`. API 오류·미설정 응답은 장기 캐시하지 않습니다.
@@ -577,4 +596,4 @@ python3 scripts/collect_catalog.py --build && python3 scripts/merge_snapshot.py
 
 ## 라이선스
 
-**MIT License** — Copyright (c) 2026 FACT shopping contributors. 전체 전문은 [`LICENSE`](LICENSE) 파일에 있습니다. 저장소의 코드·문서·자체 그래픽은 자유롭게 사용·수정·배포할 수 있으며, GenRank.com 데이터와 Serper.dev 검색 결과는 각 서비스 약관과 출처 표기(`출처: GenRank.com · 2026-52 주`)를 따릅니다.
+**MIT License** — Copyright (c) 2026 FACT shopping contributors. 전체 전문은 [`LICENSE`](LICENSE) 파일에 있습니다. 저장소의 코드·문서·자체 그래픽은 자유롭게 사용·수정·배포할 수 있으며, GenRank.com 데이터와 Serper.dev 검색 결과는 각 서비스 약관과 출처 표기(`출처: GenRank.com · 2026-53 주`)를 따릅니다.
