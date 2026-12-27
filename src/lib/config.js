@@ -8,17 +8,22 @@ export const SITE = {
   grBase: "https://www.genrank.com/ko-kr",
   grApiDocs: "https://www.genrank.com/api/v2/docs.md",
   grApiPage: "https://www.genrank.com/data/api",
-  version: "5.4.0",
+  version: "5.5.0",
   apiVersion: "2.0.0",
   tagline: "AI 6곳 합의 순위와 인용 출처, 가격 비교까지 — 광고 없는 제품 검증",
   description:
-    "정말로 괜찮은 제품일까요? 스토어 링크나 제품명을 붙여넣으면 AI 6곳이 합의한 순위·인용 출처 1줄·최저가 비교까지 한 화면에 보여 주는 광고 없는 제품 검증 서비스.",
+    "쿠팡·네이버 결제 직전이나 유튜브·블로그 리뷰를 본 직후, 3초 만에 광고 거품을 걸러 내는 소비자를 위한 제품 검증. 정말로 괜찮은 제품일까요? 스토어 링크나 제품명을 붙여넣으면 AI 6곳이 합의한 순위·인용 출처 1줄·최저가 비교까지 한 화면에 보여 주며, 목표가 도달 알림과 매주 갱신되는 AI 합의 변동으로 다시 찾아오게 합니다.",
   extVersion: "1.0.0",
   zip: "/downloads/factbadge-extension-v1.0.0.zip",
   zipName: "factbadge-extension-v1.0.0.zip",
 };
 
-export const ASSET_V = "54";
+export const ASSET_V = "55";
+
+// v5.5: 구체적인 사용 순간 · 재방문 이유 — 모든 화면 메타·부제·소개에서 같은 문장을 씁니다.
+export const USER_MOMENT = "쿠팡·네이버 결제 직전이나 유튜브·블로그 리뷰를 본 직후, 3초 만에 광고 거품을 걸러 내는 소비자";
+export const USER_MOMENT_SHORT = "쿠팡·네이버 결제 직전이나 유튜브·블로그 리뷰를 본 직후, 3초 만에 광고 거품을 걸러 내세요";
+export const REVISIT_LOOP = "목표가 도달 알림 + 매주 갱신되는 AI 합의 변동(지난주 대비 6/6 → 4/6) 추적";
 
 // v5.2: 사용자 확정 헤더 — 홈 · 검증 · 둘러보기(탐색) · 순위 + 내 목록(단일 아이콘) + 다크모드.
 // 별도 레이더 탭은 제거했고 편향·거품 진단은 제품 상세(#radar-check)에만 통합돼 있습니다(/radar URL은 푸터 링크로만 유지).
@@ -105,7 +110,7 @@ export const QUESTIONS_FAQ = [
   },
   {
     q: "순위는 언제 바뀌나요?",
-    a: "GenRank.com이 매주 일요일(KST) 새 에디션을 측정합니다. 팩트쇼핑은 결과마다 측정 주(2026-52 주)와 방법론 버전을 함께 표시하며, 같은 검색어는 5분 동안 캐시합니다.",
+    a: "GenRank.com이 매주 일요일(KST) 새 에디션을 측정합니다. 팩트쇼핑은 결과마다 측정 주와 방법론 버전을 함께 표시하고, 지난주 대비 AI 합의 변동(언급 수·카테고리 순위)을 자동 추적하며, 같은 검색어는 5분 동안 캐시합니다.",
   },
   {
     q: "최저가 가격은 어떻게 보여 주나요?",

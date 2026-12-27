@@ -110,7 +110,7 @@ export function diagnoseCart(snap, slugs, { prices = {} } = {}) {
       return {
         slug, found: false, name: slug, kind: null, isBrand: false,
         verdict: "check", verdictLabel: CART_VERDICT_LABEL.check,
-        reason: "이 항목은 GenRank 2026-52 주 스냅샷 목록에서 찾지 못했어요. 주소의 slug를 확인해 주세요.",
+        reason: `이 항목은 GenRank ${(snap && snap.meta && snap.meta.week_label) || "이번 주"} 스냅샷 목록에서 찾지 못했어요. 주소의 slug를 확인해 주세요.`,
         mentioned: null, of: 6, meanRank: null, categoryName: "", catRank: null, catTotal: null,
         categoryKey: null, links: null, cite: null, alts: null, alt: null,
         price: priceOf(prices, slug), altPrice: null, savings: null, savingsPending: false, savingsNote: "가격 확인 후 계산",

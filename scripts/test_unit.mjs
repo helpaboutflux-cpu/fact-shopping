@@ -44,6 +44,8 @@ import {
 } from "../src/lib/reviews.js";
 import { conclusionFor, emptyPayload, snapshotPayload } from "../src/lib/payload.js";
 import { pickEntity } from "../src/lib/genrank.js";
+import { buildFindings } from "../src/lib/findings.js";
+import { weekDeltaFor, weekDeltaText, buildWeekSummary, PREV_WEEK } from "../src/lib/weekdiff.js";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const snap = JSON.parse(fs.readFileSync(path.join(ROOT, "src", "snapshot.json"), "utf8"));
@@ -2046,7 +2048,7 @@ t("v4.2 /check brand entry: 브랜드 badge + honest brand bar + '자주 추천�
 t("v4.2 hydration manifest + /api/fragments builders use the same markup as SSR", () => {
   const home = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z"), hydrate: { page: "home", price: ["테스트"], reviews: [] } });
   assert.ok(home.includes('id="fb-hydrate"') && home.includes('"p":"home"'));
-  assert.ok(home.includes('/styles.css?v=54') && home.includes('/app.js?v=54'), "versioned static assets for immutable caching");
+  assert.ok(home.includes('/styles.css?v=55') && home.includes('/app.js?v=55'), "versioned static assets for immutable caching");
   const off = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
   assert.ok(!off.includes('id="fb-hydrate"'), "no hydrate manifest when nothing is pending");
   const f = renderFragments({ snap, kind: "home", prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
@@ -2550,16 +2552,16 @@ t("v4.7 /check motion: gauge + count-up, SVG line/area draw-in with staggered do
   assert.ok(mob.includes("body.page-check-v46 .alt-side .alt-link { flex: 0 0 auto; margin-left: auto; }"));
 });
 
-t("v5.4 version bump: 5.4.0 · ASSET_V 54 · HTML cache tag v55 · ?v=54 assets", () => {
+t("v5.5 version bump: 5.5.0 · ASSET_V 55 · HTML cache tag v56 · ?v=55 assets", () => {
   const cfg = fs.readFileSync(path.join(ROOT, "src", "lib", "config.js"), "utf8");
   const worker = fs.readFileSync(path.join(ROOT, "src", "worker.js"), "utf8");
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
-  assert.ok(cfg.includes('version: "5.4.0"') && cfg.includes('export const ASSET_V = "54"'));
-  assert.ok(worker.includes('const HTML_CACHE_TAG = "v55";') && worker.includes("/styles.css?v=54"));
-  assert.equal(pkg.version, "5.4.0");
+  assert.ok(cfg.includes('version: "5.5.0"') && cfg.includes('export const ASSET_V = "55"'));
+  assert.ok(worker.includes('const HTML_CACHE_TAG = "v56";') && worker.includes("/styles.css?v=55"));
+  assert.equal(pkg.version, "5.5.0");
   const home = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
-  assert.ok(home.includes("/styles.css?v=54") && home.includes("/app.js?v=54"));
-  assert.ok(!home.includes("?v=53") && !home.includes("?v=52") && !home.includes("?v=51") && !home.includes("?v=50") && !home.includes("?v=46") && !home.includes("?v=45"), "no stale asset version references");
+  assert.ok(home.includes("/styles.css?v=55") && home.includes("/app.js?v=55"));
+  assert.ok(!home.includes("?v=54") && !home.includes("?v=53") && !home.includes("?v=52") && !home.includes("?v=51") && !home.includes("?v=50") && !home.includes("?v=46") && !home.includes("?v=45"), "no stale asset version references");
 });
 
 // ---------- v4.8: daily price history accumulated in free KV + bug fixes ----------
@@ -2835,7 +2837,7 @@ t("v4.8 worker wiring: /check SSR + /api/fragments attach price history for the 
   assert.ok((worker.match(/attachPriceHistory\(env, /g) || []).length >= 3, "SSR /check, /check?q= and /api/fragments attach history");
   assert.ok(worker.includes("await withPriceHistory(env, price, price.query || q)"), "/api/price returns price.history");
   assert.ok(worker.includes('key_prefix: PRICE_HISTORY_PREFIX') && worker.includes("max_days: PRICE_HISTORY_MAX"));
-  assert.ok(worker.includes('const HTML_CACHE_TAG = "v55";'));
+  assert.ok(worker.includes('const HTML_CACHE_TAG = "v56";'));
 });
 
 // ================= v5.0: AI 거품·편향 탐지기 + 장바구니 팩트 진단 + 심사 기술 감점 전수 수정 =================
@@ -3090,7 +3092,7 @@ t("v5.0 hydration status + app.js wiring: 느린 응답 1.5초 안내 · 오류 
   const app = fs.readFileSync(path.join(ROOT, "public", "app.js"), "utf8");
   assert.ok(app.includes('"factbadge.cart.v1"') && app.includes("CART_MAX = 20"));
   assert.ok(app.includes("[data-cart-add]") && app.includes("[data-cart-replace]") && app.includes("[data-cart-example]") && app.includes("[data-cart-remove]") && app.includes("[data-cart-share]") && app.includes("[data-cart-clear]"));
-  assert.ok(app.includes("AI 6곳·최저가 확인 중… 조금 걸리고 있어요") && app.includes("1500") && app.includes("일부 가격·후기를 불러오지 못했어요 — 가격 비교 링크로 확인해 주세요."));
+  assert.ok(app.includes("FB_SLOW_MS = 2500") && app.includes("응답이 조금 지연되고 있어요 — 잠시만 기다려 주세요") && app.includes("data-slow-retry") && app.includes("data-slow-cancel") && app.includes("일부 가격·후기를 불러오지 못했어요 — 가격 비교 링크로 확인해 주세요."));
   // v5.1: 저장(북마크)+장바구니 통합 + 무손실 병합 + 단일 토글
   assert.ok(app.includes("function migrateLegacyList") && app.includes("function mergeListEntries") && app.includes("function syncUnifiedUI") && app.includes("function renderHomeUnifiedList"));
   assert.ok(app.includes("factbadge.v1") && app.includes("delete s.bookmarks") && app.includes("data-home-list") && app.includes("data-home-remove"));
@@ -4382,6 +4384,206 @@ t("v5.4 worker wiring: POST /api/resolve · 링크 후보 분기 · 출처 배�
   assert.ok(worker.includes("link.candidates.length === 1") && worker.includes("checkUrlWithSource(link.candidates[0].slug, link)"));
   assert.ok(worker.includes("link.candidates.length > 1") && worker.includes("linkQueryParams(link, { q: link.cleanedTitle })"));
   assert.ok(worker.includes('if (resolved.reason === "unsupported") return "unsupported";'), "지원하지 않는 링크는 unsupported 사유로 정직 안내");
+});
+
+// ================= v5.5: 사용 순간·재방문 루프 · 실측 반전 팩트 · 주간 변동 추적 · 항목별 원문 링크 · 메타/사이트맵 · 느린 응답 2.5초 =================
+
+t("v5.5 실측 반전 팩트: snapshot + prevweek 에서 실시간 계산 (인용 19.4% · 국내 29 vs 글로벌 137 · 1~3위 저합의 114 · 주간 변동 342 · 4주 +127) + 항목별 genrank.com 원문 링크", () => {
+  const f = buildFindings(snap);
+  assert.ok(f && Array.isArray(f.facts) && f.facts.length === 5);
+  assert.deepEqual(f.facts.map((x) => x.id), ["citation", "engine", "contrast", "weekly", "volatility"]);
+  assert.deepEqual(f.top3.map((x) => x.id), ["citation", "engine", "weekly"]);
+  const by = Object.fromEntries(f.facts.map((x) => [x.id, x]));
+  assert.equal(f.radar.citeTotal, 722); assert.equal(f.radar.bucketCounts.ugc, 140);
+  assert.equal(by.citation.value, "19.4%"); assert.ok(by.citation.headline.includes("722건 중 140건(19.4%)"));
+  assert.equal(by.engine.value, "29 : 137"); assert.ok(by.engine.headline.includes("4.7배"));
+  assert.equal(by.contrast.value, "114개"); assert.ok(by.contrast.headline.includes("0/6 언급이 19개"));
+  assert.equal(by.weekly.value, "342개"); assert.ok(by.weekly.headline.includes("비교 가능한 880개") && by.weekly.headline.includes("342개"));
+  assert.ok(by.weekly.detail.includes("애플 에어팟 프로 3 6/6 → 4/6") && by.weekly.detail.includes("0/6으로 내려간 개별 제품 32개"));
+  assert.equal(by.volatility.value, "+127계단"); assert.ok(by.volatility.headline.includes("VetriScience"));
+  for (const x of f.facts) {
+    assert.ok(x.headline.length > 15 && x.detail.length > 15, x.id + " headline+detail");
+    assert.ok(Array.isArray(x.links) && x.links.length >= 2, x.id + " has specific evidence links");
+    for (const l of x.links) {
+      assert.ok(l.url.startsWith("https://www.genrank.com/ko-kr/") && l.url !== "https://www.genrank.com/ko-kr", x.id + " link is a specific item/question/category page: " + l.url);
+    }
+    assert.ok(x.examples.length >= 1 && x.examples.every((e) => snap.items[e.slug]), x.id + " examples are real snapshot items");
+  }
+  assert.ok(f.oneLiner.includes("인용 722건 중 블로그·커뮤니티 19.4%") && f.oneLiner.includes("지난주 대비 AI 합의 변동 342개"));
+  // 같은 입력은 캐시, 다른 prev 를 넣으면 정직하게 "비교 준비 중"
+  assert.equal(buildFindings(snap).oneLiner, f.oneLiner);
+  const emptyPrev = { week_label: "", items: {} };
+  const f0 = buildFindings(snap, emptyPrev);
+  const w0 = f0.facts.find((x) => x.id === "weekly");
+  assert.equal(w0.value, "비교 준비 중"); assert.ok(w0.headline.includes("다음 주"));
+});
+
+t("v5.5 주간 변동 추적 weekdiff: 애플 에어팟 프로 3 6/6→4/6(2곳 감소) · 신규/동일 항목 정직 표기 · 요약 880/342/491/115/117", () => {
+  assert.equal(PREV_WEEK.week_label, "2026-52 주"); assert.equal(PREV_WEEK.week_start, "2026-12-20");
+  const d = weekDeltaFor(snap, PREV_WEEK, "airpods-pro-3");
+  assert.equal(d.available, true); assert.equal(d.isNew, false);
+  assert.equal(d.prev.mentioned, 6); assert.equal(d.cur.mentioned, 4);
+  assert.equal(d.mentionedChanged, true); assert.equal(d.mentionedDelta, -2);
+  assert.equal(d.rankChanged, false); assert.equal(d.cur.rank, 1);
+  assert.equal(d.changed, true);
+  const txt = weekDeltaText(d);
+  assert.ok(txt.includes("AI 합의 6/6 → 4/6 (2곳 감소)") && txt.includes("카테고리 순위 1위 그대로"), txt);
+  // 새로 들어온 항목은 변동을 지어내지 않는다
+  const prevSlugs = new Set(Object.keys(PREV_WEEK.items));
+  const newSlug = Object.keys(snap.items).find((s) => !prevSlugs.has(s));
+  assert.ok(newSlug, "a new item this week exists");
+  const nd = weekDeltaFor(snap, PREV_WEEK, newSlug);
+  assert.equal(nd.isNew, true); assert.equal(nd.changed, false);
+  assert.ok(weekDeltaText(nd).includes("이번 주 신규 진입 — 다음 주 비교 기준으로 저장됨"));
+  const noPrev = weekDeltaFor(snap, { week_label: "", items: {} }, "airpods-pro-3");
+  assert.equal(noPrev.available, false); assert.equal(weekDeltaText(noPrev), "다음 주 비교 기준 저장됨");
+  const w = buildWeekSummary(snap);
+  assert.equal(w.common, 880); assert.equal(w.consensusChanged, 342); assert.equal(w.rankChanged, 491);
+  assert.equal(w.newItems, 115); assert.equal(w.goneItems, 117); assert.equal(w.droppedToZero, 32);
+  assert.equal(w.topDrops[0].slug, "필립스-아벤트-스팀-건조-일체형-소독기"); assert.equal(w.topDrops[0].prevM, 5); assert.equal(w.topDrops[0].nowM, 1);
+  assert.ok(w.topDrops.some((c) => c.slug === "airpods-pro-3" && c.prevM === 6 && c.nowM === 4));
+  assert.equal(w.topRises[0].slug, "logitech-mx-keys-s-2"); assert.equal(w.topRises[0].nowM, 5);
+  assert.strictEqual(buildWeekSummary(snap), w, "same snap summary is memoized");
+});
+
+t("v5.5 SSR 노출: /explore 상단 슬림 띠 · /ranking 상단 한 줄 · /about#findings 5종 · 홈 푸터 반전 팩트 + 사용 순간 부제(벤토 구조 고정 유지)", () => {
+  const now = Date.parse("2026-12-27T02:00:00Z");
+  const home = renderHome({ snap, freshness: null, prices: {}, now });
+  assert.ok(home.includes('class="h52-moment" data-user-moment') && home.includes("쿠팡·네이버 결제 직전이나 유튜브·블로그 리뷰를 본 직후, 3초 만에 광고 거품을 걸러 내는 소비자"));
+  assert.ok(home.includes("data-home-findings") && home.includes("인용 722건 중 블로그·커뮤니티 <strong>19.4%</strong>") && home.includes("지난주 대비 AI 합의 변동 <strong>342개</strong>"));
+  assert.ok(home.includes('class="h52-grid" data-bento-grid data-home-bento') && (home.match(/data-card="/g) || []).length >= 5, "홈 벤토 5카드 고정 유지");
+  assert.ok(home.includes('data-home-seo-fold') && home.indexOf("data-home-findings") > home.indexOf("<footer"), "반전 팩트 라인은 푸터 SEO 안에");
+  assert.ok(home.includes("<title>팩트쇼핑 — 정말로 괜찮은 제품일까요? 결제 직전 3초 제품 검증"));
+  assert.ok(home.includes('name="description"') && home.includes("목표가 도달 알림 + 매주 갱신되는 AI 합의 변동"));
+
+  const ex = renderExplore({ snap, freshness: null, prices: {}, cat: "all", sort: "popular", page: 1, q: "" });
+  assert.ok(ex.includes('data-findings="explore-strip"') && ex.includes('id="findings"'));
+  assert.ok(ex.includes('data-finding="citation"') && ex.includes('data-finding="engine"') && ex.includes('data-finding="weekly"'));
+  assert.ok(ex.includes("AI 6곳이 제품 추천에 인용한 722건 중 140건(19.4%)이 블로그·커뮤니티 글이에요."));
+  assert.ok(ex.indexOf('data-findings="explore-strip"') < ex.indexOf('class="ex-top"'), "슬림 띠는 헤더 아래·상단");
+  assert.ok(ex.includes('data-finding-link="question"') && ex.includes("/ko-kr/q/ice-cream-brands-ko"), "반전 팩트 옆 질문 원문 링크");
+
+  const rk = renderRanking({ snap, freshness: null, prices: {}, cat: "all" });
+  assert.ok(rk.includes('data-findings="one-line"') && rk.includes("인용 722건 중 블로그·커뮤니티 <strong>19.4%</strong>"));
+  assert.ok(rk.includes("국내 AI만 <strong>29</strong> vs 글로벌 AI만 <strong>137</strong>") && rk.includes("1~3위 저합의 <strong>114개</strong>") && rk.includes("지난주 대비 AI 합의 변동 <strong>342개</strong>"));
+  assert.ok(rk.includes("href=\"/about#findings\"") && !rk.includes('class="h-note"') && !rk.includes('class="lede"'));
+
+  const ab = renderAbout({ snap, freshness: null });
+  assert.ok(ab.includes('id="findings"') && ab.includes('id="who-when"') && ab.includes("쿠팡·네이버 결제 직전이나 유튜브·블로그 리뷰를 본 직후, 3초 만에 광고 거품을 걸러 내는 소비자"));
+  for (const id of ["citation", "engine", "contrast", "weekly", "volatility"]) assert.ok(ab.includes(`id="findings-${id}"`), "about fact " + id);
+  assert.ok(ab.includes("공통 880개") && ab.includes("애플 에어팟 프로 3 6/6 → 4/6"));
+  assert.ok(ab.includes("application/ld+json") && ab.includes("AboutPage"), "about JSON-LD");
+});
+
+t("v5.5 /check·/cart 재방문 추적 + 항목별 GenRank 원문 링크: week-trace 6/6→4/6 · 목표가 알림 안내 · 카드/행마다 특정 항목·질문 URL", () => {
+  const it = snap.items["airpods-pro-3"];
+  const ck = renderCheck({ snap, payload: snapshotPayload(snap, it, { query: it.name }), freshness: null, canonical: "https://factbadge.helpaboutflux.workers.dev/check/airpods-pro-3", prices: {}, reviews: null });
+  assert.ok(ck.includes('id="week-trace"') && ck.includes('data-week-trace') && ck.includes('data-week-changed="1"'));
+  assert.ok(ck.includes(">AI 합의</span> <strong>6/6 → 4/6</strong>") && ck.includes("(2곳 감소)"));
+  assert.ok(ck.includes("목표가 알림") && ck.includes("다음 주 일요일 새 에디션에서 이 추적이 자동 갱신"));
+  assert.ok(ck.includes("data-target-box") && ck.includes('data-gn-src') && ck.includes("GenRank 항목") && ck.includes("질문 원문") && ck.includes("카테고리 원문"));
+  assert.ok(ck.includes(it.links.genrankEntity) && ck.includes(it.links.genrankQuestion) && ck.includes(it.links.genrankCategory));
+  assert.ok(ck.indexOf('data-week-trace') < ck.indexOf('id="radar-check"'), "주간 변동 추적은 상세 히어로 안에");
+  const unchanged = snap.items["galaxy-s26-ultra"];
+  const ck2 = renderCheck({ snap, payload: snapshotPayload(snap, unchanged, { query: unchanged.name }), freshness: null, canonical: "x", prices: {}, reviews: null });
+  assert.ok(ck2.includes('data-week-trace') && (ck2.includes("그대로") || ck2.includes("이번 주 신규 진입")));
+
+  const cart = renderCart({ snap, freshness: null, items: "", prices: {} });
+  assert.ok(cart.includes('data-cart-week-trace') && cart.includes('id="cart-week-trace"'));
+  assert.ok(cart.includes("2026-52 주 → 2026-53 주 주간 AI 합의 변동"));
+  assert.ok(cart.includes("data-week-slug=\"airpods-pro-3\"") && cart.includes("AI 합의 6/6 → 4/6 (2곳 감소)"));
+  assert.ok(cart.includes("href=\"/check/airpods-pro-3#week-trace\"") && cart.includes("질문 원문"));
+  assert.ok(cart.includes('data-target-box') && cart.includes("목표가 알림"));
+  assert.ok(cart.indexOf('data-cart-week-trace') < cart.indexOf('ct-summary'), "주간 변동 추적은 진단 요약 위");
+
+  // 카드·행마다 특정 항목/질문 genrank.com URL (홈이 아닌 항목 페이지)
+  const now = Date.parse("2026-12-27T02:00:00Z");
+  const home = renderHome({ snap, freshness: null, prices: {}, now });
+  const rk = renderRanking({ snap, freshness: null, prices: {}, cat: "all" });
+  const ex = renderExplore({ snap, freshness: null, prices: {}, cat: "all", sort: "popular", page: 1, q: "" });
+  const vf = renderVerify({ snap, freshness: null, prices: {}, now });
+  for (const [name, html] of [["home", home], ["ranking", rk], ["explore", ex], ["verify", vf]]) {
+    const all = (html.match(/href="https:\/\/www\.genrank\.com\/ko-kr[^"]*"/g) || []);
+    const homeOnly = all.filter((u) => u === 'href="https://www.genrank.com/ko-kr"');
+    const specific = all.filter((u) => /\/(?:e|q|c)\//.test(u));
+    assert.ok(specific.length >= 8, name + " specific item/question/category links: " + specific.length);
+    assert.ok(specific.length > homeOnly.length * 2, name + " specific links dominate home links");
+  }
+  assert.ok((rk.match(/class="pc-gr[ "]/g) || []).length >= 20, "ranking rows carry pc-gr links");
+  assert.ok((ex.match(/class="pc-gr[ "]/g) || []).length >= 30, "explore cards carry pc-gr links");
+});
+
+t("v5.5 검색 노출: 8개 경로 고유 title/desc/canonical/og:* + 전 페이지 JSON-LD + 사이트맵 995개 /check/{slug} + 개별 OG 카드 110개", () => {
+  const now = Date.parse("2026-12-27T02:00:00Z");
+  const it = snap.items["airpods-pro-3"];
+  const pages = {
+    home: renderHome({ snap, freshness: null, prices: {}, now }),
+    explore: renderExplore({ snap, freshness: null, prices: {}, cat: "all", sort: "popular", page: 1, q: "" }),
+    ranking: renderRanking({ snap, freshness: null, prices: {}, cat: "all" }),
+    verify: renderVerify({ snap, freshness: null, prices: {}, now }),
+    cart: renderCart({ snap, freshness: null, items: "", prices: {} }),
+    about: renderAbout({ snap, freshness: null }),
+    radar: renderRadar({ snap, freshness: null }),
+    check: renderCheck({ snap, payload: snapshotPayload(snap, it, { query: it.name }), freshness: null, canonical: "https://factbadge.helpaboutflux.workers.dev/check/airpods-pro-3", prices: {}, reviews: null }),
+  };
+  const seenTitle = new Set(), seenDesc = new Set(), seenCanon = new Set();
+  for (const [k, html] of Object.entries(pages)) {
+    const title = (html.match(/<title>([^<]+)<\/title>/) || [])[1] || "";
+    const desc = (html.match(/<meta name="description" content="([^"]*)"/) || [])[1] || "";
+    const canon = (html.match(/<link rel="canonical" href="([^"]*)"/) || [])[1] || "";
+    const ogt = (html.match(/property="og:title" content="([^"]*)"/) || [])[1] || "";
+    const ogd = (html.match(/property="og:description" content="([^"]*)"/) || [])[1] || "";
+    const ogu = (html.match(/property="og:url" content="([^"]*)"/) || [])[1] || "";
+    const ogi = (html.match(/property="og:image" content="([^"]*)"/) || [])[1] || "";
+    assert.ok(title && desc && canon && ogt && ogd && ogu && ogi, k + " full meta");
+    assert.equal(ogu, canon, k + " og:url === canonical");
+    assert.ok(html.includes('application/ld+json'), k + " JSON-LD");
+    assert.ok(html.includes("2026-53 주") || html.includes("2026-53"), k + " edition");
+    seenTitle.add(title); seenDesc.add(desc); seenCanon.add(canon);
+  }
+  assert.equal(seenTitle.size, Object.keys(pages).length, "unique titles");
+  assert.equal(seenDesc.size, Object.keys(pages).length, "unique descriptions");
+  assert.equal(seenCanon.size, Object.keys(pages).length, "unique canonicals");
+  assert.ok(pages.check.includes("/og/check-airpods-pro-3.png"));
+  assert.ok(pages.about.includes("/og/about.png") && pages.cart.includes("/og/cart.png") && pages.verify.includes("/og/verify.png"));
+  const sm = renderSitemap(snap);
+  assert.equal((sm.match(/<url>/g) || []).length, 8 + (snap.meta.groups ? Object.keys(snap.items).length : 0));
+  assert.equal((sm.match(/\/check\//g) || []).length, Object.keys(snap.items).length);
+  assert.ok(sm.includes("/check/airpods-pro-3</loc>") && sm.includes("/check/galaxy-s26-ultra</loc>") && sm.includes("/check/torriden-serum</loc>"));
+  assert.equal((sm.match(/<loc>https:\/\/factbadge\.helpaboutflux\.workers\.dev\/check\/[^<]+<\/loc>/g) || []).length, 995);
+  assert.ok(Array.isArray(snap.meta.og_slugs) && snap.meta.og_slugs.length >= 100, "og_slugs " + (snap.meta.og_slugs || []).length);
+  for (const slug of ["airpods-pro-3", "galaxy-s26-ultra", "torriden-serum", "sony-wh-1000xm6"]) {
+    assert.ok(snap.meta.og_slugs.includes(slug), "og_slugs includes " + slug);
+    assert.ok(fs.existsSync(path.join(ROOT, "public", "og", `check-${slug}.png`)), "og image exists for " + slug);
+  }
+});
+
+t("v5.5 느린 응답 2.5초 안내 + README 문서: FB_SLOW_MS 2500 · 인라인 메시지 · 다시 시도/취소(AbortController) · 7개 비동기 호출 · worker health · README 4대 문서", () => {
+  const app = fs.readFileSync(path.join(ROOT, "public", "app.js"), "utf8");
+  assert.ok(app.includes("var FB_SLOW_MS = 2500;"));
+  assert.ok(app.includes("var FB_SLOW_MSG = \"응답이 조금 지연되고 있어요 — 잠시만 기다려 주세요\";"));
+  assert.ok(app.includes("function fbSlowNote") && app.includes("function fbFetchSlow") && app.includes("AbortController"));
+  assert.ok(app.includes("data-slow-note") && app.includes("data-slow-retry") && app.includes("data-slow-cancel") && app.includes("다시 시도") && app.includes("취소"));
+  assert.ok(app.includes("ctrl.abort()") && app.includes("window.FB_SLOW_MS = FB_SLOW_MS"));
+  for (const ep of ["/api/resolve", "/api/cart-ocr", "/api/cart-resolve", "/api/price", "/api/reviews", "/api/fragments", "/api/reco-card"]) {
+    assert.ok(app.includes(ep), "slow-aware client call: " + ep);
+  }
+  assert.ok((app.match(/fbFetchSlow\(/g) || []).length >= 10, "fbFetchSlow used across async calls: " + (app.match(/fbFetchSlow\(/g) || []).length);
+  assert.ok(app.includes("POST") && app.includes('body: JSON.stringify({ url: q })') && app.includes("\"/api/resolve\""), "/api/resolve client preflight wired");
+  assert.ok(!/slowTimer = setTimeout\([\s\S]{0,200}1500/.test(app), "old 1.5s slow timer removed");
+
+  const css = fs.readFileSync(path.join(ROOT, "public", "styles.css"), "utf8");
+  for (const sel of [".h52-moment", ".fd-strip", ".fd-strip-list", ".rk-findings", ".fd-fact", ".wk-trace", ".ct-week", ".slow-note", ".slow-note-acts"]) assert.ok(css.includes(sel), "v5.5 CSS " + sel);
+
+  const worker = fs.readFileSync(path.join(ROOT, "src", "worker.js"), "utf8");
+  assert.ok(worker.includes("buildFindings") && worker.includes("buildWeekSummary") && worker.includes("weekly_tracking:") && worker.includes("slow_response:"));
+  assert.ok(worker.includes("threshold_ms: 2500") && worker.includes("응답이 조금 지연되고 있어요 — 잠시만 기다려 주세요"));
+
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  assert.ok(readme.includes("## v5.5에서 바뀐 것") && readme.includes("실측 반전 팩트") && readme.includes("주간 AI 합의 변동"));
+  assert.ok(readme.includes("응답이 조금 지연되고 있어요 — 잠시만 기다려 주세요") && readme.includes("2.5초"));
+  assert.ok(readme.includes("https://factbadge.helpaboutflux.workers.dev/check/airpods-pro-3") && readme.includes("/sitemap.xml") && readme.includes("og:image"));
+  assert.ok(readme.includes("722건 중 140건(19.4%)") && readme.includes("국내 AI(네이버 2곳)만 추천 **29개** vs 글로벌 AI 4곳만 추천 **137개**"));
 });
 
 console.log(`\nUNIT ${passed}/${passed + fails.length} passed`);if (fails.length) { console.log(fails.join("\n")); process.exit(1); }

@@ -3,6 +3,102 @@
   "use strict";
   var FBH = null; // v4.2 hydration controller (assigned at the bottom of this IIFE)
 
+  // ================= v5.5: 느린 응답 안내 (2.5초) — 모든 비동기 호출 공용 =================
+  // 응답이 2.5초를 넘기면 "응답이 조금 지연되고 있어요 — 잠시만 기다려 주세요" + [다시 시도] [취소]를
+  // 화면 안에 인라인으로 띄웁니다. 취소는 AbortController 로 요청 자체를 중단합니다.
+  var FB_SLOW_MS = 2500;
+  var FB_SLOW_MSG = "응답이 조금 지연되고 있어요 — 잠시만 기다려 주세요";
+  function fbSlowNote(host, opts) {
+    opts = opts || {};
+    var h = typeof host === "string" ? document.querySelector(host) : host;
+    if (!h) h = document.querySelector("[data-hydrate-status]") || document.querySelector("main") || document.body;
+    if (!h || !h.appendChild) return null;
+    try {
+      var oldList = h.querySelectorAll(":scope > [data-slow-note]");
+      Array.prototype.forEach.call(oldList, function (o) { if (o.parentNode) o.parentNode.removeChild(o); });
+    } catch (e) { /* older engine */ }
+    var box = document.createElement("div");
+    box.className = "slow-note";
+    box.setAttribute("data-slow-note", "1");
+    box.setAttribute("role", "status");
+    box.setAttribute("aria-live", "polite");
+    var txt = document.createElement("span");
+    txt.className = "slow-note-txt";
+    txt.textContent = opts.message || FB_SLOW_MSG;
+    var acts = document.createElement("span");
+    acts.className = "slow-note-acts";
+    var retry = document.createElement("button");
+    retry.type = "button";
+    retry.setAttribute("data-slow-retry", "1");
+    retry.textContent = opts.retryLabel || "다시 시도";
+    var cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.setAttribute("data-slow-cancel", "1");
+    cancel.textContent = opts.cancelLabel || "취소";
+    function remove() { if (box.parentNode) box.parentNode.removeChild(box); }
+    retry.addEventListener("click", function () { remove(); if (typeof opts.onRetry === "function") opts.onRetry(); });
+    cancel.addEventListener("click", function () { remove(); if (typeof opts.onCancel === "function") opts.onCancel(); });
+    acts.appendChild(retry);
+    acts.appendChild(cancel);
+    box.appendChild(txt);
+    box.appendChild(acts);
+    h.appendChild(box);
+    return box;
+  }
+  /**
+   * fbFetchSlow(url, fetchOpts, { host, slowMs=2500, onRetry, onCancel }) → Promise<{ ok, status, data } | { aborted, error }>
+   * 2.5초 초과 시 인라인 느린 응답 안내(다시 시도/취소)를 host 안에 띄웁니다.
+   */
+  function fbFetchSlow(url, fetchOpts, opts) {
+    opts = opts || {};
+    var ms = opts.slowMs || FB_SLOW_MS;
+    var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = null, note = null, finished = false, started = false;
+    return new Promise(function (resolve) {
+      function cleanup() { if (timer) { clearTimeout(timer); timer = null; } if (note && note.parentNode) note.parentNode.removeChild(note); note = null; }
+      function done(res) { if (finished) return; finished = true; cleanup(); resolve(res); }
+      function start() {
+        if (started) return;
+        started = true;
+        timer = setTimeout(function () {
+          timer = null;
+          if (finished) return;
+          note = fbSlowNote(opts.host, {
+            message: opts.message,
+            onRetry: function () {
+              note = null; cleanup();
+              try { if (ctrl) ctrl.abort(); } catch (e) { /* ignore */ }
+              if (typeof opts.onRetry === "function") opts.onRetry();
+            },
+            onCancel: function () {
+              note = null; cleanup();
+              try { if (ctrl) ctrl.abort(); } catch (e) { /* ignore */ }
+              if (typeof opts.onCancel === "function") opts.onCancel();
+              done({ aborted: true, error: "aborted" });
+            },
+          });
+        }, ms);
+        var o = {};
+        if (fetchOpts) for (var k in fetchOpts) if (Object.prototype.hasOwnProperty.call(fetchOpts, k)) o[k] = fetchOpts[k];
+        if (ctrl) o.signal = ctrl.signal;
+        fetch(url, o).then(function (r) {
+          return r.text().then(function (t) {
+            var d = null;
+            try { d = t ? JSON.parse(t) : null; } catch (e) { d = { error: "parse" }; }
+            return { ok: r.ok, status: r.status, data: d };
+          });
+        }).then(function (res) { done(res); }).catch(function (err) {
+          done({ ok: false, error: (err && err.name === "AbortError") ? "aborted" : "network", aborted: !!(err && err.name === "AbortError") });
+        });
+      }
+      start();
+    });
+  }
+  window.FB_SLOW_MS = FB_SLOW_MS;
+  window.FB_SLOW_MSG = FB_SLOW_MSG;
+  window.fbSlowNote = fbSlowNote;
+  window.fbFetchSlow = fbFetchSlow;
+
   // ================= v4.8: product photo error fallback =================
   // A Google Shopping thumbnail can fail later (expired URL, hotlink block, network). Instead of a
   // broken-image icon, replace the <img> with the honest monogram placeholder built from its
@@ -628,9 +724,12 @@
     var view = node.getAttribute("data-reco-view") || (node.classList.contains("ex-reco") ? "explore" : "home");
     var url = "/api/reco-card?view=" + encodeURIComponent(view) + "&cat=" + encodeURIComponent(rec.cat) + "&exclude=" + encodeURIComponent(rec.slug) + "&name=" + encodeURIComponent(rec.name || "");
     var seq = ++recoCardSeq;
-    fetch(url, { headers: { Accept: "application/json" } })
-      .then(function (r) { return r.json(); })
-      .then(function (res) {
+    fbFetchSlow(url, { headers: { Accept: "application/json" } }, {
+      host: node,
+      onRetry: function () { loadRecoCard(rec, isRefresh); },
+    })
+      .then(function (r) {
+        var res = r && r.data;
         if (seq !== recoCardSeq || !res || !res.ok || !res.html) return;
         var cur = document.querySelector("[data-widget='reco']");
         if (!cur) return;
@@ -646,8 +745,8 @@
           window.__fbRecentsPick = res.name;
           var jobs = [];
           if (FBH && FBH.ready) { try { FBH.addPrice(res.name); } catch (e) {} }
-          jobs.push(fetch("/api/reviews?q=" + encodeURIComponent(res.name), { headers: { Accept: "application/json" } }).then(function (r) { return r.json(); }).catch(function () { return null; }));
-          jobs.push(fetch("/api/price?q=" + encodeURIComponent(res.name), { headers: { Accept: "application/json" } }).then(function (r) { return r.json(); }).catch(function () { return null; }));
+          jobs.push(fbFetchSlow("/api/reviews?q=" + encodeURIComponent(res.name), { headers: { Accept: "application/json" } }, { host: first, onRetry: function () { loadRecoCard(rec, true); } }).then(function (x) { return x && x.data; }).catch(function () { return null; }));
+          jobs.push(fbFetchSlow("/api/price?q=" + encodeURIComponent(res.name), { headers: { Accept: "application/json" } }, { host: first, onRetry: function () { loadRecoCard(rec, true); } }).then(function (x) { return x && x.data; }).catch(function () { return null; }));
           Promise.all(jobs).then(function () { setTimeout(function () { loadRecoCard(rec, true); }, 60); });
         }
       })
@@ -786,9 +885,12 @@
     if (host.getAttribute("data-home-slug") === first.slug && host.getAttribute("data-home-count") === String(arr.length)) return;
     host.setAttribute("data-home-slug", first.slug);
     host.setAttribute("data-home-count", String(arr.length));
-    fetch("/api/reco-card?view=list&slug=" + encodeURIComponent(first.slug) + "&count=" + arr.length, { headers: { Accept: "application/json" } })
-      .then(function (r) { return r.json(); })
-      .then(function (res) {
+    fbFetchSlow("/api/reco-card?view=list&slug=" + encodeURIComponent(first.slug) + "&count=" + arr.length, { headers: { Accept: "application/json" } }, {
+      host: host,
+      onRetry: function () { host.removeAttribute("data-home-slug"); host.removeAttribute("data-home-count"); renderHomeUnifiedList(readCart()); },
+    })
+      .then(function (x) {
+        var res = x && x.data;
         if (!res || !res.ok || !res.html) return;
         if (host.getAttribute("data-home-slug") !== first.slug) return;
         host.innerHTML = res.html;
@@ -1181,6 +1283,7 @@
       var items = [];        // [{ name, checked }]
       var pendingImage = null;
       var busy = false;
+      var analyzeSeq = 0;
 
       function setStatus(msg, tone) {
         if (!statusEl) return;
@@ -1242,8 +1345,11 @@
         }).then(function (r) {
           var rawText = (r && r.data && r.data.text) || "";
           if (!rawText.trim()) return { ok: false, items: [] };
-          return fetch("/api/cart-ocr", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: rawText }) })
-            .then(function (x) { return x.json(); })
+          return fbFetchSlow("/api/cart-ocr", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: rawText }) }, {
+            host: statusEl ? statusEl.parentNode : scan,
+            onRetry: function () { analyzeImage(dataUrl); },
+            onCancel: function () { busy = false; setStatus("요청을 취소했어요. 다시 시도하거나 ‘텍스트·링크로 직접 붙여넣기’를 이용해 주세요.", "warn"); },
+          }).then(function (x) { return (x && x.data) || { ok: false, items: [] }; })
             .catch(function () { return { ok: false, items: [] }; });
         });
       }
@@ -1251,10 +1357,17 @@
       function analyzeImage(dataUrl) {
         if (busy) return;
         busy = true;
+        var mySeq = ++analyzeSeq;
         setStatus("캡처에서 상품명을 읽는 중이에요… 1차 Workers AI → 2차 OCR.space → 3차 OpenRouter → 4차 브라우저 OCR 순서로 시도합니다.", "info");
-        fetch("/api/cart-ocr", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image: dataUrl }) })
-          .then(function (r) { return r.json(); })
-          .then(function (res) {
+        fbFetchSlow("/api/cart-ocr", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image: dataUrl }) }, {
+          host: statusEl ? statusEl.parentNode : scan,
+          onRetry: function () { busy = false; analyzeImage(dataUrl); },
+          onCancel: function () { if (mySeq !== analyzeSeq) return; busy = false; setStatus("요청을 취소했어요. 다시 시도하거나 ‘텍스트·링크로 직접 붙여넣기’로 상품명을 붙여넣어 주세요.", "warn"); if (textBox) textBox.open = true; },
+        })
+          .then(function (x) {
+            if (mySeq !== analyzeSeq) return null;
+            if (!x || x.aborted) return null;
+            var res = x.data;
             if (res && res.ok && res.items && res.items.length) {
               busy = false;
               setItems(res.items);
@@ -1262,6 +1375,7 @@
               return null;
             }
             return runBrowserOcr(dataUrl).then(function (b) {
+              if (mySeq !== analyzeSeq) return;
               busy = false;
               if (b && b.ok && b.items && b.items.length) {
                 setItems(b.items);
@@ -1274,6 +1388,7 @@
             });
           })
           .catch(function () {
+            if (mySeq !== analyzeSeq) return;
             busy = false;
             setStatus("OCR 요청이 실패했어요. 잠시 후 다시 시도하거나 텍스트로 붙여넣어 주세요.", "warn");
             if (textBox) textBox.open = true;
@@ -1366,9 +1481,14 @@
         if (!names.length) return;
         goBtn.disabled = true;
         setStatus("상품을 내 목록에 담고 팩트 진단을 준비하는 중…", "info");
-        fetch("/api/cart-resolve?names=" + encodeURIComponent(names.join("|")), { headers: { Accept: "application/json" } })
-          .then(function (r) { return r.json(); })
-          .then(function (res) {
+        fbFetchSlow("/api/cart-resolve?names=" + encodeURIComponent(names.join("|")), { headers: { Accept: "application/json" } }, {
+          host: statusEl ? statusEl.parentNode : scan,
+          onRetry: function () { goBtn.disabled = false; goBtn.click(); },
+          onCancel: function () { goBtn.disabled = false; setStatus("요청을 취소했어요. 다시 [한 번에 팩트 진단]을 눌러 주세요.", "warn"); },
+        })
+          .then(function (x) {
+            if (!x || x.aborted) return;
+            var res = x.data || {};
             var resolved = (res && res.resolved) || [];
             var matched = resolved.filter(function (x) { return x.slug; });
             var missed = resolved.filter(function (x) { return !x.slug; });
@@ -1495,9 +1615,12 @@
       var card = hr.closest("[data-frag='home-rank']");
       var cat = hr.value || "all";
       if (!card) return;
-      fetch("/api/reco-card?view=rank&cat=" + encodeURIComponent(cat), { headers: { Accept: "application/json" } })
-        .then(function (r) { return r.json(); })
-        .then(function (res) {
+      fbFetchSlow("/api/reco-card?view=rank&cat=" + encodeURIComponent(cat), { headers: { Accept: "application/json" } }, {
+        host: card,
+        onRetry: function () { hr.dispatchEvent(new Event("change", { bubbles: true })); },
+      })
+        .then(function (r) {
+          var res = r && r.data;
           if (!res || !res.ok || !res.html) return;
           var tpl = document.createElement("template"); tpl.innerHTML = res.html.trim();
           var first = tpl.content.firstElementChild; if (!first) return;
@@ -1507,6 +1630,50 @@
         }).catch(function () {});
     }
   });
+  // ================= v5.5: 링크 붙여넣기 검증 — POST /api/resolve + 느린 응답 2.5초 안내(다시 시도/취소) =================
+  (function () {
+    var URL_RE = /^(https?:\/\/|(?:www\.)?(?:youtube\.com|youtu\.be|m\.youtube\.com|blog\.naver\.com|m\.blog\.naver\.com|blog\.me|coupang\.com|smartstore\.naver\.com|brand\.naver\.com|shopping\.naver\.com|m\.smartstore\.naver\.com)\b)/i;
+    document.addEventListener("submit", function (ev) {
+      var form = ev.target;
+      if (!form || !form.matches || !form.matches("[data-search-form], [data-v4-search-form]")) return;
+      var input = form.querySelector("input[name=q]");
+      var q = input ? String(input.value || "").trim() : "";
+      if (!q || !URL_RE.test(q)) return;
+      var action = form.getAttribute("action") || "/check";
+      if (/\/(explore|ranking|cart)$/.test(action)) return; // 탐색 모드의 텍스트 검색은 기존 흐름 그대로
+      if (form.getAttribute("data-resolve-busy") === "1") { ev.preventDefault(); return; }
+      ev.preventDefault();
+      var hint = form.parentNode ? form.parentNode.querySelector("[data-v4-hint]") : null;
+      if (hint) { hint.hidden = false; hint.textContent = "링크에서 영상·글 제목을 읽어 제품을 찾는 중이에요…"; }
+      var cancelled = false;
+      function run() {
+        if (cancelled) return;
+        form.setAttribute("data-resolve-busy", "1");
+        fbFetchSlow("/api/resolve", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ url: q }) }, {
+          host: form.parentNode || form,
+          onRetry: function () { run(); },
+          onCancel: function () {
+            cancelled = true;
+            form.removeAttribute("data-resolve-busy");
+            if (hint) { hint.hidden = false; hint.textContent = "링크 확인을 취소했어요 — 다시 검색하거나 잠시 후 시도해 주세요."; }
+          },
+        }).then(function (res) {
+          if (cancelled || (res && res.aborted)) return;
+          form.removeAttribute("data-resolve-busy");
+          var d = res && res.data;
+          if (d && d.ok && d.redirect) { location.href = d.redirect; return; }
+          // 해석하지 못한 링크는 기존 서버 흐름(/check?q=)으로 보내 정직한 안내를 받게 합니다.
+          form.submit();
+        }).catch(function () {
+          if (cancelled) return;
+          form.removeAttribute("data-resolve-busy");
+          form.submit();
+        });
+      }
+      run();
+    }, true);
+  })();
+
   document.addEventListener("click", function (ev) {
     var pasteBtn = ev.target.closest ? ev.target.closest("[data-vf-paste-url]") : null;
     if (pasteBtn) {
@@ -1751,13 +1918,8 @@
     // 남은 작업 때문에 ‘순위에 없음’ 같은 화면에서 토스트가 영원히 남지 않게.
     function activeCount() { return tasks.filter(function (t) { return t.state === "vis" || t.state === "run"; }).length; }
     var errTimer = null;
-    function armSlow() {
-      if (slowTimer || activeCount() === 0) return;
-      slowTimer = setTimeout(function () {
-        slowTimer = null;
-        if (!stopped && activeCount() > 0) showStatus("AI 6곳·최저가 확인 중… 조금 걸리고 있어요");
-      }, 1500);
-    }
+    // v5.5: 느린 응답 안내는 fbFetchSlow 가 2.5초에 인라인 [다시 시도]·[취소]와 함께 띄웁니다.
+    function armSlow() { /* handled by fbFetchSlow (2500ms) */ }
     var ERR_MSG = "일부 가격·후기를 불러오지 못했어요 — 가격 비교 링크로 확인해 주세요.";
     function finishStatus() {
       if (activeCount() === 0) {
@@ -1841,10 +2003,18 @@
       var url = t.kind === "price"
         ? "/api/price?q=" + encodeURIComponent(t.name)
         : "/api/reviews?q=" + encodeURIComponent(t.name);
-      fetch(url, { headers: { "Accept": "application/json" } })
-        .then(function (r) { return r.json().catch(function () { return { error: "parse" }; }); })
-        .then(function (data) { settle(t, data || { error: "parse" }); })
-        .catch(function () { settle(t, { error: "network" }); });
+      var host = statusEl && statusEl.parentNode ? statusEl.parentNode : document.body;
+      t.runId = (t.runId || 0) + 1;
+      var myRun = t.runId;
+      fbFetchSlow(url, { headers: { "Accept": "application/json" } }, {
+        host: host,
+        onRetry: function () { t.state = "vis"; pump(); },
+        onCancel: function () { stopped = true; hideStatus(); },
+      }).then(function (res) {
+        if (res && res.aborted) { active--; if (myRun === t.runId) t.state = "done"; return; }
+        if (myRun !== t.runId) { active--; return; } // retry 로 대체된 이전 요청
+        settle(t, (res && res.data) || { error: "parse" });
+      });
     }
 
     function settle(t, data) {
@@ -1880,9 +2050,16 @@
       if (fragInFlight) { fragAgain = true; return; }
       fragInFlight = true;
       var path = location.pathname + location.search;
-      fetch("/api/fragments?path=" + encodeURIComponent(path), { headers: { "Accept": "application/json" } })
-        .then(function (r) { if (!r.ok) throw new Error("frag " + r.status); return r.json(); })
-        .then(function (res) { applyFragments(res); })
+      fbFetchSlow("/api/fragments?path=" + encodeURIComponent(path), { headers: { "Accept": "application/json" } }, {
+        host: (statusEl && statusEl.parentNode) || document.body,
+        onRetry: function () { flushFragments(); },
+        onCancel: function () { fragAgain = false; },
+      })
+        .then(function (res) {
+          if (!res || res.aborted) return;
+          if (!res.ok || !res.data || !res.data.fragments) throw new Error("frag");
+          applyFragments(res.data);
+        })
         .catch(function () { /* keep SSR markup */ })
         .then(function () {
           fragInFlight = false;

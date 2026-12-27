@@ -43,6 +43,8 @@ import {
 } from "./lib/render.js";
 import { parseCartSlugs, cartNames, EXAMPLE_CART, CART_MAX } from "./lib/cart.js";
 import { RADAR_VOLATILITY_MIN } from "./lib/radar.js";
+import { buildFindings } from "./lib/findings.js";
+import { buildWeekSummary, PREV_WEEK } from "./lib/weekdiff.js";
 
 const HTML_HEADERS = {
   "Content-Type": "text/html; charset=utf-8",
@@ -92,7 +94,7 @@ async function badgeResponse(request, payload) {
 // ---------- v4.2 HTML edge cache (Cache API, stale-while-revalidate) ----------
 
 const HTML_CACHE_ORIGIN = "https://html.factshop.internal";
-const HTML_CACHE_TAG = "v55"; // v5.4: new key prefix → no stale v5.3 HTML is served after deploy
+const HTML_CACHE_TAG = "v56"; // v5.5: new key prefix → no stale v5.4 HTML is served after deploy
 const HTML_FRESH_MS = 300 * 1000;        // fresh for 5 minutes
 const HTML_STALE_MS = 86400 * 1000;      // then serve stale + background refresh for up to 24h
 
@@ -859,6 +861,23 @@ export default {
           home_layout: { version: "v5.3-home-clean", locked: true, cards: ["duel", "reco", "rank", "rising", "mylist"], edit_localStorage_key: "factbadge.home.layout.v1", seo_fold: true, seo_in_footer: true, banner_dismiss_key: "factbadge.dismissed-week.v1" },
           price_alert: { storage: "localStorage", key: "factbadge.targets.v1", notify_key: "factbadge.targets.notified.v1", login_required: false, permission_click_only: true, surfaces: ["/check/{slug}", "/cart", "/"], lowest_badge: "priceHistoryStats" },
           scoring: { reco_and_list_shared_with_check: "checkFactScore", provisional_labelled: true, explore_grid_peers: "page items" },
+          // v5.5: 실측 반전 팩트 · 주간 AI 합의 변동 추적 · 느린 응답 안내(2.5초)
+          findings: {
+            helper: "buildFindings (src/lib/findings.js)", source: "src/snapshot.json + src/prevweek.json",
+            facts: buildFindings(snapshot) ? buildFindings(snapshot).facts.map((f) => f.id) : [],
+            one_liner: buildFindings(snapshot) ? buildFindings(snapshot).oneLiner : null,
+            surfaces: ["/about#findings", "/explore (상단 슬림 띠)", "/ranking (상단 한 줄)", "/ (footer SEO 라인)", "/radar"],
+            hardcoded_numbers: false,
+          },
+          weekly_tracking: {
+            prev_snapshot: "src/prevweek.json", prev_week_label: PREV_WEEK.week_label || null, prev_week_start: PREV_WEEK.week_start || null,
+            cur_week_label: snapshot.meta.week_label, summary: (() => { const w = buildWeekSummary(snapshot); return w ? { common: w.common, consensus_changed: w.consensusChanged, rank_changed: w.rankChanged, new_items: w.newItems, gone_items: w.goneItems, dropped_to_zero: w.droppedToZero } : null; })(),
+            surfaces: ["/check/{slug}#week-trace", "/cart#cart-week-trace", "/about#findings-weekly"], login_required: false,
+          },
+          slow_response: {
+            threshold_ms: 2500, message: "응답이 조금 지연되고 있어요 — 잠시만 기다려 주세요", retry_label: "다시 시도", cancel_label: "취소",
+            surfaces: ["/api/price", "/api/reviews", "/api/reco-card", "/api/cart-ocr", "/api/cart-resolve", "/api/fragments", "/api/resolve"],
+          },
           time: new Date().toISOString(),
         }, 200, { "Cache-Control": "public, max-age=0, s-maxage=60" });
       }
@@ -986,7 +1005,7 @@ export default {
 
       return await renderPage(request, env, ctx, url, rawPath);
     } catch (err) {
-      return html(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>잠시 오류가 났어요 | 팩트쇼핑</title><link rel="stylesheet" href="/styles.css?v=54"></head><body><main class="wrap page-wrap"><header class="page-head"><p class="eyebrow">500</p><h1>잠시 문제가 생겼어요.</h1><p class="lede">페이지를 다시 불러와 주세요.</p><p><a class="btn btn-ok" href="/">팩트쇼핑 홈</a></p></header></main></body></html>`, 500);
+      return html(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>잠시 오류가 났어요 | 팩트쇼핑</title><link rel="stylesheet" href="/styles.css?v=55"></head><body><main class="wrap page-wrap"><header class="page-head"><p class="eyebrow">500</p><h1>잠시 문제가 생겼어요.</h1><p class="lede">페이지를 다시 불러와 주세요.</p><p><a class="btn btn-ok" href="/">팩트쇼핑 홈</a></p></header></main></body></html>`, 500);
     }
   },
 };
