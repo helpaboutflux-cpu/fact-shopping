@@ -9,6 +9,7 @@ import {
   unlistedRecommendations, recoBasis, compareByConsensus, isBrandEntry, isBrandName, snapshotIndex,
 } from "./data.js";
 import { brandLinks } from "./brands.js";
+import { fallbackImage, hasFallbackImage, preferWithPhoto } from "./images.js";
 import { priceLinks, formatWon, reviewLinks } from "./price.js";
 import {
   factScoreForItem, factScoreForUnlisted, priceAmountsForCategory,
@@ -16,10 +17,12 @@ import {
 } from "./score.js";
 import { buildRadar, radarHighlights, classifyCitationDomain, diagnoseEntityRadar, entityRadarTag, CITATION_BUCKETS } from "./radar.js";
 import { diagnoseCart, EXAMPLE_CART, CART_MAX, cartQuery, parseCartSlugs, CART_VERDICT_LABEL } from "./cart.js";
+import { snapshotPayload } from "./payload.js";
 
 export { esc };
 
 const OG_DEFAULT = `${SITE.base}/og/home.png`;
+const FEATURED_SLUG = "airpods-pro-3";
 
 function metaDesc(s, n = 158) {
   const t = String(s || "").replace(/\s+/g, " ").trim();
@@ -92,6 +95,113 @@ function radarTagHtml(it, { cls = "" } = {}) {
   const sig = entityRadarTag(it);
   if (!sig) return "";
   return `<span class="radar-tag radar-tag-${esc(sig.level)}${cls ? " " + cls : ""}" data-radar-tag="${esc(sig.kind)}" data-radar-level="${esc(sig.level)}" title="${esc(sig.headline)}">${esc(sig.shortLabel)}</span>`;
+}
+
+const MALL_BAIT_RE = /특가폰|알뜰폰|싸게|기변|번호이동|요금제|안내/;
+
+// ================= v5.2: 확정 카드 조각 (손그림 레이아웃 고정) =================
+// 1:1 사진 · 원형 점수 배지 · 굵은 가격 한 줄 · 작은 담기 아이콘 — 카드 높이와 가격 라인을 칼정렬합니다.
+
+/** 카드용 1:1 사진 — 실측 Google Shopping 사진(또는 정적 폴백 맵) 우선, 없으면 모노그램+일러스트 플레이스홀더. */
+function cardPhoto(it, price, { imgCls = "sc-img", phCls = "sc-ph", monoCls = "sc-mono", icCls = "sc-ph-ic", onError = true } = {}) {
+  const img = priceImage(price);
+  const ch = Array.from(String((it && it.name) || "?").trim())[0] || "?";
+  if (img) {
+    return `<img class="${imgCls}" src="${esc(img)}" alt="${esc((it && it.name) || "")}" loading="lazy" decoding="async"${onError ? ' referrerpolicy="no-referrer"' : ""} data-fb-mono="${esc(ch)}">`;
+  }
+  return `<span class="${phCls}" aria-hidden="true"><span class="${monoCls}">${esc(ch)}</span>${icon(GROUP_ICON[(it && it.group) || ""] || "bagCheck", icCls, 26)}</span>`;
+}
+
+/** 굵은 가격 한 줄 — 실측 최저가면 ‘220,000원 부터’, 아니면 ‘가격 비교’. (판매처·외 N곳은 상세로 이동) */
+function cardPriceLink(it, price, { cls = "pc-price", amountCls = "pc-amount", suffix = " 부터" } = {}) {
+  if (it && isBrandEntry(it)) {
+    const bLinks = brandLinks(it.name);
+    return `<a class="${cls} is-brand" data-slot="price" data-price="brand" data-brand-q="${esc(it.name)}" href="${esc(bLinks.naver)}" target="_blank" rel="noopener" title="브랜드 항목 · 공식몰·대표 제품 검색"><strong class="${amountCls}">대표 제품 보기</strong></a>`;
+  }
+  const links = price.links || priceLinks(it.name);
+  const live = !!(price.configured && price.matched && price.amount);
+  if (live) {
+    const amount = (formatWon(price.amount) || price.amountText || "").replace(/원$/, "");
+    return `<a class="${cls} is-live" data-slot="price" data-price="live" data-price-q="${esc(it.name)}" href="${esc(price.link || links.naver)}" target="_blank" rel="noopener" title="${esc(`${formatWon(price.amount) || ""} · ${price.mall || "Google Shopping"}`)}"><strong class="${amountCls}">${esc(amount)}원${esc(suffix)}</strong></a>`;
+  }
+  return `<a class="${cls} is-compare" data-slot="price" data-price="compare" data-price-q="${esc(it.name)}" href="${esc(links.naver)}" target="_blank" rel="noopener" title="네이버 쇼핑에서 정확한 상품명으로 최저가 확인"><strong class="${amountCls}">가격 비교</strong></a>`;
+}
+
+/** 원형 팩트 점수 배지 — 숫자만 깔끔하게(잠정이면 점선 테두리 + title). */
+function scoreBadge(fs, { cls = "pc-score" } = {}) {
+  if (!fs || fs.score === null || fs.score === undefined) return `<span class="${cls} is-none" title="팩트 점수 없음">-</span>`;
+  return `<span class="${cls}${fs.provisional ? " is-prov" : ""}" data-fact-score-chip data-fact-score-value="${esc(String(fs.score))}" data-fact-provisional="${fs.provisional ? "1" : "0"}" title="${esc(`팩트 점수 ${fs.score}점${fs.provisional ? " · 잠정" : ""} — ${fs.basis || ""}`)}">${esc(String(fs.score))}</span>`;
+}
+
+/** 점수 알약 — ‘67.9점’ (+ 잠정). 메인 카드에서 사용. */
+function scorePill(fs, { cls = "pc-pill" } = {}) {
+  if (!fs || fs.score === null || fs.score === undefined) return `<span class="${cls} is-none">점수 없음</span>`;
+  return `<span class="${cls}${fs.provisional ? " is-prov" : ""}" data-fact-score-chip data-fact-score-value="${esc(String(fs.score))}" data-fact-provisional="${fs.provisional ? "1" : "0"}" title="${esc(fs.basis || "")}"><strong>${esc(String(fs.score))}</strong>점${fs.provisional ? `<em class="pc-prov" title="측정 가능한 항목만으로 100점 환산한 잠정 점수">잠정</em>` : ""}</span>`;
+}
+
+/** 작은 담기(북마크) 아이콘 버튼 — 카드 모서리용. data-cart-add 규약 유지. */
+function cartAddIconBtn(it, { cls = "", aria = null } = {}) {
+  const cat = it.categoryLabel || (it.category && it.category.name) || "";
+  return `<button class="cart-add cart-add-ic${cls ? " " + cls : ""}" type="button" data-cart-add data-cart-slug="${esc(it.slug)}" data-cart-name="${esc(it.name)}" data-cart-cat="${esc(cat)}" aria-pressed="false" aria-label="${esc(aria || `${it.name} 내 목록에 담기`)}" title="내 목록에 담기"><span class="cart-add-txt sr-only" data-cart-add-txt data-off-label="담기" data-on-label="담김">담기</span>${icon("bookmarkCheck", "", 16)}</button>`;
+}
+
+/** 레이더 신호 절제 표기 — 과한 알약 대신 작은 앰버 점 + 초단문(카드 높이를 흔들지 않음). */
+function radarDotHtml(it) {
+  const sig = entityRadarTag(it);
+  if (!sig) return "";
+  return `<span class="pc-radar" data-radar-tag="${esc(sig.kind)}" data-radar-level="${esc(sig.level)}" title="${esc(sig.headline)}"><i aria-hidden="true"></i>${esc(sig.shortLabel)}</span>`;
+}
+
+/** v5.2 세로형 미니 카드 — /explore 6열 · /explore 인기 순위 4 · /ranking 2·3위. */
+function miniCard(it, prices, { ctx = "explore", rank = null, peers = [], snap = null, reveal = true, tag = "article" } = {}) {
+  const price = priceEntry(prices, it.name);
+  const img = priceImage(price);
+  const fs = ctx === "ranking" ? factScoreForItem(it, prices, peers) : factScoreForItem(it, prices, peers && peers.length ? peers : undefined);
+  const cs = it.consensus || {};
+  const of = cs.of || 6, mentioned = cs.mentioned ?? 0;
+  const href = checkPath(it.slug);
+  const cat = it.category || {};
+  const attrs = [
+    `class="${ctx === "explore" ? "shop-card pcard-mini" : ctx === "rank4" ? "rk-card pcard-mini" : "podium-card pcard-mini podium-mini"}"`,
+    `data-item="${esc(it.slug)}"`, `data-kind="${esc(it.kind || "product")}"`, `data-cat="${esc(cat.key || "")}"`,
+    `data-thumb="${img ? "live" : "placeholder"}"`, `data-fb-reveal`,
+  ];
+  if (ctx === "rank4") { attrs.push(`data-rank-item="${esc(it.slug)}"`, `data-rank="${esc(String(rank ?? 1))}"`); }
+  if (ctx === "ranking" && rank) attrs.push(`data-podium-rank="${esc(String(rank))}"`, `data-podium-mini="1"`);
+  const corner = ctx === "explore"
+    ? cartAddIconBtn(it, { cls: "pc-corner" })
+    : ctx === "ranking"
+      ? `<span class="pc-rank" title="AI 6곳 합의 ${rank}위 · GenRank ${esc(String(cat.rank ?? "-"))}위/${esc(String(cat.total ?? "-"))}"><strong>${esc(String(rank))}</strong>위</span>`
+      : `<span class="pc-rank" title="AI 6곳 합의 ${rank}위"><strong>${esc(String(rank))}</strong>위</span>`;
+  const gr = it.links && it.links.genrankEntity ? `<a class="pc-gr" href="${esc(it.links.genrankEntity)}" target="_blank" rel="noopener" title="GenRank.com 원문">GenRank ${icon("arrowUpRight", "", 11)}</a>` : "";
+  const rankLabel = (ctx === "ranking" || ctx === "rank4") && it.category && it.category.rank ? `GenRank ${esc(String(it.category.rank))}위` : "";
+  return `<${tag} ${attrs.join(" ")}>
+    <div class="pc-media">
+      <a class="pc-thumb" href="${esc(href)}" aria-label="${esc(it.name)} 검증 결과 보기" tabindex="-1">${cardPhoto(it, price, { imgCls: "sc-img pc-img", phCls: "sc-ph", monoCls: "sc-mono", icCls: "sc-ph-ic" })}</a>
+      ${corner}
+      ${scoreBadge(fs, { cls: "pc-score" })}
+    </div>
+    <div class="pc-body">
+      <h3 class="sc-name pc-name"><a href="${esc(href)}">${esc(it.name)}</a></h3>
+      ${cardPriceLink(it, price, { cls: "sc-price pc-price", amountCls: "sc-amount pc-amount" })}
+      <p class="sc-meta pc-meta"><span class="pc-ai">AI ${mentioned}/${of}</span>${radarDotHtml(it)}${rankLabel ? `<span class="pc-grrank">${rankLabel}</span>` : ""}${gr}</p>
+    </div>
+  </${tag}>`;
+}
+
+/** v5.2 메인 가로형 카드 — /ranking 1위 포디움 · /explore 이번 주 추천. 좌: 이름·점수 알약·가격·담기 / 우: 1:1 사진. */
+function mainCardBody({ it, price, fs, kicker = "", sub = "", href = null, imgCls = "ex-reco-img", extraFoot = "" }) {
+  const hrefUse = href || checkPath(it.slug);
+  return `<div class="pc-main-copy">
+      ${kicker ? `<p class="pc-main-kicker">${kicker}</p>` : ""}
+      ${sub ? `<p class="pc-main-sub">${sub}</p>` : ""}
+      <h3 class="pc-main-name"><a href="${esc(hrefUse)}" data-reco-name>${esc(it.name)}</a></h3>
+      <p class="pc-main-meta">${scorePill(fs, { cls: "pc-pill" })}</p>
+      <p class="pc-main-price" data-reco-price>${cardPriceLink(it, price, { cls: "pc-price pc-main-price-a", amountCls: "pc-amount" })}</p>
+      <div class="pc-main-acts">${cartAddIconBtn(it, { cls: "pc-main-add" })}<a class="pc-main-more" href="${esc(hrefUse)}">상세 보기 ${icon("arrowRight", "", 13)}</a></div>
+      ${extraFoot}
+    </div>
+    <a class="pc-main-media" href="${esc(hrefUse)}" aria-label="${esc(it.name)} 검증 결과 보기" tabindex="-1">${cardPhoto(it, price, { imgCls: imgCls, phCls: "pc-ph", monoCls: "pc-mono", icCls: "pc-ph-ic" })}</a>`;
 }
 
 function footer(snap) {
@@ -188,8 +298,14 @@ export function banner(freshness, simQuery = "") {
 // Price / info slots -------------------------------------------------------
 
 function priceEntry(prices, name) {
-  if (prices && prices[name]) return prices[name];
-  return { configured: false, matched: false, query: name, links: priceLinks(name) };
+  // v5.2: 캐시(KV/Cache API)가 비어 있어도 정적 사진 폴백 맵(src/images-fallback.json)의 상품 사진을 붙여 줍니다.
+  let e = prices && prices[name];
+  if (!e) e = { configured: false, matched: false, query: name, links: priceLinks(name) };
+  if (!e.image) {
+    const fb = fallbackImage(name);
+    if (fb) e = { ...e, image: fb, imageFallback: true };
+  }
+  return e;
 }
 
 function priceErrorLabel(p) {
@@ -378,12 +494,13 @@ function duelHtml(duel, prices, snap = null) {
 
 function rankRow(it, prices, rank, peers = [], snap = null) {
   const cs = it.consensus || {};
+  const cat = it.category || {};
   return `<li class="rank-row" data-item="${esc(it.slug)}">
-    <span class="rr-rank">${rank}</span>
+    <span class="rr-rank" title="AI 6곳 합의 순위"><span class="rr-rank-n">${rank}</span><span class="rr-rank-l">AI 합의</span></span>
     <div class="rr-body">
       <a class="rr-name" href="${esc(checkPath(it.slug))}">${esc(it.name)}</a>
-      <span class="rr-meta">${esc(it.category?.name || "")} · AI ${cs.of || 6}곳 가운데 ${cs.mentioned ?? 0}곳 언급${cs.meanRank !== null && cs.meanRank !== undefined ? ` · 평균 ${cs.meanRank}위` : ""}</span>
-      ${radarTagHtml(it, { cls: "rr-radar" })}
+      <span class="rr-meta"><strong class="rr-ai">AI 합의 ${rank}위</strong> · AI ${cs.of || 6}곳 중 ${cs.mentioned ?? 0}곳 언급${cs.meanRank !== null && cs.meanRank !== undefined ? ` · 평균 ${cs.meanRank}위` : ""}${cat.rank ? ` · GenRank ${esc(cat.name || "카테고리")} ${esc(String(cat.rank))}위/${esc(String(cat.total ?? "-"))}` : ""}</span>
+      ${radarDotHtml(it)}
       <span class="rr-scores">${factScoreChip(factScoreForItem(it, prices, peers))}</span>
       ${snap ? gnSrc(snap, it, { kinds: "ec", cls: "gn-src-sm" }) : ""}
     </div>
@@ -394,28 +511,38 @@ function rankRow(it, prices, rank, peers = [], snap = null) {
   </li>`;
 }
 
+// v5.2: /ranking 시상대 — 1위는 항상 가장 높고 큰 가로형 메인 카드(좌: 이름·점수·가격·담기 / 우: 1:1 사진),
+// 2·3위는 세로형 미니 카드. 그리드 2행 배치(1위가 두 행을 차지)로 어떤 내용 길이에서도 1위가 제일 높습니다.
 function podiumHtml(items, prices, snap = null) {
   const top = items.slice(0, 3);
   const rest = items.slice(3);
   const order = [top[1], top[0], top[2]].filter(Boolean); // DOM order: 2위 · 1위 · 3위
   const cards = order.map((it) => {
     const rank = top.indexOf(it) + 1;
-    return `<li class="podium-card podium-${rank}" data-podium-rank="${rank}" data-item="${esc(it.slug)}">
-      <div class="podium-head">
-        <span class="podium-rank"><span class="pr-n">${rank}</span><span class="pr-w">위</span></span>
-        <span class="podium-cat">${esc(it.category?.name || "")}${it.category?.rank ? ` ${it.category.rank}위` : ""}</span>
+    if (rank !== 1) {
+      // miniCard 가 ctx=ranking 에서 data-podium-rank·data-podium-mini 를 이미 붙입니다.
+      return miniCard(it, prices, { ctx: "ranking", rank, peers: items, snap, tag: "li" });
+    }
+    const price = priceEntry(prices, it.name);
+    const fs = factScoreForItem(it, prices, items);
+    const cat = it.category || {};
+    const cs = it.consensus || {};
+    return `<li class="podium-card podium-1 h52-main-card pcard-main" data-podium-rank="1" data-item="${esc(it.slug)}" data-thumb="${priceImage(price) ? "live" : "placeholder"}" data-fb-reveal>
+      <div class="podium-main pc-main">
+        <div class="pc-main-copy">
+          <p class="podium-kicker"><span class="podium-badge" title="AI 6곳 합의 순위">AI 합의 1위</span><span class="podium-gr" title="GenRank 원본 카테고리 순위">GenRank ${esc(String(cat.rank ?? "-"))}위${cat.total ? `/${esc(String(cat.total))}` : ""}</span>${cat.name ? `<span class="podium-cat">${esc(cat.name)}</span>` : ""}</p>
+          <h3 class="podium-name pc-main-name"><a href="${esc(checkPath(it.slug))}">${esc(it.name)}</a></h3>
+          <p class="podium-main-meta">${scorePill(fs, { cls: "pc-pill" })}<span class="podium-cons">AI ${cs.of || 6}곳 중 ${cs.mentioned ?? 0}곳 언급${cs.meanRank !== null && cs.meanRank !== undefined ? ` · 평균 ${cs.meanRank}위` : ""}</span></p>
+          <p class="podium-price">${cardPriceLink(it, price, { cls: "pc-price", amountCls: "pc-amount" })}</p>
+          <div class="podium-acts">${cartAddIconBtn(it, { cls: "pc-main-add" })}${radarTagHtml(it, { cls: "podium-radar" })}<a class="podium-go" href="${esc(checkPath(it.slug))}">검증 결과 보기 ${icon("arrowRight", "", 13)}</a></div>
+          ${gnSrc(snap, it, { kinds: "ec", cls: "gn-src-xs" })}
+        </div>
+        <a class="podium-main-media pc-main-media" href="${esc(checkPath(it.slug))}" aria-label="${esc(it.name)} 검증 결과 보기" tabindex="-1">${cardPhoto(it, price, { imgCls: "podium-img", phCls: "pc-ph", monoCls: "pc-mono", icCls: "pc-ph-ic" })}</a>
       </div>
-      <h3 class="podium-name"><a href="${esc(checkPath(it.slug))}">${esc(it.name)}</a></h3>
-      ${radarTagHtml(it, { cls: "podium-radar" })}
-      <div class="podium-cons">${consensusPill(it)}</div>
-      <div class="podium-score">${factScoreChip(factScoreForItem(it, prices, items))}</div>
-      <div class="podium-slot">${slotFor(it, prices, { size: "ps-sm" })}</div>
-      <div class="podium-acts"><a class="podium-go" href="${esc(checkPath(it.slug))}">검증 결과 보기 ${icon("arrowRight", "", 13)}</a>${snap ? cartAddBtn(it, { cls: "cart-add-sm" }) : ""}</div>
-      ${snap ? gnSrc(snap, it, { kinds: "ec", cls: "gn-src-sm" }) : ""}
     </li>`;
   }).join("");
   const restRows = rest.map((it, i) => rankRow(it, prices, top.length + i + 1, items, snap)).join("");
-  return `<ol class="podium" aria-label="상위 3위 시상대">${cards}</ol>${restRows ? `<div class="rank-rest"><h3 class="rank-rest-h">4위 이하</h3><ol class="rank-list">${restRows}</ol></div>` : ""}`;
+  return `<ol class="podium" aria-label="상위 3위 시상대">${cards}</ol>${restRows ? `<div class="rank-rest"><h3 class="rank-rest-h">4위 이하 · AI 6곳 합의 순위</h3><ol class="rank-list">${restRows}</ol></div>` : ""}`;
 }
 
 // ---------- verdict pieces ----------
@@ -787,14 +914,16 @@ function simulator(snap, { id = "simulator" } = {}) {
   </div>`;
 }
 
-// ---------- v4 home (hand-drawn sketch 2026-12-26) ----------
+// ---------- v5.2: 홈 — 사용자 확정 손그림 레이아웃 (앞으로 바꾸지 마) ----------
+// 상단 히어로(제목 카테고리 칩 · 검색 바 · 검증/탐색/장바구니 모드) + 벤토 그리드(맞춰보세요 · 추천 / 순위 · 인기 급상승 · 내 목록)
+// + 카드 편집(표시·순서, localStorage) + 접힌 심사용/SEO 본문(인기 요약 · 카테고리 1위 · 점수 기준 · FAQ · GenRank 원문 링크).
 
 function kstDateStr(now = Date.now()) {
   return new Date(now + 9 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
 function v4Thumb(it, price, size = 40) {
-  const live = !!(price && price.configured && price.matched && price.image);
+  const live = !!(price && price.image);
   if (live) {
     return `<span class="v4-thumb is-live" data-thumb="live"><img src="${esc(price.image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span>`;
   }
@@ -809,27 +938,89 @@ function scoreShown(fs) {
 }
 
 function v4HeroChip(first) {
-  return `<button class="v4-chip" type="button" data-hero-chip aria-label="카테고리 바꾸기"><span class="v4-chip-ic" data-hero-chip-ic>${illustration(first.thumb, 22)}</span><span class="v4-chip-txt" data-hero-chip-txt>${esc(first.label)}</span></button>`;
+  return `<button class="v4-chip h52-chip" type="button" data-hero-chip aria-label="카테고리 바꾸기"><span class="v4-chip-ic" data-hero-chip-ic>${illustration(first.thumb, 22)}</span><span class="v4-chip-txt" data-hero-chip-txt>${esc(first.label)}</span></button>`;
 }
 
-function v4ModeSwitch() {
-  return `<div class="v4-mode" role="tablist" aria-label="검색 모드" data-mode-switch data-fb-reveal>
-    <button type="button" class="v4-mode-btn is-on" role="tab" aria-selected="true" data-mode-tab="verify">${icon("check", "", 15)}<span>검증</span></button>
-    <span class="v4-mode-sep" aria-hidden="true"></span>
-    <button type="button" class="v4-mode-btn" role="tab" aria-selected="false" data-mode-tab="search"><span>검색</span></button>
-  </div>`;
+// 모드 토글 — 홈: 검증·탐색·장바구니(3알약) / /verify: 제품·장바구니(2알약)
+function v4ModeSwitch(active = "verify", tabs = null) {
+  const list = tabs || [
+    { id: "verify", label: "검증", icon: "check" },
+    { id: "search", label: "탐색", icon: "" },
+    { id: "cart", label: "장바구니", icon: "cart" },
+  ];
+  const btns = list.map((t) => `<button type="button" class="v4-mode-btn${active === t.id ? " is-on" : ""}" role="tab" aria-selected="${active === t.id ? "true" : "false"}" data-mode-tab="${esc(t.id)}">${t.icon ? icon(t.icon, "", 15) : ""}<span>${esc(t.label)}</span></button>`).join(`<span class="v4-mode-sep" aria-hidden="true"></span>`);
+  return `<div class="v4-mode h52-modes" role="tablist" aria-label="검색 모드" data-mode-switch data-fb-reveal>${btns}</div>`;
 }
 
 function v4SearchForm() {
-  return `<form class="v4-search" action="/check" method="get" role="search" data-search-form data-v4-search-form data-fb-reveal>
-    <label class="sr-only" for="q">제품명 또는 스토어 링크</label>
-    <input id="q" name="q" type="search" inputmode="search" autocomplete="off" enterkeyhint="search" placeholder="갤럭시 S26 울트라" maxlength="400" required>
-    <button class="v4-go" type="submit" aria-label="제출">${icon("arrowRight", "", 20)}</button>
+  return `<form class="v4-search h52-search" action="/check" method="get" role="search" data-search-form data-v4-search-form data-fb-reveal>
+    <label class="sr-only" for="q">제품명 또는 URL</label>
+    <input id="q" name="q" type="search" inputmode="search" autocomplete="off" enterkeyhint="search" placeholder="제품명 또는 URL 입력" maxlength="400" required>
+    <button class="h52-go" type="submit" aria-label="검증하기">${icon("arrowRight", "", 20)}</button>
   </form>
-  <p class="v4-hint">제품명 또는 스토어 링크를 입력하세요</p>`;
+  <p class="v4-hint h52-hint" data-v4-hint>제품명 또는 스토어 링크(URL)를 입력하세요</p>`;
 }
 
-function v4Duel(duel, snap, prices, now) {
+// ---------- /check 와 같은 점수 기준 (추천 · 내 목록 · 상세 공용) ----------
+/** /check 상세가 쓰는 표본(대체 후보 + 함께 비교하는 제품 4개) — 추천/내 목록 카드도 같은 표본·같은 식으로 점수를 냅니다. */
+export function checkScorePeers(snap, p) {
+  const related = relatedChecks(snap, p, 4);
+  const altItems = (p && p.alternatives ? p.alternatives : []).map((a) => findAltItem(snap, a)).filter(Boolean);
+  return [...altItems, ...related];
+}
+
+export function checkFactScore({ snap, p, prices = {}, reviews = null }) {
+  const reviewOpts = reviews ? { ratingSummary: reviewRatingSummary(reviews), reviewCounts: reviewCountsOf(reviews) } : null;
+  return factScoreForItem(p, prices, checkScorePeers(snap, p), reviewOpts);
+}
+
+/** 추천 제품 선택 — 사진 있는 개별 제품 우선(브랜드 제외). cat+exclude → 최근 찾아본 관련 추천. */
+export function pickRecoItem(snap, { cat = null, exclude = null, prices = {} } = {}) {
+  const hasImg = (it) => !!(priceImage(priceEntry(prices, it.name)));
+  const pickFrom = (list) => {
+    const pool = (list || []).filter((x) => x && x.kind === "product" && !isBrandEntry(x) && x.slug !== exclude);
+    if (!pool.length) return null;
+    return pool.find(hasImg) || pool[0];
+  };
+  if (cat) {
+    const rk = realRankItems(snap, cat, { fallback: true });
+    const pick = pickFrom(rk.items);
+    if (pick) return { it: pick, key: cat, label: (pick.category && pick.category.name) || "" };
+  }
+  for (const c of HERO_CHIPS) {
+    const rk = realRankItems(snap, c.key, { fallback: false });
+    const pick = pickFrom(rk.items);
+    if (pick) return { it: pick, key: c.key, label: c.label };
+  }
+  const top = pickFrom(realRankItems(snap, "all").items);
+  if (!top) return null;
+  return { it: top, key: (top.category && top.category.key) || "all", label: (top.category && top.category.name) || "전체" };
+}
+
+/** 인기 급상승 — 실제 4주 순위 상승폭(delta)이 가장 큰 개별 제품(사진 있는 제품 우선). */
+export function risingPick(snap) {
+  const pool = realRankItems(snap, "all").items.filter((it) => it && it.kind === "product" && !isBrandEntry(it) && Number(it.delta) > 0);
+  pool.sort((a, b) => (Number(b.delta) - Number(a.delta)) || ((a.category && a.category.rank) || 999) - ((b.category && b.category.rank) || 999));
+  if (!pool.length) return null;
+  const withImg = pool.find((it) => hasFallbackImage(it.name));
+  const it = withImg || pool[0];
+  return { it, delta: Number(it.delta) || 0 };
+}
+
+/** 오늘의 비교(맞춰보세요) — 사진이 있는 개별 제품 쌍 우선(오늘의 회전에서 최대 14일 앞까지 탐색). */
+export function homeDuelPick(snap, now = Date.now()) {
+  let first = null;
+  for (let i = 0; i < 14; i++) {
+    const d = dailyDuel(snap, now + i * 86400000);
+    if (!d || !d.a || !d.b) continue;
+    if (!first) first = d;
+    if (hasFallbackImage(d.a.name) && hasFallbackImage(d.b.name)) return d;
+  }
+  return first || dailyDuel(snap, now);
+}
+
+/** 맞춰보세요(오늘의 비교) — 좌우 2분할 VS 카드: 사진 + 제품명, 클릭하면 팩트 점수·AI 합의·승자 공개. */
+function h52Duel(duel, snap, prices, now) {
   const catKey = (duel.a.category && duel.a.category.key) || "all";
   const peers = rankItems(snap, catKey).items;
   const sides = [duel.a, duel.b].map((it) => ({ it, fs: factScoreForItem(it, prices, peers) }));
@@ -844,294 +1035,236 @@ function v4Duel(duel, snap, prices, now) {
     const of = cs.of || 6;
     const mentioned = cs.mentioned ?? 0;
     const meanTxt = cs.meanRank !== null && cs.meanRank !== undefined ? `평균 ${cs.meanRank}위` : "";
-    return `<button class="dc-side${idx === winIdx ? " is-winner" : ""}" type="button" data-duel-pick="${esc(it.slug)}" data-price-q="${esc(it.name)}" data-score="${sc.exact === null ? "" : esc(String(sc.exact))}" data-shown="${sc.text === null ? "" : esc(sc.text)}" aria-pressed="false">
-      <span class="dc-top">${v4Thumb(it, priceEntry(prices, it.name), 40)}</span>
-      <span class="dc-score" data-dc-score title="팩트 점수"><span class="dc-q" aria-hidden="true">?</span><strong class="dc-n" data-dc-n>${sc.text === null ? "-" : esc(sc.text)}</strong><span class="dc-u">점</span></span>
-      <span class="dc-name">${esc(it.name)}</span>
-      <span class="dc-cons" data-dc-cons><span class="dc-cons-l">AI ${mentioned}/${of} 언급</span>${meanTxt ? `<span class="dc-cons-l">${esc(meanTxt)}</span>` : ""}</span>
-      <span class="dc-flags">
-        <span class="dc-flag dc-picked" data-dc-picked>${icon("check", "", 12)}<span>내 선택</span></span>
-        ${idx === winIdx ? `<span class="dc-flag dc-win" data-dc-win>${icon("trophy", "", 12)}<span>승리</span></span>` : ""}
+    const price = priceEntry(prices, it.name);
+    return `<button class="dc-side h52-dc-side" type="button" data-duel-pick="${esc(it.slug)}" data-price-q="${esc(it.name)}" data-score="${sc.exact === null ? "" : esc(String(sc.exact))}" data-shown="${sc.text === null ? "" : esc(sc.text)}" aria-pressed="false" aria-label="${esc(`${it.name} 선택`)}">
+      <span class="h52-dc-media">${cardPhoto(it, price, { imgCls: "h52-dc-img", phCls: "pc-ph", monoCls: "pc-mono", icCls: "pc-ph-ic" })}</span>
+      <span class="h52-dc-name">${esc(it.name)}</span>
+      <span class="h52-dc-reveal" aria-hidden="true">
+        <span class="dc-score" data-dc-score title="팩트 점수"><span class="dc-q" aria-hidden="true">?</span><strong class="dc-n" data-dc-n>${sc.text === null ? "-" : esc(sc.text)}</strong><span class="dc-u">점</span></span>
+        <span class="dc-cons" data-dc-cons><span class="dc-cons-l">AI ${mentioned}/${of} 언급${meanTxt ? ` · ${meanTxt}` : ""}</span></span>
+        <span class="dc-flags"><span class="dc-flag dc-picked" data-dc-picked>${icon("check", "", 12)}<span>내 선택</span></span>${idx === winIdx ? `<span class="dc-flag dc-win" data-dc-win>${icon("trophy", "", 12)}<span>승리</span></span>` : ""}</span>
       </span>
     </button>`;
   };
-  return `<div class="duel-cmp" data-duel="${esc(duel.a.slug)}-${esc(duel.b.slug)}" data-duel-date="${esc(kstDateStr(now))}" data-duel-win="${winIdx === -1 ? "" : esc([duel.a.slug, duel.b.slug][winIdx])}">
+  return `<div class="duel-cmp h52-duel-cmp" data-duel-box data-duel="${esc(duel.a.slug)}-${esc(duel.b.slug)}" data-duel-date="${esc(kstDateStr(now))}" data-duel-win="${winIdx === -1 ? "" : esc([duel.a.slug, duel.b.slug][winIdx])}">
     ${sideHtml(sides[0], 0)}
-    <span class="dc-vs" aria-hidden="true">VS</span>
+    <span class="h52-dc-vs" aria-hidden="true">VS</span>
     ${sideHtml(sides[1], 1)}
   </div>`;
 }
 
-// v4.2: recommendation / rank widgets use REAL individual products only — pure brand entries (이케아 · 레고 · 한샘 …) are excluded.
-function recoPick(snap, catKey, excludeSlug, prices) {
-  const rk = realRankItems(snap, catKey, { fallback: false });
-  if (!rk.items.length) return null;
-  const it = rk.items.find((x) => x.slug !== excludeSlug) || rk.items[0];
-  return { it, fs: factScoreForItem(it, prices, rk.items), basis: recoBasis(it) };
+function homeDuelWidget(duel, snap, prices, now) {
+  return `<article class="h52-card h52-duel" data-widget="duel" data-frag="duel" data-card="duel" data-fb-reveal>
+    <div class="h52-card-head"><h2 class="h52-card-title">맞춰보세요.</h2><span class="h52-card-sub">뭐가 더 괜찮을까요?</span></div>
+    ${h52Duel(duel, snap, prices, now)}
+    <p class="vw-hint h52-hint-row" data-dc-hint>하나를 고르면 점수와 AI 합의가 공개돼요</p>
+  </article>`;
 }
 
-function v4RecoPrice(it, price) {
-  const links = (price && price.links) || priceLinks(it.name);
-  if (price && price.configured && price.matched && price.amount) {
-    const amount = (formatWon(price.amount) || price.amountText || "").replace(/원$/, " 원");
-    return `<a class="vw-price is-live" data-price="live" data-price-q="${esc(it.name)}" href="${esc(price.link || links.naver)}" target="_blank" rel="noopener">${esc(amount)} 부터</a>`;
-  }
-  return `<a class="vw-price" data-price="compare" data-price-q="${esc(it.name)}" href="${esc(links.naver)}" target="_blank" rel="noopener">가격 비교 ${icon("arrowUpRight", "", 13)}</a>`;
-}
-
-function v4RecoDefault(snap, prices) {
-  const chips = HERO_CHIPS;
-  for (const c of chips) {
-    const p = recoPick(snap, c.key, null, prices);
-    if (p) return { key: c.key, label: c.label, ...p };
-  }
-  const top = realRankItems(snap, "all").items[0];
-  if (!top) return null;
-  return { key: (top.category && top.category.key) || "all", label: (top.category && top.category.name) || "전체", it: top, fs: factScoreForItem(top, prices, []), basis: recoBasis(top) };
-}
-
-function v4Reco(snap, prices) {
-  const def = v4RecoDefault(snap, prices);
-  if (!def) return "";
-  const sc = scoreShown(def.fs);
-  const price = priceEntry(prices, def.it.name);
-  const catName = (def.it.category && def.it.category.name) || def.label;
-  return `<section class="vw-card vw-reco" data-widget="reco" data-frag="reco" data-reco-mode="popular" data-reco-slug="${esc(def.it.slug)}" data-reco-cat="${esc(def.key)}" data-fb-reveal>
-    <div class="vw-head"><h2 class="vw-title">추천</h2><a class="vw-arrow" href="/explore" aria-label="추천 더 보기">${icon("chevronRight", "", 18)}</a></div>
-    <p class="vw-sub"><span class="vw-sub-pre" data-reco-pre>지금 많이 찾는</span><a class="vw-pill" href="/ranking?cat=${encodeURIComponent(def.key)}" data-reco-pill>${esc(catName)}</a><span class="vw-sub-post" data-reco-post>1위 제품</span></p>
-    <a class="reco-card" href="${esc(checkPath(def.it.slug))}" data-reco-card>
-      <span class="reco-left">
-        <span class="reco-kicker">팩트 점수</span>
-        <span class="reco-score"><strong data-reco-score>${sc.text === null ? "-" : esc(sc.text)}</strong><span>점</span></span>
-        <span class="reco-basis" data-reco-basis>${esc(def.basis)}</span>
-      </span>
-      <span class="reco-thumb" data-reco-thumb>${v4Thumb(def.it, price, 46)}</span>
-    </a>
-    <div class="reco-foot">
-      <a class="reco-name" href="${esc(checkPath(def.it.slug))}" data-reco-name>${esc(def.it.name)}</a>
-      <span class="reco-price" data-reco-price>${v4RecoPrice(def.it, price)}</span>
+/** 추천 카드 — 홈(세로형) · /explore 이번 주 추천(가로형 메인 카드). 점수는 /check 와 같은 기준(checkFactScore). */
+export function exploreRecoHtml({ snap, item, fs, prices, recents = null }) {
+  const price = priceEntry(prices, item.name);
+  const img = priceImage(price);
+  const cs = item.consensus || {};
+  const of = cs.of || 6, mentioned = cs.mentioned ?? 0;
+  const cat = item.category || {};
+  const catKey = recents && recents.cat ? recents.cat : (cat.key || "all");
+  const catName = (recents && recents.catName) || cat.name || "";
+  const href = checkPath(item.slug);
+  const isRecent = !!(recents && recents.slug);
+  const preTxt = isRecent ? `최근 찾아본 ${recents.name || ""}` : "지금 많이 찾는";
+  const postTxt = isRecent ? "관련 제품" : "1위 제품";
+  const shownMall = price.configured && price.matched && price.mall && !MALL_BAIT_RE.test(String(price.mall)) ? price.mall : null;
+  const metaBits = [shownMall, `AI ${of}곳 중 ${mentioned}곳 언급`].filter(Boolean).join(" · ");
+  const mode = isRecent ? "recent" : "popular";
+  // 헤더(이번 주 추천 / 지금 많이 찾는 …)는 section 의 ex-reco-head·ex-reco-sub 한 곳에서만 그립니다(중복 금지).
+  const body = mainCardBody({
+    it: item, price, fs, href,
+    imgCls: "ex-reco-img",
+    extraFoot: `<p class="pc-main-meta2 ex-reco-inforow"><span class="ex-reco-meta" data-reco-meta>${esc(metaBits)}</span></p>`,
+  });
+  return `<section class="ex-reco h52-main-card" id="explore-reco" data-widget="reco" data-reco-view="explore" data-frag="ex-reco" data-reco-mode="${mode}" data-reco-slug="${esc(item.slug)}" data-reco-cat="${esc(catKey)}" data-reco-name="${esc(item.name)}" data-reco-prov="${fs && fs.provisional ? "1" : "0"}" data-fb-reveal>
+    <div class="ex-reco-head">
+      <p class="ex-reco-kicker">이번 주 추천</p>
+      <a class="ex-reco-arrow" href="${esc(href)}" data-reco-arrow aria-label="추천 제품 보기">${icon("arrowRight", "", 16)}</a>
     </div>
+    <p class="ex-reco-sub">
+      <span data-reco-pre>${esc(preTxt)}</span>
+      <a class="ex-reco-catlink" href="/ranking?cat=${encodeURIComponent(catKey)}" data-reco-pill>${esc(isRecent ? (recents.name || "") : catName)}</a>
+      <span data-reco-post>${esc(postTxt)}</span>
+    </p>
+    <div class="ex-reco-card pc-main">${body}</div>
+    <p class="ex-reco-foot"><span>AI 6곳 합의 순위 ${fs && fs.provisional ? "· 잠정 점수" : ""}</span><span aria-hidden="true">·</span>${gnSrc(snap, item, { kinds: "eq", cls: "gn-src-sm" })}</p>
   </section>`;
 }
 
-function v4Rank(snap, prices) {
-  const top3 = realRankItems(snap, "all").items.slice(0, 3);
-  const rows = top3.map((it, i) => {
-    const sc = scoreShown(factScoreForItem(it, prices, top3));
-    return `<li class="vr-row" data-item="${esc(it.slug)}" data-price-q="${esc(it.name)}">
-      <span class="vr-n">${i + 1}</span>
-      <a class="vr-name" href="${esc(checkPath(it.slug))}">${esc(it.name)}</a>
-      <span class="vr-score">${sc.text === null ? "-" : esc(sc.text)}점</span>
-      ${v4Thumb(it, priceEntry(prices, it.name), 28)}
-    </li>`;
-  }).join("");
-  return `<section class="vw-card vw-rank" data-widget="ranking" data-frag="rank" data-fb-reveal>
-    <div class="vw-head"><h2 class="vw-title">순위</h2><a class="vw-arrow" href="/ranking" aria-label="순위 전체 보기">${icon("chevronRight", "", 18)}</a></div>
-    <ol class="vr-list">${rows}</ol>
-    <div class="vw-foot"><a class="vw-more" href="/ranking">순위 전체 보기 ${icon("arrowRight", "", 14)}</a></div>
-  </section>`;
+function exploreReco(snap, prices, reviews = null, recents = null) {
+  const pickRes = pickRecoItem(snap, { cat: recents && recents.cat ? recents.cat : null, exclude: recents && recents.slug ? recents.slug : null, prices });
+  if (!pickRes) return "";
+  const p = snapshotPayload(snap, pickRes.it, { query: pickRes.it.query });
+  const fs = checkFactScore({ snap, p, prices, reviews });
+  return exploreRecoHtml({ snap, item: p, fs, prices, recents: recents && recents.slug ? recents : null });
 }
 
-// v4.2: memoised reco JSON (prices rarely change between requests) — the empty-prices JSON is built once.
-const _recoMemo = new Map();
-function priceSignature(prices) {
-  if (!prices) return "";
-  const keys = Object.keys(prices).sort();
-  if (!keys.length) return "";
-  return keys.map((k) => {
-    const p = prices[k] || {};
-    return `${k}:${p.matched ? 1 : 0}:${p.amount || 0}:${p.rating || 0}:${p.ratingCount || 0}:${p.image ? 1 : 0}`;
-  }).join("|");
+/** 홈 추천 카드(오른쪽 좁은 벤토) — 제품명 + 점수 알약 + 최저가 + 1:1 사진. */
+export function homeRecoCard(snap, prices = {}, reviews = null, recents = null) {
+  const pickRes = pickRecoItem(snap, { cat: recents && recents.cat ? recents.cat : null, exclude: recents && recents.slug ? recents.slug : null, prices });
+  if (!pickRes) return "";
+  const p = snapshotPayload(snap, pickRes.it, { query: pickRes.it.query });
+  const fs = checkFactScore({ snap, p, prices, reviews });
+  const it = pickRes.it;
+  const price = priceEntry(prices, it.name);
+  const href = checkPath(it.slug);
+  const cat = it.category || {};
+  const cs = it.consensus || {};
+  const isRecent = !!(recents && recents.slug);
+  const catKey = isRecent ? recents.cat : pickRes.key;
+  const preTxt = isRecent ? `최근 찾아본 ${recents.name || ""}` : "지금 많이 찾는";
+  const postTxt = isRecent ? "관련 제품" : "1위 제품";
+  const catName = isRecent ? (recents.catName || cat.name || "") : (pickRes.label || cat.name || "");
+  return `<article class="h52-card h52-reco h52-main-mini" data-widget="reco" data-reco-view="home" data-frag="reco" data-card="reco" data-reco-mode="${isRecent ? "recent" : "popular"}" data-reco-slug="${esc(it.slug)}" data-reco-cat="${esc(catKey)}" data-reco-name="${esc(it.name)}" data-reco-prov="${fs && fs.provisional ? "1" : "0"}" data-fb-reveal>
+    <div class="h52-card-head">
+      <h2 class="h52-card-title">추천</h2>
+      <a class="h52-card-arrow" href="/explore" data-reco-arrow aria-label="추천 더 보기">${icon("chevronRight", "", 18)}</a>
+    </div>
+    <p class="h52-reco-sub"><span data-reco-pre>${esc(preTxt)}</span> <a class="h52-pill" href="/ranking?cat=${encodeURIComponent(catKey)}" data-reco-pill>${esc(catName)}</a> <span data-reco-post>${esc(postTxt)}</span></p>
+    <a class="h52-reco-card pc-main-mini-card" href="${esc(href)}" data-reco-card>
+      <span class="h52-reco-copy">
+        <span class="h52-reco-name pc-main-name" data-reco-name>${esc(it.name)}</span>
+        <span class="h52-reco-score">${scorePill(fs, { cls: "pc-pill" })}</span>
+        <span class="h52-reco-price" data-reco-price>${cardPriceLink(it, price, { cls: "pc-price", amountCls: "pc-amount" })}</span>
+      </span>
+      <span class="h52-reco-media pc-main-media" data-reco-thumb>${cardPhoto(it, price, { imgCls: "h52-reco-img", phCls: "pc-ph", monoCls: "pc-mono", icCls: "pc-ph-ic" })}</span>
+    </a>
+    <p class="h52-reco-foot"><span class="h52-reco-cons">AI ${(cs.of || 6)}곳 중 ${(cs.mentioned ?? 0)}곳 언급</span>${gnSrc(snap, it, { kinds: "eqc", cls: "gn-src-xs" })}</p>
+  </article>`;
 }
 
-function recoDataJson(snap, prices) {
-  const sig = `${snap.meta.week_start}|${priceSignature(prices)}`;
-  const memo = _recoMemo.get(sig);
-  if (memo !== undefined) return memo;
-  // Real individual products only (brand entries excluded); category list already grouped in the snapshot index.
-  const ix = snapshotIndex(snap);
-  const out = {};
-  for (const c of categoriesOf(snap)) {
-    const pool = ix.byCategoryReal.get(c.key);
-    if (!pool || !pool.length) continue;
-    const top = [];
-    for (const it of pool) {
-      let i = top.length;
-      top.push(it);
-      while (i > 0 && compareByConsensus(top[i - 1], top[i]) > 0) { const t = top[i - 1]; top[i - 1] = top[i]; top[i] = t; i--; }
-      if (top.length > 2) top.pop();
-    }
-    const pack = (it) => {
-      const sc = scoreShown(factScoreForItem(it, prices, pool));
-      const cs = it.consensus || {};
-      return { n: it.name, u: it.slug, s: sc.exact, b: recoBasis(it), m: cs.mentioned ?? 0, o: cs.of || 6, mr: cs.meanRank ?? null, t: thumbKind(it) };
-    };
-    out[c.key] = { c: c.label || c.name, top: pack(top[0]), next: top[1] ? pack(top[1]) : null };
-  }
-  const json = JSON.stringify(out).replace(/</g, "\\u003c");
-  if (_recoMemo.size < 24) _recoMemo.set(sig, json);
-  return json;
+/** 홈 순위 카드(가운데 좁은 벤토) — 카테고리 셀렉트 + 1위 가로형 + 2·3위 미니 2분할. */
+export function homeRankCard(snap, prices = {}, cat = "all") {
+  const tabs = categoryTabs(snap);
+  const cur = tabs.find((t) => t.id === cat) || tabs[0];
+  const { items } = realRankItems(snap, cur.id, { fallback: true });
+  const top3 = preferWithPhoto(items, (n) => !!priceImage(priceEntry(prices, n))).slice(0, 3);
+  if (!top3.length) return "";
+  const opts = tabs.map((t) => `<option value="${esc(t.id)}"${t.id === cur.id ? " selected" : ""}>${esc(t.label)}</option>`).join("");
+  const [first, second, third] = top3;
+  const firstPrice = priceEntry(prices, first.name);
+  const fs1 = factScoreForItem(first, prices, top3);
+  const fs2 = second ? factScoreForItem(second, prices, top3) : null;
+  const fs3 = third ? factScoreForItem(third, prices, top3) : null;
+  const mini = (it, fs, rank) => {
+    const price = priceEntry(prices, it.name);
+    return `<a class="h52-rank-mini" href="${esc(checkPath(it.slug))}" data-rank-mini="${rank}">
+      <span class="h52-rank-mini-top"><span class="h52-rank-n" title="AI 6곳 합의 순위">${rank}위</span>${scorePill(fs, { cls: "pc-pill pc-pill-sm" })}</span>
+      <span class="h52-rank-mini-name">${esc(it.name)}</span>
+      <span class="h52-rank-mini-price">${(price.configured && price.matched && price.amount) ? esc((formatWon(price.amount) || "").replace(/원$/, "") + "원 부터") : "가격 비교"}</span>
+    </a>`;
+  };
+  return `<article class="h52-card h52-rank" data-frag="home-rank" data-card="rank" data-rank-cat="${esc(cur.id)}" data-fb-reveal>
+    <div class="h52-card-head">
+      <h2 class="h52-card-title">순위</h2>
+      <form class="h52-rank-form" method="get" action="/ranking" data-home-rank-form>
+        <label class="sr-only" for="h52-rank-cat">카테고리 선택</label>
+        <select id="h52-rank-cat" name="cat" class="h52-rank-select" data-home-rank-select>${opts}</select>
+        <span class="h52-rank-caret" aria-hidden="true">${icon("chevronDown", "", 14)}</span>
+      </form>
+      <a class="h52-card-arrow" href="/ranking?cat=${encodeURIComponent(cur.id)}" aria-label="순위 전체 보기">${icon("chevronRight", "", 18)}</a>
+    </div>
+    <a class="h52-rank-first pc-rank-first" href="${esc(checkPath(first.slug))}" data-rank-top="1">
+      <span class="h52-rank-first-copy">
+        <span class="h52-rank-n h52-rank-n1" title="AI 6곳 합의 1위">1위</span>
+        <span class="h52-rank-first-name pc-main-name">${esc(first.name)}</span>
+        <span class="h52-rank-first-score">${scorePill(fs1, { cls: "pc-pill pc-pill-sm" })}</span>
+        <span class="h52-rank-first-price">${(firstPrice.configured && firstPrice.matched && firstPrice.amount) ? esc((formatWon(firstPrice.amount) || "").replace(/원$/, "") + "원 부터") : "가격 비교"}</span>
+      </span>
+      <span class="h52-rank-first-media">${cardPhoto(first, firstPrice, { imgCls: "h52-rank-img", phCls: "pc-ph", monoCls: "pc-mono", icCls: "pc-ph-ic" })}</span>
+    </a>
+    <div class="h52-rank-row">
+      ${second ? mini(second, fs2, 2) : ""}
+      ${third ? mini(third, fs3, 3) : ""}
+    </div>
+    ${gnSrc(snap, first, { kinds: "ec", cls: "gn-src-xs" })}
+  </article>`;
 }
 
-function v4Templates() {
-  const thumbs = THUMB_KINDS.map((k) => `<template data-thumb-tpl="${esc(k)}">${illustration(k, 46)}</template>`).join("");
-  const chips = HERO_CHIPS.map((c) => `<template data-chip-tpl="${esc(c.thumb)}">${illustration(c.thumb, 22)}</template>`).join("");
-  return `${thumbs}${chips}`;
+/** 홈 인기 급상승 카드  제품명 중앙 + 실제 4주 순위 상승 알약. */
+export function homeRisingCard(snap) {
+  const pick = risingPick(snap);
+  if (!pick) return "";
+  const it = pick.it;
+  const cs = it.consensus || {};
+  return `<article class="h52-card h52-rising" data-frag="home-rising" data-card="rising" data-rising-slug="${esc(it.slug)}" data-fb-reveal>
+    <div class="h52-card-head">
+      <h2 class="h52-card-title">인기 급상승</h2>
+      <a class="h52-card-arrow" href="/explore?sort=trending#catalog" aria-label="급상승 제품 보기">${icon("chevronRight", "", 18)}</a>
+    </div>
+    <a class="h52-rising-body" href="${esc(checkPath(it.slug))}">
+      <span class="h52-rising-name">${esc(it.name)}</span>
+      <span class="h52-rising-pill">${icon("up", "", 13)}<strong>${esc(String(pick.delta))}위 상승</strong></span>
+      <span class="h52-rising-meta">AI ${cs.of || 6}곳 중 ${cs.mentioned ?? 0}곳 언급${it.category && it.category.rank ? ` · GenRank ${esc(String(it.category.rank))}위` : ""}</span>
+    </a>
+    ${gnSrc(snap, it, { kinds: "ec", cls: "gn-src-xs" })}
+  </article>`;
+}
+
+/** 홈 내 목록 카드 — 담긴 첫 제품(사진·이름·점수 알약·정직한 가격 상태 알약·가격). JS가 첫 항목으로 갱신. */
+export function homeListCardHtml({ snap, item, fs, prices = {}, count = 1 }) {
+  const it = item;
+  const price = priceEntry(prices, it.name);
+  const hist = Array.isArray(price && price.history) ? price.history : [];
+  const live = !!(price && price.configured && price.matched && price.amount);
+  let status = "가격 확인 후 계산";
+  if (live) status = hist.length >= 2 ? "최근 최저가" : "오늘 관측 시작";
+  const img = priceImage(price);
+  const href = checkPath(it.slug);
+  return `<div class="h52-list-item" data-home-list data-home-list-item data-item="${esc(it.slug)}" data-thumb="${img ? "live" : "placeholder"}">
+    <a class="h52-list-thumb" href="${esc(href)}" tabindex="-1" aria-hidden="true">${cardPhoto(it, price, { imgCls: "h52-list-img", phCls: "pc-ph", monoCls: "pc-mono", icCls: "pc-ph-ic" })}</a>
+    <div class="h52-list-info">
+      <p class="h52-list-top"><a class="h52-list-name" href="${esc(href)}">${esc(it.name)}</a>${scorePill(fs, { cls: "pc-pill pc-pill-sm" })}</p>
+      <p class="h52-list-status"><span class="h52-status-pill" data-price-status="${live ? (hist.length >= 2 ? "recent-low" : "observing") : "pending"}">${esc(status)}</span>${hist.length >= 2 ? `<span class="h52-hist-n">관측 ${esc(String(hist.length))}일</span>` : ""}${count > 1 ? `<a class="h52-list-more" href="/cart">외 ${esc(String(count - 1))}개 · 전체 진단 →</a>` : `<a class="h52-list-more" href="/cart">내 목록 진단 →</a>`}</p>
+      <p class="h52-list-price">${cardPriceLink(it, price, { cls: "pc-price", amountCls: "pc-amount" })}<button class="h52-list-x" type="button" data-home-remove="${esc(it.slug)}" aria-label="${esc(it.name)} 내 목록에서 빼기">${icon("trash", "", 13)}</button></p>
+    </div>
+  </div>`;
+}
+
+export function homeMyListCard(snap, prices = {}) {
+  return `<article class="h52-card h52-mylist" data-card="mylist" id="my-lists" data-home-unified data-unified-list data-fb-reveal>
+    <div class="h52-card-head">
+      <h2 class="h52-card-title">내 목록</h2>
+      <span class="h52-card-sub"><strong data-cart-count>0</strong>개 담김</span>
+      <a class="h52-card-arrow" href="/cart" aria-label="내 목록 열기">${icon("chevronRight", "", 18)}</a>
+    </div>
+    <div class="h52-list-host" data-home-list-host></div>
+    <div class="h52-list-empty" data-home-empty>
+      <p class="h52-list-empty-t">아직 담긴 상품이 없어요.</p>
+      <p class="h52-list-empty-s">장바구니 캡처를 올리거나 마음에 드는 상품을 담아 보세요.</p>
+      <div class="h52-list-empty-acts">
+        <button class="btn btn-ghost btn-sm" type="button" data-cart-open-scan>${icon("image", "", 15)} 장바구니 캡처</button>
+        <a class="btn btn-ghost btn-sm" href="/explore">상품 담기 ${icon("arrowRight", "", 13)}</a>
+      </div>
+    </div>
+    <p class="h52-list-note">최대 ${CART_MAX}개 · 로그인 불필요 · 이 브라우저에만 저장</p>
+  </article>`;
+}
+
+/** 카드 편집 — 표시/숨김·순서(맨 앞으로) 토글. localStorage factbadge.home.layout.v1. */
+function homeCardEditPanel() {
+  const cards = [
+    ["duel", "맞춰보세요 (오늘의 비교)"], ["reco", "추천"], ["rank", "순위"], ["rising", "인기 급상승"], ["mylist", "내 목록"],
+  ];
+  const rows = cards.map(([id, label], i) => `<li class="h52-edit-row" data-edit-row="${id}">
+      <label class="h52-edit-check"><input type="checkbox" data-bento-toggle="${id}" checked><span>${esc(label)}</span></label>
+      <span class="h52-edit-pos"><button type="button" class="h52-edit-btn" data-bento-move="up" data-bento-card="${id}" aria-label="${esc(label)} 앞으로">↑</button><button type="button" class="h52-edit-btn" data-bento-move="down" data-bento-card="${id}" aria-label="${esc(label)} 뒤로">↓</button></span>
+    </li>`).join("");
+  return `<div class="h52-edit" data-bento-edit-panel hidden>
+    <p class="h52-edit-h">카드 편집 <span>표시할 카드와 순서를 바꿀 수 있어요 · 이 브라우저에만 저장</span></p>
+    <ul class="h52-edit-list">${rows}</ul>
+    <button type="button" class="btn btn-ghost btn-sm" data-bento-reset>기본 배치로 되돌리기</button>
+  </div>`;
 }
 
 // ---------- pages ----------
-
-function homeDuelWidget(duel, snap, prices, now) {
-  return `<section class="vw-card vw-duel" data-widget="duel" data-frag="duel" data-fb-reveal>
-          <div class="vw-head"><h2 class="vw-title">오늘의 비교</h2></div>
-          ${v4Duel(duel, snap, prices, now)}
-          <p class="vw-hint" data-dc-hint>하나를 고르면 점수가 공개돼요</p>
-          <div class="vw-foot"><a class="vw-more" href="/ranking">다른 제품 비교하기 ${icon("arrowRight", "", 14)}</a></div>
-        </section>`;
-}
-
-// ---------- v5.0 home: 대표 검증 결과 · AI 반전 리포트 · 재방문(저장·장바구니) · SEO 콘텐츠 ----------
-const FEATURED_SLUG = "airpods-pro-3";
-
-function featuredItem(snap) {
-  const pick = getItem(snap, FEATURED_SLUG);
-  if (pick && pick.kind === "product" && !isBrandEntry(pick)) return pick;
-  return realRankItems(snap, "all").items[0] || null;
-}
-
-// 홈 상단 — 입력 전에도 바로 보이는 ‘완성된 검증 결과’ 카드 + 다음 행동 3버튼.
-function featuredResultCard(snap, prices = {}, reviews = null) {
-  const it = featuredItem(snap);
-  if (!it) return "";
-  const cat = it.category || {};
-  const cs = it.consensus || {};
-  const peers = realRankItems(snap, cat.key || "all").items;
-  const reviewOpts = reviews ? { ratingSummary: reviewRatingSummary(reviews), reviewCounts: reviewCountsOf(reviews) } : null;
-  const fs = factScoreForItem(it, prices, peers, reviewOpts);
-  const sc = scoreShown(fs);
-  const price = priceEntry(prices, it.name);
-  const pl = price.links || priceLinks(it.name);
-  const live = !!(price.configured && price.matched && price.amount);
-  const amountTxt = live ? (formatWon(price.amount) || price.amountText || "") : "";
-  const priceHref = live ? (price.link || pl.naver) : pl.naver;
-  const rs = reviewRatingSummary(reviews);
-  let ratingLine;
-  if (rs) ratingLine = `<strong>★ ${esc(Number(rs.rating).toFixed(1))}</strong> · 리뷰 ${esc(Number(rs.ratingCount || 0).toLocaleString("ko-KR"))}건 · ${esc(rs.label || rs.domain || "")}`;
-  else if (price.rating && Number(price.rating) > 0) ratingLine = `<strong>★ ${esc(Number(price.rating).toFixed(1))}</strong>${price.ratingCount ? ` · 리뷰 ${esc(Number(price.ratingCount).toLocaleString("ko-KR"))}건` : ""} · ${esc(price.mall || "Google Shopping")}`;
-  else ratingLine = `<span class="hv-muted">별점 확인 중 — 실측 별점이 연결되면 표시돼요</span>`;
-  const priceLine = live
-    ? `<a href="${esc(priceHref)}" target="_blank" rel="noopener"><strong>${esc(amountTxt)}</strong> · ${esc(price.mall || "Google Shopping")}</a>`
-    : `<a href="${esc(pl.naver)}" target="_blank" rel="noopener"><strong>가격 비교</strong> · 네이버 쇼핑</a>`;
-  const alt = peers.find((x) => x && x.slug !== it.slug && x.kind === "product" && !isBrandEntry(x)) || null;
-  const cite = (it.citations && it.citations[0]) || null;
-  const wk = weekOf(snap, { weekLabel: snap.meta.week_label });
-  const verdictTxt = verdictComment({ consensus: cs, category: cat, trend: it.trend || [], isBrand: false, name: it.name }, fs);
-  const rtag = radarTagHtml(it);
-  const reasonBits = [
-    cs.mentioned === 6 ? `AI 6곳 만장일치 ${cs.mentioned}/${cs.of || 6}` : `AI ${cs.of || 6}곳 가운데 ${cs.mentioned ?? 0}곳 언급`,
-    cs.meanRank !== null && cs.meanRank !== undefined ? `평균 ${cs.meanRank}위` : "",
-    cat.rank ? `${cat.name} GenRank ${cat.rank}위/${cat.total}` : "",
-  ].filter(Boolean);
-  return `<section class="hv-sec hv-featured-sec" id="featured-result" aria-label="오늘의 대표 검증 결과">
-    <div class="v4-shell">
-      <article class="hv-featured" data-featured-result data-slug="${esc(it.slug)}" data-fb-reveal>
-        <div class="hv-feat-head">
-          <p class="hv-kicker">오늘의 대표 검증 결과<span class="hv-dot" aria-hidden="true">·</span>입력 전에 먼저 보는 완성 결과</p>
-          <p class="hv-week">출처: GenRank.com · ${esc(wk)}</p>
-        </div>
-        <div class="hv-feat-main">
-          <div class="hv-feat-thumb">${v4Thumb(it, price, 72)}</div>
-          <div class="hv-feat-copy">
-            <p class="hv-feat-cat">${esc(cat.name || "제품")}${cat.rank ? ` · GenRank ${esc(String(cat.rank))}위 / ${esc(String(cat.total || ""))}개 중` : ""}</p>
-            <h2 class="hv-feat-name"><a href="${esc(checkPath(it.slug))}">${esc(it.name)}</a></h2>
-            <p class="hv-feat-reason">${esc(reasonBits.join(" · "))}</p>
-            ${rtag ? `<p class="hv-feat-tagrow">${rtag}<a class="hv-feat-taglink" href="${esc(checkPath(it.slug))}#radar-check">편향·거품 진단 보기</a></p>` : ""}
-            <p class="hv-feat-verdict">${esc(verdictTxt)}</p>
-          </div>
-          <div class="hv-feat-score">
-            <p class="hv-score-k">팩트 점수</p>
-            <p class="hv-score-v"><strong>${sc.text === null ? "-" : esc(sc.text)}</strong><span>/100</span></p>
-            <p class="hv-score-band">${esc((fs.band && fs.band.label) || "")}${fs.provisional ? " · 잠정" : " · 확정"} · v${esc(FACT_SCORE_VERSION)}</p>
-            <p class="hv-score-basis">${esc(fs.basisShort || fs.basis || "")}</p>
-          </div>
-        </div>
-        <dl class="hv-facts">
-          <div><dt>AI 6곳 합의</dt><dd>${esc(String(cs.mentioned ?? 0))}/${esc(String(cs.of || 6))}곳 언급${cs.meanRank !== null && cs.meanRank !== undefined ? ` · 평균 ${esc(String(cs.meanRank))}위` : ""}${cs.rank1 ? ` · 1순위 ${esc(String(cs.rank1))}곳` : ""}</dd></div>
-          <div><dt>최저가</dt><dd>${priceLine}</dd></div>
-          <div><dt>실구매 별점</dt><dd>${ratingLine}</dd></div>
-          <div><dt>인용 출처</dt><dd>${cite ? `<a href="${esc(cite.url)}" target="_blank" rel="noopener">${esc(cite.domain)} · ${esc(cite.model || "AI")}${cite.modelRank ? ` ${esc(String(cite.modelRank))}위` : ""}</a>` : "인용 URL 없음"}</dd></div>
-        </dl>
-        <div class="hv-actions" data-featured-actions>
-          <a class="btn btn-ok" href="${esc(priceHref)}" target="_blank" rel="noopener" data-action="price">최저가 판매처 열기 ${icon("arrowUpRight", "", 14)}</a>
-          ${alt ? `<a class="btn btn-ghost" href="${esc(checkPath(alt.slug))}" data-action="alt">대체 1위 비교하기 · ${esc(alt.name)} ${icon("arrowRight", "", 14)}</a>` : `<a class="btn btn-ghost" href="/ranking" data-action="alt">대체 1위 비교하기 ${icon("arrowRight", "", 14)}</a>`}
-          ${cartAddBtn(it, { cls: "hv-save-btn cart-add-sm", label: "내 목록에 담기", aria: `${it.name} 내 목록에 담기 · 가격 변동 추적` })}
-        </div>
-        ${gnSrc(snap, it, { kinds: "eqc" })}
-      </article>
-    </div>
-  </section>`;
-}
-
-// 홈 — 오늘의 AI 반전 리포트 상위 3건 (AI 거품·편향 탐지기 /radar 미리보기).
-function homeRadarReport(snap, now = Date.now()) {
-  const highlights = radarHighlights(snap, { now, limit: 3 });
-  if (!highlights.length) return "";
-  const radar = buildRadar(snap);
-  const cards = highlights.map((h) => {
-    const it = h.item;
-    const evid = (it.evidence || []).slice(0, 3).map((e) => `<li>${esc(e)}</li>`).join("");
-    return `<article class="hv-radar-card" data-radar-card="${esc(h.cardId)}" data-radar-slug="${esc(it.slug)}" data-fb-reveal>
-      <p class="hv-radar-kicker">${esc(h.kicker)}<span class="hv-radar-metric">${esc(h.metric ? h.metric.value : "")}</span></p>
-      <h3 class="hv-radar-name"><a href="${esc(checkPath(it.slug))}">${esc(it.name)}</a></h3>
-      <ul class="hv-radar-evid">${evid}</ul>
-      <p class="hv-radar-why">${esc(h.why)}</p>
-      <div class="hv-radar-acts"><a class="hv-radar-more" href="${esc(checkPath(it.slug))}#radar-check">편향·거품 진단 보기 ${icon("arrowRight", "", 13)}</a>${cartAddBtn(it, { cls: "cart-add-sm" })}</div>
-      ${gnSrc(snap, it, { kinds: "eq", cls: "gn-src-sm" })}
-    </article>`;
-  }).join("");
-  return `<section class="hv-sec hv-radar-sec" id="reversal-report" aria-label="오늘의 AI 반전 리포트">
-    <div class="v4-shell">
-      <div class="hv-sec-head">
-        <p class="hv-eyebrow">AI 거품·편향 탐지기<span class="hv-dot" aria-hidden="true">·</span>오늘의 반전 리포트</p>
-        <h2 class="hv-sec-title">AI가 추천했다고 다 같은 이유가 아니에요.</h2>
-        <p class="hv-sec-sub">GenRank.com ${esc(radar.weekLabel)} 실측에서 자동 계산한 반전 사실 상위 3건 — 개별 제품 ${esc(String(radar.totalReal))}개 · 인용 ${esc(String(radar.citeTotal))}건 · AI 엔진 6곳 데이터에서 근거와 함께 뽑았습니다.</p>
-        <a class="hv-sec-link" href="/radar">AI 거품·편향 탐지기 전체 보기 ${icon("arrowRight", "", 14)}</a>
-      </div>
-      <div class="hv-radar-grid">${cards}</div>
-      <p class="hv-src-foot">출처: <a href="${SITE.grBase}" target="_blank" rel="noopener">GenRank.com</a> · ${esc(radar.weekLabel)} · 방법론 v${esc(radar.methodologyVersion)} · 모든 수치는 스냅샷 실측값에서만 계산합니다.</p>
-    </div>
-  </section>`;
-}
-
-// 홈 — 다시 찾아올 이유: 저장·장바구니를 합친 '내 목록' 하나 (localStorage · 로그인 불필요 · 팝업 금지).
-function homeReturnSection(snap, prices = {}) {
-  const quickItems = [];
-  const addQuick = (it) => { if (it && !quickItems.some((x) => x.slug === it.slug)) quickItems.push(it); };
-  addQuick(featuredItem(snap));
-  addQuick(realRankItems(snap, "all").items.find((x) => x.slug !== (quickItems[0] && quickItems[0].slug)) || null);
-  addQuick(realRankItems(snap, "all").items[1] || null);
-  const quicks = quickItems.slice(0, 3).map((it) => cartAddBtn(it, { cls: "hv-quick", label: "+ 담기" })).join("");
-  const exSlugs = cartQuery(EXAMPLE_CART);
-  const exNames = EXAMPLE_CART.map((s) => (getItem(snap, s) || {}).name).filter(Boolean);
-  return `<section class="hv-sec hv-return-sec" id="my-lists" aria-label="내 목록 — 저장·장바구니 통합">
-    <div class="v4-shell">
-      <div class="hv-return-card hv-unified" data-home-unified data-unified-list data-fb-reveal>
-        <div class="hv-return-head"><h2>내 목록</h2><span class="hv-return-count"><strong data-cart-count>0</strong>개 담김</span><a class="hv-return-link" href="/cart">내 목록 열기 ${icon("arrowRight", "", 13)}</a></div>
-        <p class="hv-return-sub">저장한 제품과 장바구니를 <strong>하나의 목록</strong>으로 합쳤어요. 담아 둔 상품을 한 번에 팩트 진단해 유지 / 교체 검토 / 직접 확인 필요로 나누고, 같은 카테고리 AI 합의가 더 높은 대체품·실측 최저가 기준 절약액·개별 제품의 편향·거품 신호까지 보여 드려요. 최대 ${CART_MAX}개 · 로그인 불필요 · 이 브라우저에만 저장.</p>
-        <ul class="hv-saved-list" data-home-list hidden></ul>
-        <div class="hv-return-empty" data-home-empty>
-          <p>아직 담긴 상품이 없어요. 인기 제품에서 바로 담아 보세요.</p>
-          <div class="hv-quick-row">${quicks}</div>
-        </div>
-        <div class="hv-cart-cta">
-          <a class="btn btn-ok" href="/cart">내 목록 진단 열기 ${icon("arrowRight", "", 14)}</a>
-          <a class="btn btn-ghost" href="/cart?items=${esc(exSlugs)}">예시 목록 진단 보기</a>
-        </div>
-        <p class="hv-return-note">예시 목록: ${esc(exNames.join(" · "))} — 모두 실제 스냅샷 항목입니다.</p>
-      </div>
-    </div>
-  </section>`;
-}
 
 // 홈 SEO — 인기 검증 제품 요약 (서버 렌더 실데이터).
 function homePopularSummary(snap, prices = {}) {
@@ -1247,43 +1380,166 @@ function homeFaqSection(snap) {
   </section>`;
 }
 
-export function renderHome({ snap, freshness, simQuery = "", prices = {}, reviews = null, now = Date.now(), hydrate = null }) {
-  const duel = dailyDuel(snap, now);
-  const chips = HERO_CHIPS;
-  const m = snap.meta || {};
-  const hero = `<section class="hero-v4">
-    <div class="hero-v4-glow" aria-hidden="true"></div>
-    <div class="v4-hero-in" data-fb-stagger>
-      <h1 class="v4-title" data-fb-reveal>이 ${v4HeroChip(chips[0])} 정말 괜찮은 제품일까요?</h1>
-      ${v4ModeSwitch()}
-      ${v4SearchForm()}
+// ================= v5.2: 장바구니 검증(cart scan) 공용 UI — 홈·/verify·/cart =================
+// 선형 영수증/장바구니 일러스트(드롭존용) — 이모지 없이 선 아이콘.
+const CART_RECEIPT_SVG = `<svg class="cs-receipt-svg" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="30" y="22" width="44" height="58" rx="6"/><path d="M38 34h28M38 44h28M38 54h18"/><path d="M82 42h12a6 6 0 0 1 6 6v44a6 6 0 0 1-6 6H58a6 6 0 0 1-6-6V86"/><path d="M64 70h24M64 80h16"/><circle cx="88" cy="70" r="0.6" fill="currentColor"/></svg>`;
+
+function cartScannerHtml({ variant = "home" } = {}) {
+  const idp = `cs-${variant}`;
+  const isVerify = variant === "verify";
+  return `<section class="cs-scan cs-scan-${variant}${isVerify ? " cs-scan-drop" : ""}" data-cart-scan data-cs-variant="${esc(variant)}" aria-label="장바구니 검증">
+    ${isVerify ? "" : `<div class="cs-head">
+      <p class="cs-kicker">${icon("cart", "", 14)}<span>장바구니 검증</span></p>
+      <h2 class="cs-title">쿠팡·네이버 장바구니 캡처를 올리면 한 번에 팩트 진단해요.</h2>
+      <p class="cs-sub">캡처 이미지를 끌어다 놓거나 붙여넣기(<kbd>Ctrl</kbd>+<kbd>V</kbd>) 하면 상품명을 읽어 확인 목록을 만들어 드려요. 확인·수정 후 <strong>한 번에 팩트 진단</strong>을 누르면 <a href="/cart">내 목록</a>에서 AI 6곳 합의로 유지·교체 검토를 판정합니다.</p>
+    </div>`}
+    <div class="cs-drop-zone">
+      <button type="button" class="cs-guide-link" data-cs-guide aria-expanded="false" aria-controls="${idp}-guide">이미지 가이드 ${icon("arrowRight", "", 14)}</button>
+      <p class="cs-guide" id="${idp}-guide" data-cs-guide-box hidden>쿠팡·네이버 쇼핑의 <strong>장바구니</strong> 화면에서 상품명과 가격이 함께 보이게 캡처해 주세요. 상품이 여러 개면 담긴 목록 전체가 한 화면에 들어오는 캡처가 좋아요. 상품명만 읽고 이미지·키는 저장하지 않아요.</p>
+      <div class="cs-drop" data-cs-drop role="button" tabindex="0" aria-label="장바구니 캡처 이미지 올리기">
+        <span class="cs-drop-ic" aria-hidden="true">${isVerify ? CART_RECEIPT_SVG : icon("image", "", 26)}</span>
+        <span class="cs-drop-main"><strong>${isVerify ? "장바구니 이미지를 붙여넣거나 선택" : "장바구니 캡처 올리기"}</strong><span>드래그 · 파일 선택 · Ctrl+V 붙여넣기 (PNG · JPG · WEBP)</span></span>
+        <input class="cs-file" type="file" accept="image/png,image/jpeg,image/webp" data-cs-file hidden>
+      </div>
+      ${isVerify ? `<button type="button" class="cs-go-round" data-cs-go-round aria-label="장바구니 이미지 분석 시작" disabled>${icon("arrowRight", "", 22)}</button>` : ""}
+    </div>
+    <p class="cs-status" data-cs-status role="status" aria-live="polite" hidden></p>
+    <details class="cs-textbox" data-cs-textbox>
+      <summary>${isVerify ? "텍스트·링크로 직접 붙여넣기" : "캡처가 없을 때 — 상품명·쿠팡/네이버 링크를 여러 줄로 붙여넣기"}</summary>
+      <label class="sr-only" for="${idp}-text">상품명 또는 링크 여러 줄</label>
+      <textarea id="${idp}-text" class="cs-textarea" data-cs-text rows="4" placeholder="한 줄에 하나씩 입력하세요&#10;애플 에어팟 프로 3&#10;https://www.coupang.com/vp/products/...&#10;다이슨 에어랩"></textarea>
+      <button class="btn btn-ghost btn-sm" type="button" data-cs-text-go>줄 목록 확인하기</button>
+    </details>
+    <div class="cs-review" data-cs-review hidden>
+      <p class="cs-review-h" data-cs-review-h>이 상품 0개로 진단할까요?</p>
+      <ul class="cs-list" data-cs-list></ul>
+      <div class="cs-add-row">
+        <label class="sr-only" for="${idp}-add">상품명 직접 추가</label>
+        <input id="${idp}-add" class="cs-add-input" data-cs-add-input type="text" placeholder="상품명 직접 추가" maxlength="120">
+        <button class="btn btn-ghost btn-sm" type="button" data-cs-add-btn>추가</button>
+      </div>
+      <div class="cs-review-acts">
+        <button class="btn btn-ok" type="button" data-cs-go>한 번에 팩트 진단 ${icon("arrowRight", "", 15)}</button>
+        <button class="btn btn-ghost btn-sm" type="button" data-cs-reset>초기화</button>
+      </div>
+      <p class="cs-note">체크를 해제하거나 상품명을 고치고 직접 추가할 수 있어요. 이미지와 OCR 키는 저장하거나 로그에 남기지 않습니다.</p>
     </div>
   </section>`;
-  const widgets = `<section class="v4-widgets-sec" id="today">
-    <div class="v4-shell">
-      <div class="v4-widgets" data-v4-widgets data-fb-stagger>
-        ${homeDuelWidget(duel, snap, prices, now)}
-        ${v4Reco(snap, prices)}
-        ${v4Rank(snap, prices)}
+}
+
+// /verify "이번 주 최고의 제품" 카드 — 1위 가로형(사진 있는 제품 우선) + 2·3위 미니 카드.
+export function vfTopProducts(snap, prices) {
+  const items = realRankItems(snap, "all").items;
+  const top3 = preferWithPhoto(items, (n) => !!priceImage(priceEntry(prices, n))).slice(0, 3);
+  return top3;
+}
+
+function vfTopCard(snap, prices, top3) {
+  const first = top3[0];
+  if (!first) return "";
+  const price = priceEntry(prices, first.name);
+  const fs = factScoreForItem(first, prices, top3);
+  const cs = first.consensus || {};
+  const ratingLive = price.configured && price.matched && price.rating && Number(price.rating) > 0;
+  const mini = (it, rank) => {
+    const p = priceEntry(prices, it.name);
+    const f = factScoreForItem(it, prices, top3);
+    return `<a class="vf-mini" href="${esc(checkPath(it.slug))}" data-vf-rank="${rank}">
+      <span class="vf-mini-top"><span class="vf-mini-n">${rank}위</span><span class="pc-pill pc-pill-sm">${f && f.score !== null && f.score !== undefined ? `<strong>${esc(String(f.score))}</strong>점` : "점수 없음"}</span></span>
+      <span class="vf-mini-name">${esc(it.name)}</span>
+      <span class="vf-mini-price">${(p.configured && p.matched && p.amount) ? esc((formatWon(p.amount) || "").replace(/원$/, "") + "원 부터") : "가격 비교"}</span>
+    </a>`;
+  };
+  return `<section class="vf-top h52-card" data-frag="vf-top" aria-label="이번 주 최고의 제품">
+    <div class="h52-card-head">
+      <h2 class="h52-card-title">이번 주 최고의 제품</h2>
+      <span class="vf-info" title="AI 6곳 합의(언급 수 → 평균 순위 → GenRank 카테고리 순위) 기준 이번 주 상위 3개 개별 제품이에요." aria-hidden="true">${icon("info", "", 15)}</span>
+      <a class="h52-card-arrow" href="/ranking" aria-label="순위 전체 보기">${icon("chevronRight", "", 18)}</a>
+    </div>
+    <div class="vf-top-grid">
+      <div class="vf-first pc-main" data-vf-rank="1" data-item="${esc(first.slug)}" data-thumb="${priceImage(price) ? "live" : "placeholder"}">
+        <div class="pc-main-copy">
+          <p class="vf-first-kicker">1위 <span class="vf-first-gr">GenRank ${esc(String(first.category?.rank ?? "-"))}위</span></p>
+          <h3 class="pc-main-name vf-first-name"><a href="${esc(checkPath(first.slug))}">${esc(first.name)}</a></h3>
+          <p class="vf-first-meta">${scorePill(fs, { cls: "pc-pill pc-pill-sm" })}${ratingLive ? `<span class="vf-rating" title="Google Shopping 실측 별점">★ ${esc(Number(price.rating).toFixed(1))}${price.ratingCount ? ` · 리뷰 ${esc(Number(price.ratingCount).toLocaleString("ko-KR"))}` : ""}</span>` : ""}<span class="vf-cons">AI ${cs.of || 6}곳 중 ${cs.mentioned ?? 0}곳 언급</span></p>
+          <p class="vf-first-price">${cardPriceLink(first, price, { cls: "pc-price", amountCls: "pc-amount" })}</p>
+        </div>
+        <a class="vf-first-media pc-main-media" href="${esc(checkPath(first.slug))}" aria-label="${esc(first.name)} 검증 결과 보기" tabindex="-1">${cardPhoto(first, price, { imgCls: "vf-first-img", phCls: "pc-ph", monoCls: "pc-mono", icCls: "pc-ph-ic" })}</a>
+      </div>
+      <div class="vf-side">
+        ${top3[1] ? mini(top3[1], 2) : ""}
+        ${top3[2] ? mini(top3[2], 3) : ""}
       </div>
     </div>
   </section>`;
-  const data = `<script type="application/json" id="v4-reco-data" data-frag="reco-data">${recoDataJson(snap, prices)}</script>
-  <script type="application/json" id="v4-chip-data">${JSON.stringify(chips.map((c) => ({ l: c.label, t: c.thumb }))).replace(/</g, "\\u003c")}</script>
-  ${v4Templates()}`;
-  const hydrateHtml = hydrateScript(hydrate);
+}
+
+function vfPromoCard(snap) {
+  return `<aside class="vf-promo h52-card" data-frag="vf-promo" aria-label="팩트쇼핑에서 쇼핑하기">
+    <div class="h52-card-head">
+      <h2 class="h52-card-title">팩트쇼핑에서 쇼핑하기</h2>
+      <a class="h52-card-arrow" href="/explore" aria-label="둘러보기">${icon("chevronRight", "", 18)}</a>
+    </div>
+    <p class="vf-promo-copy">가격 비교,<br>최고의 제품을 바로 찾아보세요.</p>
+    <div class="vf-promo-pills" aria-hidden="true">
+      <span class="vf-promo-pill vf-pill-1">4주간 1위</span>
+      <span class="vf-promo-pill vf-pill-2">하락세 입니다</span>
+      <span class="vf-promo-pill vf-pill-3">최근 4주간 최저가예요</span>
+    </div>
+  </aside>`;
+}
+
+export function renderHome({ snap, freshness, simQuery = "", prices = {}, reviews = null, now = Date.now(), hydrate = null }) {
+  const chips = HERO_CHIPS;
+  const m = snap.meta || {};
+  const duel = homeDuelPick(snap, now);
+  const hero = `<section class="h52-hero">
+    <div class="h52-shell">
+      <h1 class="h52-title" data-fb-reveal>이 ${v4HeroChip(chips[0])} 정말 괜찮은 제품일까요?</h1>
+      <div class="h52-mode-wrap" data-mode-wrap data-mode="verify">
+        ${v4SearchForm()}
+        ${v4ModeSwitch("verify")}
+        <div class="h52-scan-host" data-cart-scan-host hidden>${cartScannerHtml({ variant: "home" })}</div>
+      </div>
+    </div>
+  </section>`;
+  const cards = [
+    ["duel", homeDuelWidget(duel, snap, prices, now)],
+    ["reco", homeRecoCard(snap, prices, reviews)],
+    ["rank", homeRankCard(snap, prices, "all")],
+    ["rising", homeRisingCard(snap)],
+    ["mylist", homeMyListCard(snap, prices)],
+  ].filter(([, html]) => html);
+  const data = `<script type="application/json" id="v4-chip-data">${JSON.stringify(chips.map((c) => ({ l: c.label, t: c.thumb }))).replace(/</g, "\\u003c")}</script>`;
   const body = `${hero}
   ${banner(freshness, simQuery)}
-  ${featuredResultCard(snap, prices, reviews)}
-  ${homeRadarReport(snap, now)}
-  ${widgets}
-  ${homeReturnSection(snap, prices)}
-  ${homePopularSummary(snap, prices)}
-  ${homeCategoryTable(snap, prices)}
-  ${homeScoreGuide()}
-  ${homeFaqSection(snap)}
-  <section class="hv-sec hv-about-strip" aria-label="서비스 소개"><div class="v4-shell hv-wrap"><p>팩트쇼핑(FACT shopping)은 GenRank.com과 별개로 운영하는 독립 제품 검증 도구이며, 모든 순위·인용은 <strong>출처: GenRank.com · ${esc(m.week_label || "")}</strong> 실측값을 원문 링크와 함께 인용합니다. <a href="/about">데이터·방법론 전체 보기 ${icon("arrowRight", "", 13)}</a> · <a href="/radar">AI 거품·편향 탐지기</a> · <a href="/cart">장바구니 팩트 진단</a></p></div></section>
-  ${data}${hydrateHtml}`;
+  <section class="h52-bento" aria-label="팩트쇼핑 추천 벤토">
+    <div class="h52-shell">
+      <div class="h52-grid" data-bento-grid data-home-bento data-fb-stagger>
+        ${cards.map(([id, html]) => html).join("")}
+      </div>
+      <div class="h52-bento-foot">
+        <button type="button" class="h52-pill-btn" data-bento-edit aria-expanded="false" aria-controls="h52-edit-panel">${icon("list", "", 15)}<span>카드 편집</span></button>
+        <a class="h52-about" href="/about">팩트쇼핑 알아보기</a>
+      </div>
+      ${homeCardEditPanel()}
+    </div>
+  </section>
+  <section class="h52-seo" aria-label="팩트쇼핑 데이터 출처와 기준">
+    <div class="h52-shell">
+      <p class="h52-seo-line">팩트쇼핑(FACT shopping)은 <a href="${SITE.grBase}" target="_blank" rel="noopener">GenRank.com</a>과 별개로 운영하는 독립 제품 검증 도구이며, 모든 순위·인용은 <strong>출처: GenRank.com · ${esc(m.week_label || "")}</strong> 실측값을 원문 링크와 함께 인용합니다. <a href="/about">데이터·방법론 전체 보기</a> · <a href="/radar">AI 거품·편향 탐지기</a> · <a href="/cart">장바구니 팩트 진단</a></p>
+      <details class="h52-seo-fold" data-home-seo-fold>
+        <summary>팩트쇼핑 자세히 보기 — 인기 제품 8개 · 카테고리별 AI 1위 · 100점 산정 기준 · 자주 묻는 질문</summary>
+        <div class="h52-seo-body">
+          ${homePopularSummary(snap, prices)}
+          ${homeCategoryTable(snap, prices)}
+          ${homeScoreGuide()}
+          ${homeFaqSection(snap)}
+        </div>
+      </details>
+    </div>
+  </section>
+  ${data}${hydrateScript(hydrate)}`;
   const faq = homeFaqList(snap);
   const jsonLd = [
     {
@@ -1301,12 +1557,11 @@ export function renderHome({ snap, freshness, simQuery = "", prices = {}, review
     snap,
     title: "팩트쇼핑 — 정말로 괜찮은 제품일까요? AI 6곳 합의 순위 · 인용 출처 · 최저가 비교",
     description: `${SITE.description} AI 거품·편향 탐지기와 장바구니 팩트 진단까지. 출처: GenRank.com · ${m.week_label || ""}.`,
-    canonical: `${SITE.base}/`, ogImage: `${SITE.base}/og/home.png`, active: "home", body, jsonLd, bodyClass: "page-home page-home-v4", compactFooter: true,
+    canonical: `${SITE.base}/`, ogImage: `${SITE.base}/og/home.png`, active: "home", body, jsonLd, bodyClass: "page-home page-home-v52", compactFooter: true,
   });
 }
 
 // v5.1: /saved 는 Worker가 /cart 로 301 리다이렉트합니다(기존 북마크·SEO 호환).
-// 호환용으로 직접 호출되면 저장+장바구니 통합 '내 목록' 화면을 그대로 렌더합니다.
 export function renderSaved({ snap, freshness, simQuery = "", items = "", prices = {}, hydrate = null }) {
   return renderCart({ snap, freshness, simQuery, items, prices, hydrate });
 }
@@ -1315,14 +1570,38 @@ export function renderVerify({ snap, freshness, simQuery = "", prices = {}, now 
   const m = snap.meta;
   const duel = dailyDuel(snap, now);
   const top5 = realRankItems(snap, "all").items.slice(0, 5);
-  const body = `<div class="wrap page-wrap">
+  const top3 = vfTopProducts(snap, prices);
+  const verifyTabs = [{ id: "verify", label: "제품" }, { id: "cart", label: "장바구니" }];
+  const modeProduct = `<div class="vf-pane vf-pane-product" data-vf-pane="product">
+      <header class="vf-head">
+        <h1 class="vf-title" data-fb-reveal>정말 <span class="vf-u">최고의</span> 제품일까요?</h1>
+        <form class="vf-search h52-search" action="/check" method="get" role="search" data-search-form data-v4-search-form data-fb-reveal>
+          <label class="sr-only" for="q">제품명 또는 URL</label>
+          <input id="q" name="q" type="search" inputmode="search" autocomplete="off" enterkeyhint="search" placeholder="제품명 또는 URL 입력" value="" maxlength="400" required>
+          <button type="button" class="vf-paste" data-vf-paste-url title="클립보드의 주소를 붙여넣어요">URL 붙여넣기</button>
+          <button class="h52-go vf-go" type="submit" aria-label="검증하기">${icon("arrowRight", "", 20)}</button>
+        </form>
+        <p class="v4-hint h52-hint" data-v4-hint hidden></p>
+        ${v4ModeSwitch("verify", verifyTabs)}
+      </header>
+      <div class="vf-cards">
+        ${vfTopCard(snap, prices, top3)}
+        ${vfPromoCard(snap)}
+      </div>
+    </div>`;
+  const modeCart = `<div class="vf-pane vf-pane-cart" data-vf-pane="cart" hidden>
+      <header class="vf-head">
+        <h1 class="vf-title" data-fb-reveal>정말 <span class="vf-u">최고의</span> 제품만 선택했을까요?</h1>
+      </header>
+      ${cartScannerHtml({ variant: "verify" })}
+      <div class="vf-cart-modes">${v4ModeSwitch("cart", verifyTabs)}</div>
+    </div>`;
+  const body = `<div class="vf-shell" data-verify-page>
     ${banner(freshness, simQuery)}
-    <header class="page-head page-head-verify">
-      <p class="eyebrow">제품 검증 · 출처: GenRank.com · ${esc(m.week_label)} · ${esc(m.edition_label)}</p>
-      <h1>정말로 괜찮은 제품일까요?</h1>
-      <p class="lede">스토어 링크 또는 제품명을 붙여넣으면 AI 6곳 합의 순위·인용 출처 1줄·최저가 비교까지 한 화면에서 확인해요. 결과 맨 위에서 <strong>3초 결론</strong>과 <strong>바로 할 일</strong>을 알려 드립니다.</p>
-      ${searchForm(snap, { id: "q", placeholder: "스토어 링크 또는 제품명 입력", button: "검증하기" })}
-    </header>
+    <div class="vf-mode-wrap" data-mode-wrap data-mode="verify" data-vf-switch>
+      ${modeProduct}
+      ${modeCart}
+    </div>
     <section class="verify-sec" id="today-compare">
       <div class="sec-head"><p class="eyebrow">오늘의 비교</p><h2>오늘의 비교 — ${esc(duel.a.name)} vs ${esc(duel.b.name)}</h2><p class="sec-sub">같은 카테고리 상위 두 제품을 AI 6곳 합의와 가격으로 나란히 비교합니다.${duel.categoryName ? ` · ${esc(duel.categoryName)}` : ""}</p></div>
       <div class="duel-wrap" data-frag="verify-duel">${duelHtml(duel, prices, snap)}</div>
@@ -1347,7 +1626,7 @@ export function renderVerify({ snap, freshness, simQuery = "", prices = {}, now 
     snap,
     title: "제품 검증 — 정말로 괜찮은 제품일까요? | 팩트쇼핑",
     description: "스토어 링크 또는 제품명을 넣으면 AI 6곳 합의 순위·인용 출처 1줄·최저가 비교와 3초 결론, 바로 할 일 3가지를 한 화면에 보여 줍니다. 출처: GenRank.com · " + m.week_label + ".",
-    canonical: `${SITE.base}/verify`, ogImage: `${SITE.base}/og/verify.png`, active: "verify", body: body + hydrateScript(hydrate), jsonLd, bodyClass: "page-verify",
+    canonical: `${SITE.base}/verify`, ogImage: `${SITE.base}/og/verify.png`, active: "verify", body: body + hydrateScript(hydrate), jsonLd, bodyClass: "page-verify page-verify-v52",
   });
 }
 
@@ -1359,7 +1638,8 @@ const GROUP_ICON = {
 // v4.5: any real Google Shopping thumbnail (matched price, or photo-only exact-product match).
 // Shared by the /explore catalog cards and the “이번 주 추천” showcase only — /check keeps v4Thumb rules.
 function priceImage(price) {
-  return price && price.configured && price.image ? price.image : null;
+  // v5.2: configured 여부와 무관하게 사진이 있으면 보여 줍니다(정적 사진 폴백 맵 포함).
+  return price && price.image ? price.image : null;
 }
 
 // v4.8: a Google Shopping thumbnail can fail later (expired URL, hotlink block). Each photo carries its
@@ -1398,84 +1678,13 @@ function shopMeta(it, price) {
   return `<p class="sc-meta">${esc(bits.join(" · "))}</p>`;
 }
 
+// v5.2: /explore 6열 미니 카드 — 4요소(1:1 사진 · 제품명 · 최저가/점수 · 작은 메타 1줄)만 남긴 쇼핑몰 카드.
+// 번호(07)·카테고리·판매처·외 N곳·풀폭 담기 버튼·카드별 출처 2줄 블록은 상세(/check)와 섹션 상단 표기로 이동했습니다.
 function shopCard(it, prices, peers = [], index = null, snap = null) {
-  const price = priceEntry(prices, it.name);
-  const live = !!priceImage(price);
-  const cs = it.consensus || {};
-  const of = cs.of || 6;
-  const mentioned = cs.mentioned ?? 0;
-  const href = checkPath(it.slug);
-  const fs = factScoreForItem(it, prices, peers);
-  const sc = scoreShown(fs);
-  const cat = it.categoryLabel || (it.category && it.category.name) || "";
-  const idx = index === null || index === undefined ? "" : String(index).padStart(2, "0");
-  const brandEntry = isBrandEntry(it);
-  const priceHtml = brandEntry ? brandSlot(it.name, { size: "ps-sm" }) : shopPriceBlock(it, price);
-  const rtag = radarTagHtml(it);
-  return `<article class="shop-card" data-item="${esc(it.slug)}" data-kind="product" data-cat="${esc(it.category?.key || "")}" data-thumb="${live ? "live" : "placeholder"}" data-fb-reveal>
-    <div class="sc-media">
-      <a class="sc-thumb" href="${esc(href)}" aria-label="${esc(it.name)} 검증 결과 보기" tabindex="-1">${shopThumb(it, price)}</a>
-      ${idx ? `<span class="sc-idx" aria-hidden="true">${idx}</span>` : ""}
-    </div>
-    <div class="sc-body">
-      <div class="sc-top"><span class="sc-cat">${esc(cat)}</span>${factScoreChip(fs, { compact: true })}</div>
-      <h3 class="sc-name"><a href="${esc(href)}">${esc(it.name)}</a></h3>
-      ${rtag ? `<div class="sc-tagrow">${rtag}</div>` : ""}
-      <div class="sc-foot">${priceHtml}</div>
-      ${brandEntry ? `<p class="sc-meta">AI ${mentioned}/${of} 언급</p>` : shopMeta(it, price)}
-      <div class="sc-acts">${cartAddBtn(it, { cls: "cart-add-sm" })}</div>
-      ${snap ? gnSrc(snap, it, { kinds: "e", cls: "gn-src-xs" }) : ""}
-    </div>
-  </article>`;
+  return miniCard(it, prices, { ctx: "explore", peers: peers || [], snap, tag: "article" });
 }
 
 // ---------- v4 explore (hand-drawn sketch 2026-12-26) ----------
-
-// v4.5 editorial reco — magazine “이번 주 추천” card: big photo showcase + compact gauge on top,
-// name/basis/price/seller-meta below, footer line. Same data hooks as v4.4 (hydration rebuilds it).
-function exploreReco(snap, prices) {
-  const def = v4RecoDefault(snap, prices);
-  if (!def) return "";
-  const sc = scoreShown(def.fs);
-  const price = priceEntry(prices, def.it.name);
-  const catName = (def.it.category && def.it.category.name) || def.label;
-  const pct = sc.exact === null ? 0 : Math.max(0, Math.min(100, sc.exact)) / 100;
-  const img = priceImage(price);
-  const cs = def.it.consensus || {};
-  const of = cs.of || 6, mentioned = cs.mentioned ?? 0;
-  const href = checkPath(def.it.slug);
-  const ch = Array.from(String(def.it.name || "?").trim())[0] || "?";
-  const media = img
-    ? `<img class="ex-reco-img" src="${esc(img)}" alt="${esc(def.it.name)}" decoding="async" referrerpolicy="no-referrer" data-fb-mono="${esc(ch)}">`
-    : `<span class="ex-reco-ill" aria-hidden="true">${illustration(thumbKind(def.it), 96)}</span>`;
-  const metaBits = [];
-  if (price.configured && price.matched && price.amount && price.mall) metaBits.push(price.mall);
-  metaBits.push(`AI ${of}곳 중 ${mentioned}곳 언급`);
-  return `<section class="ex-reco" data-widget="reco" data-frag="ex-reco" data-reco-mode="popular" data-reco-slug="${esc(def.it.slug)}" data-reco-cat="${esc(def.key)}" data-fb-reveal>
-    <div class="ex-reco-head">
-      <p class="ex-reco-kicker">이번 주 추천</p>
-      <a class="ex-reco-arrow" href="${esc(href)}" data-reco-arrow aria-label="추천 제품 보기">${icon("arrowRight", "", 16)}</a>
-    </div>
-    <p class="ex-reco-sub"><span data-reco-pre>지금 많이 찾는</span><a class="ex-reco-catlink" href="/ranking?cat=${encodeURIComponent(def.key)}" data-reco-pill>${esc(catName)}</a><span data-reco-post>1위 제품</span></p>
-    <div class="ex-reco-card" data-reco-card>
-      <div class="ex-reco-media">
-        <span class="ex-reco-thumb" data-reco-thumb>${media}</span>
-        <span class="ex-reco-badge" aria-hidden="true">
-          <svg class="ex-gauge" viewBox="0 0 100 100" focusable="false"><circle class="ex-gauge-track" cx="50" cy="50" r="44"></circle><circle class="ex-gauge-fill" cx="50" cy="50" r="44" style="--p:${pct.toFixed(3)}"></circle></svg>
-          <span class="ex-gauge-num" data-fb-count><strong data-reco-score>${sc.text === null ? "-" : esc(sc.text)}</strong></span>
-        </span>
-      </div>
-      <div class="ex-reco-info">
-        <a class="ex-reco-name" href="${esc(href)}" data-reco-name>${esc(def.it.name)}</a>
-        <span class="ex-reco-trend" data-reco-basis>${esc(def.basis)}</span>
-        <span class="ex-reco-price" data-reco-price>${v4RecoPrice(def.it, price)}</span>
-        <span class="ex-reco-inforow"><span class="ex-reco-meta">${esc(metaBits.join(" · "))}</span><a class="ex-reco-more" href="${esc(href)}">상세 보기 ${icon("arrowRight", "", 13)}</a></span>
-      </div>
-    </div>
-    <p class="ex-reco-foot"><span>AI 6곳 합의 순위</span><span aria-hidden="true">·</span><span>출처: <a href="${SITE.grBase}" target="_blank" rel="noopener">GenRank.com</a> · ${esc(snap.meta.week_label || snap.meta.edition_label || "")} 실측</span></p>
-    ${gnSrc(snap, def.it, { kinds: "eq", cls: "gn-src-sm" })}
-  </section>`;
-}
 
 // v4.2: explore 인기 순위 TOP 4 — REAL individual products only (pure brand entries excluded);
 // if a category has none, fall back to its full list so the grid never goes blank (brand slots are honest).
@@ -1498,22 +1707,14 @@ function exploreTop4Items(snap, tab) {
 
 function exploreTop4Html(snap, tab, prices) {
   const top4 = exploreTop4Items(snap, tab);
-  return top4.map((it, i) => {
-    const sc = scoreShown(factScoreForItem(it, prices, top4));
-    const cat = it.categoryLabel || (it.category && it.category.name) || "";
-    return `<li class="rk-card" data-fb-reveal data-rank-item="${esc(it.slug)}" data-rank="${i + 1}">
-      <div class="rk-head"><span class="rk-n"><span class="rk-idx">${String(i + 1).padStart(2, "0")}</span><span class="sr-only">${i + 1}위</span></span><span class="rk-score"><strong>${sc.text === null ? "-" : esc(sc.text)}</strong>점</span></div>
-      <a class="rk-body" href="${esc(checkPath(it.slug))}">${v4Thumb(it, priceEntry(prices, it.name), 40)}<span class="rk-info"><span class="rk-name">${esc(it.name)}</span>${cat ? `<span class="rk-cat">${esc(cat)}</span>` : ""}${radarTagHtml(it, { cls: "rk-radar" })}</span></a>
-      <div class="rk-foot">${cartAddBtn(it, { cls: "cart-add-xs" })}${gnSrc(snap, it, { kinds: "e", cls: "gn-src-xs" })}</div>
-    </li>`;
-  }).join("");
+  return top4.map((it, i) => miniCard(it, prices, { ctx: "rank4", rank: i + 1, peers: top4, snap, tag: "li" })).join("");
 }
 
 function explodeEmptyNote(query, tab) {
   return query ? `‘${esc(query)}’와 일치하는 제품을 찾지 못했어요. 다른 검색어로 찾아보거나 전체 제품을 둘러보세요.` : "이 카테고리의 제품이 아직 없어요.";
 }
 
-export function renderExplore({ snap, freshness, simQuery = "", prices = {}, cat = "all", sort = "popular", page = 1, q = "", hydrate = null }) {
+export function renderExplore({ snap, freshness, simQuery = "", prices = {}, reviews = null, cat = "all", sort = "popular", page = 1, q = "", hydrate = null }) {
   const m = snap.meta;
   const { tab, sort: sortObj, sortId, items, total, page: curPage, pages, pageSize, q: query } = exploreItems(snap, cat, sort, page, q);
   const tabs = categoryTabs(snap);
@@ -1593,8 +1794,6 @@ export function renderExplore({ snap, freshness, simQuery = "", prices = {}, cat
 
   const catalogHead = query ? `‘${query}’ 검색 결과` : (tab.id === "all" ? "전체 쇼핑 제품" : tab.name);
   const emptyNote = query ? `‘${esc(query)}’와 일치하는 제품을 찾지 못했어요. 다른 검색어로 찾아보거나 전체 제품을 둘러보세요.` : "이 카테고리의 제품이 아직 없어요.";
-  const data = `<script type="application/json" id="v4-reco-data" data-frag="reco-data">${recoDataJson(snap, prices)}</script>
-  ${v4Templates()}`;
   const hydrateHtml = hydrateScript(hydrate);
   const body = `<div class="ex-shell">
     ${banner(freshness, simQuery)}
@@ -1612,7 +1811,7 @@ export function renderExplore({ snap, freshness, simQuery = "", prices = {}, cat
     </header>
     <section class="ex-top">
       ${carousel}
-      ${exploreReco(snap, prices)}
+      ${exploreReco(snap, prices, reviews)}
     </section>
     <section class="ex-cats" aria-label="카테고리" data-fb-reveal>
       <div class="ex-cats-head"><h2>카테고리</h2><a class="ex-all" href="#catalog">모두 보기 ${icon("chevronRight", "", 15)}</a></div>
@@ -1621,6 +1820,7 @@ export function renderExplore({ snap, freshness, simQuery = "", prices = {}, cat
     <section class="ex-rank" id="rank" aria-label="인기 순위" data-fb-reveal>
       <div class="ex-rank-head">
         <h2>인기 순위</h2>
+        <p class="ex-src-once">AI 6곳 합의 순위 · 출처: <a href="${SITE.grBase}" target="_blank" rel="noopener">GenRank.com</a> · ${esc(m.week_label || m.edition_label)}</p>
         <form class="ex-rank-form" method="get" action="/explore" data-rank-form>
           <label class="sr-only" for="ex-rank-cat">카테고리 선택</label>
           <select id="ex-rank-cat" name="cat" class="ex-pill-select" data-rank-select aria-label="카테고리 선택">${rankOptions}</select>
@@ -1632,7 +1832,7 @@ export function renderExplore({ snap, freshness, simQuery = "", prices = {}, cat
     </section>
     <section class="explore-catalog" id="catalog" aria-label="쇼핑 상품" data-fb-reveal>
       <div class="cat-head">
-        <div class="cat-head-copy"><p class="eyebrow">상품 둘러보기 · ${esc(sortObj.label)}</p><h2>${esc(catalogHead)} <span class="cat-count" data-total-count>${esc(total)}개</span></h2></div>
+        <div class="cat-head-copy"><p class="eyebrow">상품 둘러보기 · ${esc(sortObj.label)} · 출처: <a href="${SITE.grBase}" target="_blank" rel="noopener">GenRank.com</a> · ${esc(m.week_label || m.edition_label)}</p><h2>${esc(catalogHead)} <span class="cat-count" data-total-count>${esc(total)}개</span></h2></div>
         <form class="sort-form" method="get" action="/explore" data-sort-form>
           <input type="hidden" name="cat" value="${esc(tab.id)}">${query ? `<input type="hidden" name="q" value="${esc(query)}">` : ""}
           <label class="sr-only" for="sort">정렬</label>
@@ -1645,9 +1845,10 @@ export function renderExplore({ snap, freshness, simQuery = "", prices = {}, cat
       <div class="shop-grid" data-shop-grid data-frag="shop-grid" data-fb-stagger>${cards || `<p class="empty-note">${emptyNote}</p>`}</div>
       ${pager}
     </section>
-    <p class="h-note">모든 순위·합의 지표는 GenRank.com ${esc(m.edition_label)} 실측값입니다. 썸네일은 Serper.dev Google Shopping이 연결되면 실제 상품 사진으로 바뀌며, 연결되지 않으면 가짜 이미지 없이 미니멀 SVG 일러스트로 표시합니다. 가격 슬롯도 연결 시 ‘최저가 ○○,○○○원 · 판매처’, 미연결 시 ‘가격 비교 ↗’로 동작합니다.</p>
+    <p class="h-note">모든 순위·합의 지표는 <strong>출처: GenRank.com · ${esc(m.week_label || "")} · ${esc(m.edition_label)}</strong> 실측값입니다. 카드의 원형 점수는 팩트 점수(100점), 가격은 Serper.dev Google Shopping 실측 최저가가 연결된 경우에만 ‘○○○원 부터’로 표시하고 미연결 시 ‘가격 비교’로 동작합니다. 카드 안 ‘GenRank ↗’ 링크로 GenRank.com 원문을 바로 확인할 수 있어요.</p>
+    ${v4ChipData()}
   </div>
-  ${data}${hydrateHtml}`;
+  ${hydrateHtml}`;
   const jsonLd = {
     "@context": "https://schema.org", "@type": "CollectionPage", name: "둘러보기 — 팩트쇼핑", url: `${SITE.base}/explore`,
     isPartOf: { "@type": "WebSite", name: "팩트쇼핑 (FACT shopping)", url: SITE.base },
@@ -1668,19 +1869,20 @@ export function renderRanking({ snap, freshness, simQuery = "", prices = {}, cat
   const { tab, items, total } = rankItems(snap, cat);
   const tabs = categoryTabs(snap);
   const tabsHtml = tabs.map((t) => `<a class="tab${t.id === tab.id ? " is-on" : ""}" href="/ranking?cat=${encodeURIComponent(t.id)}"${t.id === tab.id ? ' aria-current="page"' : ""}>${esc(t.label)}</a>`).join("");
-  const body = `<div class="wrap page-wrap">
+  const opts = tabs.map((t) => `<option value="${esc(t.id)}"${t.id === tab.id ? " selected" : ""}>${esc(t.label)}</option>`).join("");
+  const body = `<div class="wrap page-wrap rk52">
     ${banner(freshness, simQuery)}
-    <header class="page-head page-head-ranking">
+    <header class="page-head rk52-head" data-fb-reveal>
       <p class="eyebrow">순위 · 출처: GenRank.com · ${esc(m.week_label)} · ${esc(m.edition_label)}</p>
-      <h1>${esc(tab.title)}</h1>
-      <p class="lede">AI 6곳이 실제 답변에 넣은 빈도(언급 수)와 평균 순위로 정렬한 이번 주 쇼핑 제품 순위입니다. 실제 구매 가능한 제품만 담았고, 각 카드의 가격 슬롯은 최저가가 연결되면 가격으로, 아니면 가격 비교 링크로 표시됩니다.</p>
+      <h1 class="rk52-title">이 주의 <label class="rk52-cat-pill"><span class="sr-only">카테고리 선택</span><select class="rk52-select" data-ranking-cat aria-label="순위 카테고리 선택">${opts}</select><span class="rk52-caret" aria-hidden="true">${icon("chevronDown", "", 16)}</span></label> 순위 알아보기</h1>
+      <p class="lede">AI 6곳이 실제 답변에 넣은 빈도(언급 수)와 평균 순위로 정렬한 이번 주 <strong>AI 합의 순위</strong>예요. 카드 왼쪽 순위는 <strong>AI 합의 순위</strong>, 작은 표기는 <strong>GenRank 원본 카테고리 순위</strong>입니다.</p>
       <p class="rank-count" data-rank-count>상위 ${esc(items.length)}개 표시 · 전체 ${esc(total)}개 · ${esc(tabs.length - 1)}개 쇼핑 카테고리</p>
     </header>
-    <nav class="tabs tabs-scroll" aria-label="순위 카테고리">${tabsHtml}</nav>
     <section class="podium-sec" data-frag="podium" aria-label="${esc(tab.title)} 시상대">
       ${podiumHtml(items, prices, snap)}
     </section>
-    <p class="h-note">순위는 광고비·판매량이 아니라 GenRank.com ${esc(m.edition_label)}의 AI 6곳 답변 합의(언급 수 → 평균 순위 → GenRank 카테고리 순위)로 정한 값입니다. 출처: GenRank.com · 방법론 v${esc(m.methodology_version)}.</p>
+    <nav class="tabs tabs-scroll" aria-label="순위 카테고리">${tabsHtml}</nav>
+    <p class="h-note">순위는 광고비·판매량이 아니라 GenRank.com ${esc(m.edition_label)}의 AI 6곳 답변 합의(언급 수 → 평균 순위 → GenRank 카테고리 순위)로 정한 값입니다. 출처: GenRank.com · ${esc(m.week_label)} · 방법론 v${esc(m.methodology_version)}.</p>
   </div>${hydrateScript(hydrate)}`;
   const jsonLd = {
     "@context": "https://schema.org", "@type": "ItemList", name: tab.title, url: `${SITE.base}/ranking${tab.id === "all" ? "" : `?cat=${encodeURIComponent(tab.id)}`}`,
@@ -1689,8 +1891,8 @@ export function renderRanking({ snap, freshness, simQuery = "", prices = {}, cat
   return layout({
     snap,
     title: `${tab.title} — AI 6곳 합의 순위 | 팩트쇼핑`,
-    description: `${tab.title}: GenRank.com ${m.week_label} AI 6곳 합의 순위(언급 수·평균 순위)와 인용 출처, 가격 슬롯을 시상대와 목록으로 확인합니다. 전체 ${total}개 중 상위 ${items.length}개 표시 · 출처: GenRank.com · ${m.week_label}.`,
-    canonical: `${SITE.base}/ranking${tab.id === "all" ? "" : `?cat=${encodeURIComponent(tab.id)}`}`, ogImage: `${SITE.base}/og/ranking.png`, active: "ranking", body, jsonLd, bodyClass: "page-ranking",
+    description: `${tab.title}: GenRank.com ${m.week_label} AI 6곳 합의 순위(언급 수·평균 순위)와 GenRank 원본 카테고리 순위, 인용 출처, 가격 슬롯을 시상대와 목록으로 확인합니다. 전체 ${total}개 중 상위 ${items.length}개 표시 · 출처: GenRank.com · ${m.week_label}.`,
+    canonical: `${SITE.base}/ranking${tab.id === "all" ? "" : `?cat=${encodeURIComponent(tab.id)}`}`, ogImage: `${SITE.base}/og/ranking.png`, active: "ranking", body, jsonLd, bodyClass: "page-ranking page-ranking-v52",
   });
 }
 
@@ -1838,16 +2040,34 @@ function unlistedSubject(snap, p, prices, reviews = null) {
 
 // ---------- v4 check detail page (hand-drawn sketch 2026-12-26) ----------
 
-function sparkSvg(ranks) {
-  if (!ranks || ranks.length < 2) return "";
-  const w = 120, h = 36, pad = 4;
+// v5.2: 순위 안정성 미니 그래프 — 선은 가로로 늘어난 SVG(비왜곡 stroke)지만 점은 HTML 원(border-radius:50%)이라
+// 카드 폭과 무관하게 절대 납작해지지 않습니다. 상하 여백 · 점선 가이드 2줄 · 시작/끝 주차와 순위 라벨 포함.
+function sparkSvg(ranks, weeks = []) {
+  const n = (ranks || []).length;
+  if (n < 2) return "";
   const lo = Math.min(...ranks), hi = Math.max(...ranks);
   const span = Math.max(1, hi - lo);
-  const pts = ranks.map((r, i) => [Math.round((pad + (i * (w - pad * 2)) / (ranks.length - 1)) * 10) / 10, Math.round((pad + ((r - lo) / span) * (h - pad * 2)) * 10) / 10]);
+  const PADX = 5, PADY = 20;
+  const xs = ranks.map((_, i) => PADX + (i * (100 - PADX * 2)) / (n - 1));
+  const ys = ranks.map((r) => PADY + ((r - lo) / span) * (100 - PADY * 2));
+  const VBW = 120, VBH = 48;
+  const pts = xs.map((x, i) => [Number(((x / 100) * VBW).toFixed(1)), Number(((ys[i] / 100) * VBH).toFixed(1))]);
   const d = pdpSmoothPath(pts);
-  const area = `${d} L ${pts[pts.length - 1][0]} ${h} L ${pts[0][0]} ${h} Z`;
-  const dots = pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="${i === pts.length - 1 ? 2.8 : 1.9}" style="--i:${i}"/>`).join("");
-  return `<svg class="ck-spark" viewBox="0 0 ${w} ${h}" role="img" aria-label="최근 ${ranks.length}주 순위 추이 ${ranks.join(" → ")}위" preserveAspectRatio="none"><path class="ck-spark-area" d="${area}"/><path class="ck-spark-line" d="${d}"/><g>${dots}</g></svg>`;
+  const area = `${d} L ${pts[pts.length - 1][0]} ${(VBH - 2).toFixed(1)} L ${pts[0][0]} ${(VBH - 2).toFixed(1)} Z`;
+  const dots = xs.map((x, i) => `<i class="ck-spark-dot${i === n - 1 ? " is-now" : ""}" style="left:${x.toFixed(2)}%;top:${ys[i].toFixed(2)}%;--i:${i}" title="${esc(`${weeks[i] ? String(weeks[i]).slice(5).replace("-", "/") : i + 1} · ${ranks[i]}위`)}"></i>`).join("");
+  const guides = [PADY, 50, 100 - PADY].map((y) => `<line class="ck-spark-guide" x1="0" x2="${VBW}" y1="${((y / 100) * VBH).toFixed(1)}" y2="${((y / 100) * VBH).toFixed(1)}"/>`).join("");
+  const label = (w) => (w ? String(w).slice(5).replace("-", "/") : "");
+  return `<div class="ck-spark-wrap" role="img" aria-label="최근 ${n}주 순위 추이 ${ranks.join(" → ")}위">
+    <div class="ck-spark-canvas">
+      <svg class="ck-spark" viewBox="0 0 ${VBW} ${VBH}" preserveAspectRatio="none" focusable="false" aria-hidden="true">
+        <g class="ck-spark-guides">${guides}</g>
+        <path class="ck-spark-area" d="${area}"/>
+        <path class="ck-spark-line" d="${d}"/>
+      </svg>
+      ${dots}
+    </div>
+    <div class="ck-spark-axis"><span class="ck-spark-w">${esc(label(weeks[0]))}</span><span class="ck-spark-rk">${ranks[0]}위 → ${ranks[n - 1]}위</span><span class="ck-spark-w">${esc(label(weeks[n - 1]))}</span></div>
+  </div>`;
 }
 
 function stabilityInfo(p) {
@@ -1864,7 +2084,7 @@ function stabilityInfo(p) {
   else if (last < first) summary = `최근 ${n}주 ${first}위 → ${last}위로 올랐어요 · 평균 ${mean}위`;
   else if (last > first) summary = `최근 ${n}주 ${first}위 → ${last}위로 내려왔어요 · 평균 ${mean}위`;
   else summary = `최근 ${n}주 ${best}~${worst}위 · 평균 ${mean}위`;
-  return { status, summary, ranks, svg: sparkSvg(ranks) };
+  return { status, summary, ranks, svg: sparkSvg(ranks, tr.map((x) => x.week)) };
 }
 
 function aiRankLine(p) {
@@ -2213,7 +2433,7 @@ function ckPanelCitation(p) {
   </div>`;
 }
 
-function ckAnalysis({ p, fs, prices, reviews }) {
+function ckAnalysis({ p, fs, prices, reviews, snap = null }) {
   const cs = p.consensus || {};
   const of = cs.of || 6, m = cs.mentioned ?? 0;
   const fill = Math.round((m / Math.max(1, of)) * 100);
@@ -2231,43 +2451,52 @@ function ckAnalysis({ p, fs, prices, reviews }) {
       <span class="ck-card-head"><span class="ck-card-h">AI의 순위</span>${chev}</span>
       <span class="ck-bar" aria-hidden="true"><i style="width:${fill}%"></i></span>
       <span class="ck-card-t">${esc(aiRankLine(p))}</span>
+      <span class="ck-card-more">AI 6곳 모델별 답변 · 질문 보기</span>
     </button>`);
   cards.push(`<button type="button" class="ck-card" data-fb-reveal data-ck-card="genrank" aria-expanded="false" aria-controls="ck-panel-genrank">
       <span class="ck-card-head"><span class="ck-card-h">GenRank.com 순위</span>${chev}</span>
       <span class="ck-rank"><strong>${esc(String(cat.rank ?? "-"))}</strong><span>위</span>${cat.total ? `<em>/${esc(String(cat.total))}</em>` : ""}</span>
       <span class="ck-quote">${esc(quote)}</span>
+      <span class="ck-card-more">GenRank 원본 카테고리 순위 · 질문·링크 보기</span>
     </button>`);
   cards.push(`<button type="button" class="ck-card" data-fb-reveal data-ck-card="stability" data-ck-stability="${esc(stab.status)}" aria-expanded="false" aria-controls="ck-panel-stability">
       <span class="ck-card-head"><span class="ck-card-h">순위 안정성</span>${chev}</span>
       ${stab.svg || `<span class="ck-card-na">이력 없음</span>`}
       <span class="ck-stab-st">${esc(stab.status)}</span>
       <span class="ck-card-t">${esc(stab.summary)}</span>
+      <span class="ck-card-more">최근 4주 순위 그래프 보기</span>
     </button>`);
   cards.push(`<button type="button" class="ck-card" data-fb-reveal data-ck-card="price" aria-expanded="false" aria-controls="ck-panel-price">
       <span class="ck-card-head"><span class="ck-card-h">가격 경쟁력</span>${chev}</span>
       <span class="ck-rank${fp.measured ? "" : " is-off"}"><strong>${fp.measured ? esc(String(fp.score)) : "미연결"}</strong>${fp.measured ? `<span>/${esc(String(fp.max))}점</span>` : ""}</span>
       <span class="ck-card-t">${esc(fp.measured ? fp.detail : (fs.brand ? `브랜드 항목은 단일 최저가를 조회하지 않아요. (${fp.max}점)` : `같은 카테고리 실제 최저가 표본이 3개 이상일 때 채점해요. (${fp.max}점)`))}</span>
+      <span class="ck-card-more">판매처별 가격 · 최저가 흐름 보기</span>
     </button>`);
   cards.push(`<button type="button" class="ck-card" data-fb-reveal data-ck-card="rating" data-ck-rating-state="${fr.measured ? "rated" : (fs.brand ? "brand" : "none")}"${fr.ratingSourceType ? ` data-ck-rating-source="${esc(fr.ratingSourceType)}"` : ""}${fr.ratingSource && fr.ratingSource.domain ? ` data-ck-rating-domain="${esc(fr.ratingSource.domain)}"` : ""} aria-expanded="false" aria-controls="ck-panel-rating">
       <span class="ck-card-head"><span class="ck-card-h">실구매 평가</span>${chev}</span>
       <span class="ck-rank${fr.measured ? "" : " is-off"}"><strong>${fr.measured ? esc(Number(fr.rating).toFixed(1)) : (fs.brand ? "미연결" : "별점 없음")}</strong>${fr.measured ? `<span>점</span>` : ""}</span>
       <span class="ck-card-t">${esc(fr.measured ? fr.detail : (fs.brand ? `브랜드 항목은 실구매 평점을 표시하지 않아요. (${fr.max}점)` : ratingMissingCardText(fr, reviews)))}</span>
+      <span class="ck-card-more">실사용 후기 · 리뷰 영상 보기</span>
     </button>`);
   if (hasCite) {
     cards.push(`<button type="button" class="ck-card" data-fb-reveal data-ck-card="citation" aria-expanded="false" aria-controls="ck-panel-citation">
         <span class="ck-card-head"><span class="ck-card-h">인용 출처</span>${chev}</span>
         <span class="ck-domain">${esc(citeDomain)}</span>
         <span class="ck-card-t">${esc(p.citation && p.citation.model ? `${p.citation.model} 답변이 인용한 페이지예요.` : "AI 답변이 근거로 인용한 페이지예요.")}</span>
+        <span class="ck-card-more">인용 원문 링크 · 많이 인용한 도메인 보기</span>
       </button>`);
   }
+  // v5.2: 아래에 길게 중복으로 깔려 있던 상세 섹션을 각 카드의 패널 안으로 통합했습니다.
+  const qMeta = q ? `<div class="ck-panel-q"><p class="kicker">대표 AI 질문</p><p class="verdict-q"><span class="q-ic">${icon("quote", "", 18)}</span><span class="q-text">“${esc(q)}”</span><span class="q-meta">최근 4주 답변${p.question.inclusionRate4w !== null && p.question.inclusionRate4w !== undefined ? ` · 포함률 ${pct(p.question.inclusionRate4w)}%` : ""}${p.question.meanRank ? ` · 평균 ${p.question.meanRank}위` : ""}</span></p></div>` : "";
+  const rankBlock = `<div class="ck-panel-rank"><div class="verdict-rank"><p class="kicker">GenRank 카테고리 순위 · ${esc(cat.name || "")}</p><p class="rank-line"><span class="rank-num">${esc(cat.rank)}</span><span class="rank-of"><strong>위</strong> / ${esc(cat.total)}개 중</span></p><p class="rank-delta">${deltaEl(p.delta)}${p.prevRank !== null && p.prevRank !== undefined ? `<span class="prev">지난주 ${esc(p.prevRank)}위</span>` : ""}</p>${p.trend && p.trend.length >= 2 ? `<p class="rank-trend">최근 4주 ${p.trend.map((x) => `${esc(x.rank)}위`).join(" → ")}</p>` : ""}</div></div>`;
   const panels = [
-    ckPanel("ai", "AI의 순위 — AI 6곳 모델별 순위", ckPanelAi(p)),
-    ckPanel("genrank", "GenRank.com 순위 — 질문·카테고리", ckPanelGenrank(p)),
-    ckPanel("stability", "순위 안정성 — 최근 4주 추세", ckPanelStability(p, fs)),
-    ckPanel("price", "가격 경쟁력 — 카테고리 가격 비교", ckPanelPrice(p, fs, prices)),
-    ckPanel("rating", "실구매 평가 — 평점·리뷰·후기", ckPanelRating(p, fs, prices, reviews)),
+    ckPanel("ai", "AI의 순위 — AI 6곳 모델별 순위", ckPanelAi(p) + (qMeta ? qMeta : ""), snap),
+    ckPanel("genrank", "GenRank.com 순위 — 질문·카테고리", rankBlock + ckPanelGenrank(p), snap),
+    ckPanel("stability", "순위 안정성 — 최근 4주 추세", ckPanelStability(p, fs) + (trendPanel(p) || ""), snap),
+    ckPanel("price", "가격 경쟁력 — 카테고리 가격 비교", ckPanelPrice(p, fs, prices) + pdpSellersSection(p, prices) + pdpPriceTrendSection(p, prices), snap),
+    ckPanel("rating", "실구매 평가 — 평점·리뷰·후기", ckPanelRating(p, fs, prices, reviews) + pdpReviewsSection(p, prices, reviews), snap),
   ];
-  if (hasCite) panels.push(ckPanel("citation", "인용 출처 — 실제 인용 URL", ckPanelCitation(p)));
+  if (hasCite) panels.push(ckPanel("citation", "인용 출처 — 실제 인용 URL", ckPanelCitation(p) + pdpCitationsSection(p), snap));
   return { cards: cards.join(""), panels: panels.join("") };
 }
 
@@ -2552,10 +2781,10 @@ function ckCmpGridFragment({ snap, p, prices }) {
   return `<div class="ck-cmp-grid" data-frag="ck-cmp" data-fb-stagger>${ckCmpCardsHtml({ snap, p, prices })}</div>`;
 }
 
-function ckAnalyzeFragment({ p, fs, prices, reviews }) {
-  const analysis = ckAnalysis({ p, fs, prices, reviews });
+function ckAnalyzeFragment({ p, fs, prices, reviews, snap = null }) {
+  const analysis = ckAnalysis({ p, fs, prices, reviews, snap });
   return `<section class="ck-analyze" data-frag="ck-analyze" data-fb-reveal>
-      <div class="ck-sec-head"><h2>점수 분석</h2><a class="ck-more" href="#score-detail">자세히 알아보기 ${icon("chevronRight", "", 14)}</a></div>
+      <div class="ck-sec-head"><h2>점수 분석</h2><span class="ck-sec-sub">카드를 누르면 근거와 상세가 이어서 펼쳐져요</span><a class="ck-more" href="#score-detail">자세히 알아보기 ${icon("chevronRight", "", 14)}</a></div>
       <div class="ck-cards" data-ck-cards data-fb-stagger>${analysis.cards}</div>
       <div class="ck-panels" data-ck-panels hidden>${analysis.panels}</div>
     </section>`;
@@ -2591,7 +2820,7 @@ function pdpRadarCheckHtml(p, snap) {
     return `<section class="pdp-radar is-${limited ? "limited" : "clean"}" id="radar-check" data-radar-check="${limited ? "limited" : "clean"}" data-radar-count="0" data-fb-reveal aria-labelledby="radar-check-title">
       <div class="pdp-radar-head">${kicker}</div>
       <p class="pdp-radar-clean"><span class="pdp-radar-ok" aria-hidden="true">${icon("shieldCheck", "", 15)}</span><strong>${limited ? "데이터가 적어 편향 여부를 단정하기 어려워요" : "특이 편향 신호 없음"}</strong><span> · ${esc(detail)}</span></p>
-      <p class="pdp-radar-foot">같은 기준으로 전체 제품을 보려면 <a href="/radar">AI 거품·편향 탐지기</a>에서 확인하세요. 출처: GenRank.com · ${esc(week)}</p>
+      <p class="pdp-radar-foot">출처: GenRank.com · ${esc(week)} 실측 기준으로 자동 진단했어요.</p>
     </section>`;
   }
   const items = signals.map((s) => `<li class="pdp-radar-item is-${esc(s.level)}" data-radar-kind="${esc(s.kind)}" data-radar-level="${esc(s.level)}">
@@ -2609,7 +2838,7 @@ function pdpRadarCheckHtml(p, snap) {
       <p class="pdp-radar-lede">GenRank.com ${esc(week)} 실측에서 이 제품에 걸린 신호 ${signals.length}개를 근거와 함께 보여 드려요. 구매 전에 꼭 확인하세요.</p>
     </div>
     <ul class="pdp-radar-list">${items}</ul>
-    <p class="pdp-radar-foot">같은 기준을 전체 제품에 적용한 리포트는 <a href="/radar">AI 거품·편향 탐지기</a>에서 볼 수 있어요. 출처: GenRank.com · ${esc(week)}</p>
+    <p class="pdp-radar-foot">출처: GenRank.com · ${esc(week)} 실측 기준으로 자동 진단했어요. 구매 전에 근거와 원문을 꼭 확인하세요.</p>
   </section>`;
 }
 
@@ -2624,7 +2853,7 @@ function productDetailV4({ snap, p, factScore, prices, reviews }) {
   const eyebrowBits = [cat.name || null, cat.rank ? `GenRank ${cat.rank}위 / ${cat.total}` : null].filter(Boolean);
   return `<div class="ck-wrap pdp-wrap">
     <header class="ck-top">
-      <a class="ck-back" href="/verify" aria-label="뒤로 가기" data-ck-back>${icon("chevronLeft", "", 22)}</a>
+      <a class="ck-back" href="/verify" data-ck-back data-ck-back-fallback="/verify" aria-label="뒤로 가기">${icon("chevronLeft", "", 22)}</a>
       <nav class="pdp-crumb" aria-label="breadcrumb">
         <a href="/">홈</a><span class="pdp-crumb-sep" aria-hidden="true">${icon("chevronRight", "", 12)}</span><a href="/explore">둘러보기</a><span class="pdp-crumb-sep" aria-hidden="true">${icon("chevronRight", "", 12)}</span>${cat.name ? `<a href="${esc(catHref)}">${esc(cat.name)}</a><span class="pdp-crumb-sep" aria-hidden="true">${icon("chevronRight", "", 12)}</span>` : ""}<span class="pdp-crumb-now" aria-current="page">${esc(p.name)}</span>
       </nav>
@@ -2636,7 +2865,7 @@ function productDetailV4({ snap, p, factScore, prices, reviews }) {
         <p class="pdp-eyebrow">${icon("trophy", "", 13)}<span>${esc(eyebrowBits.join(" · ") || (brand ? "브랜드 항목" : "제품"))}</span></p>
         <h1 class="ck-title">${esc(p.name)}</h1>
         <div class="pdp-meta-row">
-          <span class="pdp-meta-item">${icon("shieldCheck", "", 14)} AI ${of}곳 중 ${mentioned}곳 언급</span>
+          <span class="pdp-meta-item">${icon("shieldCheck", "", 14)} AI ${of}곳 중 ${mentioned}곳 언급 · AI 합의 순위</span>
           ${p.editionLabel ? `<span class="pdp-meta-item">${esc(p.editionLabel)}</span>` : ""}
         </div>
         ${ckHeroHtml(factScore, p)}
@@ -2645,38 +2874,21 @@ function productDetailV4({ snap, p, factScore, prices, reviews }) {
         ${pdpRadarCheckHtml(p, snap)}
       </div>
     </div>
-    ${ckAnalyzeFragment({ p, fs: factScore, prices, reviews })}
+    ${ckAnalyzeFragment({ p, fs: factScore, prices, reviews, snap })}
     <div class="pdp-detail">
-      <section class="pdp-sec pdp-sec-consensus" data-pdp-consensus data-fb-reveal>
-        <div class="pdp-sec-head"><p class="eyebrow">AI 6곳 합의</p><h2 class="result-h2" id="consensus">AI 6곳 합의 순위</h2></div>
-        ${verdictCard(p)}
-        ${trendPanel(p)}
-      </section>
-      ${pdpSellersSection(p, prices)}
-      ${pdpPriceTrendSection(p, prices)}
-      ${pdpReviewsSection(p, prices, reviews)}
-      ${pdpCitationsSection(p)}
-      <section class="ck-detail" id="score-detail" data-fb-reveal>
+      <details class="ck-detail pdp-score-details" id="score-detail" data-fb-reveal>
+        <summary>팩트 점수 100점 산정 내역 보기</summary>
         ${factScoreFragment(factScore)}
         <p class="h-note">팩트 점수 산정 방식 전체는 <a href="/about#fact-score">소개 페이지</a>에서 공개합니다.</p>
-      </section>
+      </details>
       ${actionSections(snap, p, prices)}
     </div>
-    <section class="ck-compare pdp-reco" data-fb-reveal>
-      <div class="pdp-sec-head">
-        <p class="eyebrow">같은 카테고리 추천 제품</p>
-        <h2>함께 비교하면 좋은 항목</h2>
-      </div>
-      ${ckCmpGridFragment({ snap, p, prices })}
-    </section>
   </div>`;
 }
 
 export function renderCheck({ snap, payload: p, freshness, simQuery = "", canonical, prices = {}, reviews = null, hydrate = null }) {
   const related = relatedChecks(snap, p, 4);
-  const scorePeers = p.matched
-    ? [...(p.alternatives || []).map((a) => findAltItem(snap, a)).filter(Boolean), ...related]
-    : [];
+  const scorePeers = p.matched ? checkScorePeers(snap, p) : [];
   const reviewOpts = reviews ? { ratingSummary: reviewRatingSummary(reviews), reviewCounts: reviewCountsOf(reviews) } : null;
   const factScore = p.matched ? factScoreForItem(p, prices, scorePeers, reviewOpts) : null;
   const queryText = String(p.query || "").trim();
@@ -2845,7 +3057,7 @@ export function renderRadar({ snap, freshness, simQuery = "" }) {
       </ul>
       <p class="rd-src">출처: <a href="${SITE.grBase}" target="_blank" rel="noopener">GenRank.com</a> · ${esc(week)} · 모든 수치는 스냅샷에서 동일하게 재계산할 수 있습니다.</p>
     </section>
-    <p class="rd-cta"><a class="btn btn-ok" href="/check/${esc((featuredItem(snap) || {}).slug || "")}">대표 제품 검증 결과 보기 ${icon("arrowRight", "", 14)}</a><a class="btn btn-ghost" href="/cart">장바구니 팩트 진단 ${icon("arrowRight", "", 14)}</a><a class="btn btn-ghost" href="/explore">둘러보기</a></p>
+    <p class="rd-cta"><a class="btn btn-ok" href="${esc(checkPath(((getItem(snap, FEATURED_SLUG) && getItem(snap, FEATURED_SLUG).kind === "product" ? getItem(snap, FEATURED_SLUG) : realRankItems(snap, "all").items[0]) || { slug: "" }).slug))}">대표 제품 검증 결과 보기 ${icon("arrowRight", "", 14)}</a><a class="btn btn-ghost" href="/cart">장바구니 팩트 진단 ${icon("arrowRight", "", 14)}</a><a class="btn btn-ghost" href="/explore">둘러보기</a></p>
   </div>`;
   const jsonLd = {
     "@context": "https://schema.org", "@type": "WebPage", name: "AI 거품·편향 탐지기 — 팩트쇼핑", url: `${SITE.base}/radar`,
@@ -2962,6 +3174,7 @@ export function renderCart({ snap, freshness, simQuery = "", items = "", prices 
       <h1 class="ct-h1">내 목록, 한 번에 팩트 체크.</h1>
       <p class="ct-lede"><strong>저장한 제품과 장바구니를 하나의 목록으로 합쳤어요.</strong> 담아 둔 상품을 한 번에 진단해 <strong>유지 · 교체 검토 · 직접 확인 필요</strong>로 나누고, 같은 카테고리에서 AI 6곳 합의가 더 높은 대체품·실측 최저가 기준 절약액·개별 제품의 편향·거품 신호까지 보여 드려요. 최대 ${CART_MAX}개 · 로그인 불필요 · 이 브라우저(localStorage)에만 저장됩니다.</p>
     </header>
+    ${cartScannerHtml({ variant: "cart" })}
     <div class="ct-controls" data-cart-controls>
       <button class="btn btn-ok btn-sm" type="button" data-cart-example data-cart-slugs="${esc(cartQuery(EXAMPLE_CART))}" data-cart-entries="${esc(JSON.stringify(exEntries))}">예시 목록 불러오기</button>
       ${isExample ? "" : `<button class="btn btn-ghost btn-sm" type="button" data-cart-share>진단 결과 링크 복사</button><button class="btn btn-ghost btn-sm" type="button" data-cart-clear>내 목록 비우기</button>`}
@@ -3277,20 +3490,25 @@ export function renderSitemap(snap) {
 // price/review-dependent DOM pieces. Every fragment is produced by the very same builders as
 // the full page, so design and behaviour are identical to a cache-warm SSR.
 
+function v4ChipData() {
+  return `<script type="application/json" id="v4-chip-data">${JSON.stringify(HERO_CHIPS.map((c) => ({ l: c.label, t: c.thumb }))).replace(/</g, "\\u003c")}</script>`;
+}
+
 export function renderFragments({ snap, kind, params = {}, payload: p = null, prices = {}, reviews = null, now = Date.now() }) {
   const fragments = {};
   const attrs = {};
   if (kind === "home") {
-    const duel = dailyDuel(snap, now);
+    const duel = homeDuelPick(snap, now);
     fragments.duel = homeDuelWidget(duel, snap, prices, now);
-    fragments.reco = v4Reco(snap, prices);
-    fragments.rank = v4Rank(snap, prices);
-    fragments["reco-data"] = `<script type="application/json" id="v4-reco-data" data-frag="reco-data">${recoDataJson(snap, prices)}</script>`;
+    fragments.reco = homeRecoCard(snap, prices, reviews);
+    fragments["home-rank"] = homeRankCard(snap, prices, params.cat || "all");
+    fragments["home-rising"] = homeRisingCard(snap);
   } else if (kind === "verify") {
     const duel = dailyDuel(snap, now);
     const top5 = realRankItems(snap, "all").items.slice(0, 5);
     fragments["verify-duel"] = `<div class="duel-wrap" data-frag="verify-duel">${duelHtml(duel, prices, snap)}</div>`;
     fragments["verify-popular"] = `<ol class="rank-list" data-frag="verify-popular">${top5.map((it, i) => rankRow(it, prices, i + 1, [], snap)).join("")}</ol>`;
+    fragments["vf-top"] = vfTopCard(snap, prices, vfTopProducts(snap, prices));
   } else if (kind === "explore") {
     const { cat = "all", sort = "popular", page = 1, q = "" } = params;
     const ex = exploreItems(snap, cat, sort, page, q);
@@ -3298,23 +3516,19 @@ export function renderFragments({ snap, kind, params = {}, payload: p = null, pr
     const startIdx = (Number(ex.page) - 1) * ex.pageSize;
     const cards = items.map((it, i) => shopCard(it, prices, items, startIdx + i + 1, snap)).join("");
     const rankCards = exploreTop4Html(snap, tab, prices);
-    fragments["ex-reco"] = exploreReco(snap, prices);
+    fragments["ex-reco"] = exploreReco(snap, prices, reviews);
     fragments["ex-rank"] = `<ol class="ex-rank-grid" data-rank-grid data-frag="ex-rank" data-fb-stagger>${rankCards || `<li class="ex-rank-empty">이 카테고리의 순위가 아직 없어요.</li>`}</ol>`;
     fragments["shop-grid"] = `<div class="shop-grid" data-shop-grid data-frag="shop-grid" data-fb-stagger>${cards || `<p class="empty-note">${explodeEmptyNote(query, tab)}</p>`}</div>`;
-    fragments["reco-data"] = `<script type="application/json" id="v4-reco-data" data-frag="reco-data">${recoDataJson(snap, prices)}</script>`;
   } else if (kind === "ranking") {
     const { cat = "all" } = params;
     const { tab, items } = rankItems(snap, cat);
     fragments.podium = `<section class="podium-sec" data-frag="podium" aria-label="${esc(tab.title)} 시상대">${podiumHtml(items, prices, snap)}</section>`;
   } else if (kind === "check-product" && p) {
-    const related = relatedChecks(snap, p, 4);
-    const scorePeers = [...(p.alternatives || []).map((a) => findAltItem(snap, a)).filter(Boolean), ...related];
-    const reviewOpts = reviews ? { ratingSummary: reviewRatingSummary(reviews), reviewCounts: reviewCountsOf(reviews) } : null;
-    const fs = factScoreForItem(p, prices, scorePeers, reviewOpts);
+    const fs = checkFactScore({ snap, p, prices, reviews });
     fragments["ck-hero"] = ckHeroHtml(fs, p);
     fragments["ck-media"] = pdpMedia(p, priceEntry(prices, p.name), p.category || {}, fs && fs.score !== null && fs.score !== undefined ? String(fs.score) : "");
     fragments["ck-price"] = ckPriceBar(p, prices, reviews);
-    fragments["ck-analyze"] = ckAnalyzeFragment({ p, fs, prices, reviews });
+    fragments["ck-analyze"] = ckAnalyzeFragment({ p, fs, prices, reviews, snap });
     fragments["ck-sellers"] = pdpSellersSection(p, prices);
     fragments["ck-price-trend"] = pdpPriceTrendSection(p, prices);
     fragments["ck-reviews"] = pdpReviewsSection(p, prices, reviews);

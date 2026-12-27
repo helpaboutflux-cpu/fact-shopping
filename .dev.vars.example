@@ -6,3 +6,8 @@ SERPER_API_KEY=
 # 참고: 네이버 쇼핑 검색 Open API는 2026-07-31 완전 종료됐습니다. NAVER_CLIENT_ID/SECRET은 더 이상 쓰지 않습니다.
 # NAVER_CLIENT_ID=
 # NAVER_CLIENT_SECRET=
+# v5.2 장바구니 캡처 OCR — 1차 Cloudflare Workers AI는 wrangler.toml [ai] 바인딩으로 동작(키 없음),
+# 2차 OCR.space(무료 25,000회/월, https://ocr.space/ocrapi)와 3차 OpenRouter :free 비전(https://openrouter.ai)은
+# 아래 시크릿이 있을 때만 자동 사용됩니다. 둘 다 없으면 4차 브라우저 Tesseract.js(kor+eng, 0원)로 폴백합니다.
+OCRSPACE_API_KEY=
+OPENROUTER_API_KEY=

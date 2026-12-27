@@ -45,6 +45,8 @@ const P = {
   trash: '<path d="M5 7h14"/><path d="M9 7V5h6v2"/><path d="M7 7l1 12h8l1-12"/><path d="M10.5 10.5v5"/><path d="M13.5 10.5v5"/>',
   // v4.5 explore wishlist (찜): heart outline; filled via CSS .sc-wish.is-on
   heart: '<path d="M12 20s-7-4.4-7-9.6A3.9 3.9 0 0 1 12 7.8a3.9 3.9 0 0 1 7 2.6C19 15.6 12 20 12 20Z"/>',
+  // v5.2: 장바구니 캡처 업로드 (사진) 아이콘
+  image: '<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m5 17 4.2-4.2 3 3L15 13l4 4"/>',
 };
 
 export function icon(name, cls = "", size = 18) {

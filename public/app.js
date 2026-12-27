@@ -502,35 +502,61 @@
     start();
   })();
 
-  // ---------- 검증 | 검색 mode switch ----------
-  document.querySelectorAll("[data-mode-switch]").forEach(function (sw) {
-    var form = document.querySelector("[data-v4-search-form]");
-    var tabs = sw.querySelectorAll("[data-mode-tab]");
-    function setMode(mode) {
-      tabs.forEach(function (t) {
-        var on = t.getAttribute("data-mode-tab") === mode;
-        t.classList.toggle("is-on", on);
-        t.setAttribute("aria-selected", on ? "true" : "false");
-      });
-      sw.setAttribute("data-mode", mode);
-      if (form) {
-        form.setAttribute("action", mode === "search" ? "/explore" : "/check");
-        form.setAttribute("data-mode", mode);
-        var input = form.querySelector("input[name=q]");
-        if (input) input.setAttribute("placeholder", mode === "search" ? "검색어를 입력하세요" : "갤럭시 S26 울트라");
+  // ---------- v5.2: 모드 토글 — [data-mode-wrap] 안의 [data-mode-switch] (홈: 검증·탐색·장바구니 / verify: 제품·장바구니) ----------
+  function initModeSwitches() {
+    document.querySelectorAll("[data-mode-wrap]").forEach(function (wrap) {
+      if (wrap.getAttribute("data-mode-bound") === "1") return;
+      wrap.setAttribute("data-mode-bound", "1");
+      var switches = Array.prototype.slice.call(wrap.querySelectorAll("[data-mode-switch]"));
+      if (!switches.length) return;
+      var form = wrap.querySelector("[data-v4-search-form]");
+      var hint = wrap.querySelector("[data-v4-hint]");
+      var hintInitHidden = hint ? hint.hidden : true;
+      var scanHost = wrap.querySelector("[data-cart-scan-host]");
+      var panes = Array.prototype.slice.call(wrap.querySelectorAll("[data-vf-pane]"));
+      if (form && !form.getAttribute("data-ph-verify")) form.setAttribute("data-ph-verify", (form.querySelector("input[name=q]") || {}).placeholder || "제품명 또는 URL 입력");
+      function setMode(mode) {
+        switches.forEach(function (sw) {
+          Array.prototype.forEach.call(sw.querySelectorAll("[data-mode-tab]"), function (t) {
+            var on = t.getAttribute("data-mode-tab") === mode;
+            t.classList.toggle("is-on", on);
+            t.setAttribute("aria-selected", on ? "true" : "false");
+          });
+          sw.setAttribute("data-mode", mode);
+        });
+        wrap.setAttribute("data-mode", mode);
+        var isCart = mode === "cart";
+        if (form) {
+          form.hidden = isCart;
+          form.setAttribute("action", mode === "search" ? "/explore" : "/check");
+          form.setAttribute("data-mode", mode);
+          var input = form.querySelector("input[name=q]");
+          if (input) input.setAttribute("placeholder", mode === "search" ? "검색어를 입력하세요" : form.getAttribute("data-ph-verify"));
+        }
+        if (hint) hint.hidden = isCart ? true : hintInitHidden;
+        if (scanHost) scanHost.hidden = !isCart;
+        panes.forEach(function (pn) {
+          var key = pn.getAttribute("data-vf-pane");
+          var on = isCart ? key === "cart" : key === "product";
+          pn.hidden = !on;
+        });
+        if (isCart) { try { initCartScanners(); } catch (e) {} }
       }
-    }
-    tabs.forEach(function (t) {
-      t.addEventListener("click", function () { setMode(t.getAttribute("data-mode-tab")); });
+      switches.forEach(function (sw) {
+        Array.prototype.forEach.call(sw.querySelectorAll("[data-mode-tab]"), function (t) {
+          t.addEventListener("click", function () { setMode(t.getAttribute("data-mode-tab")); });
+        });
+      });
+      setMode(wrap.getAttribute("data-mode") || "verify");
     });
-    sw.setAttribute("data-mode", "verify");
-  });
+  }
+  initModeSwitches();
 
   // ---------- 오늘의 비교: 예측 → 공개 (localStorage factbadge.duel.v1, 당일 한정) ----------
   function todayKst() { return new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10); }
   function initDuelWidgets() {
     document.querySelectorAll("[data-widget='duel']").forEach(function (w) {
-      var box = w.querySelector(".duel-cmp");
+      var box = w.querySelector("[data-duel-box]");
       if (!box || box.getAttribute("data-duel-bound") === "1") return;
       box.setAttribute("data-duel-bound", "1");
       var sides = Array.prototype.slice.call(box.querySelectorAll(".dc-side"));
@@ -585,61 +611,54 @@
     } catch (e) { /* private */ }
   })();
 
-  // ---------- 홈 추천 위젯: 최근 찾아본 제품과 같은 카테고리 상위 제품으로 동적 갱신 ----------
-  function applyRecentsReco() {
-    var w = document.querySelector("[data-widget='reco']");
-    var dataEl = document.getElementById("v4-reco-data");
-    if (!w || !dataEl) return;
-    var data = {};
-    try { data = JSON.parse(dataEl.textContent || "{}"); } catch (e) { return; }
-    var rec = null;
-    try { var arr = JSON.parse(localStorage.getItem("factbadge.recents") || "[]"); rec = Array.isArray(arr) && arr.length ? arr[0] : null; } catch (e) { rec = null; }
+  // ---------- v5.2: 최근 찾아본 제품 → 추천 카드(홈 추천 · /explore 이번 주 추천)를 서버 카드로 교체 ----------
+  // 서버(/api/reco-card)가 /check 와 같은 점수 기준(checkFactScore)으로 가격·판매처·사진·점수·잠정 여부를 채운
+  // 완성 카드를 돌려줍니다 → 타 제품 판매처 잔존·빈 아이콘·점수 불일치가 원천적으로 없습니다.
+  function readRecents() {
+    try { var arr = JSON.parse(localStorage.getItem("factbadge.recents") || "[]"); return Array.isArray(arr) && arr.length ? arr[0] : null; } catch (e) { return null; }
+  }
+  var recoCardSeq = 0;
+  function loadRecoCard(rec, isRefresh) {
     if (!rec || !rec.cat || !rec.slug) return;
-    var entry = data[rec.cat];
-    if (!entry) return;
-    var pick = entry.top && entry.top.u !== rec.slug ? entry.top : (entry.next || entry.top);
-    if (!pick) return;
-    function setTxt(sel, v) { var n = w.querySelector(sel); if (n) n.textContent = v; }
-    var href = "/check/" + encodeURIComponent(pick.u);
-    w.setAttribute("data-reco-mode", "recent");
-    w.setAttribute("data-reco-slug", pick.u);
-    w.setAttribute("data-reco-cat", rec.cat);
-    setTxt("[data-reco-pre]", "최근 찾아본");
-    var pill = w.querySelector("[data-reco-pill]");
-    if (pill) { pill.textContent = rec.name; pill.setAttribute("href", "/check/" + encodeURIComponent(rec.slug)); }
-    setTxt("[data-reco-post]", "관련 제품");
-    setTxt("[data-reco-score]", pick.s === null || pick.s === undefined ? "-" : (Number.isInteger(Number(pick.s)) ? String(pick.s) : Number(pick.s).toFixed(1)));
-    setTxt("[data-reco-basis]", pick.b || "");
-    var nameEl = w.querySelector("[data-reco-name]");
-    if (nameEl) { nameEl.textContent = pick.n; nameEl.setAttribute("href", href); }
-    var card = w.querySelector("[data-reco-card]");
-    if (card) card.setAttribute("href", href);
-    var arrow = w.querySelector("[data-reco-arrow]");
-    if (arrow) arrow.setAttribute("href", href);
-    var thumb = w.querySelector("[data-reco-thumb]");
-    if (thumb) {
-      var tpl = document.querySelector('[data-thumb-tpl="' + pick.t + '"]');
-      thumb.innerHTML = '<span class="v4-thumb" data-thumb="svg" data-thumb-kind="' + pick.t + '" aria-hidden="true">' + (tpl ? tpl.innerHTML : "") + "</span>";
-    }
-    var priceEl = w.querySelector("[data-reco-price]");
-    if (priceEl) {
-      var oldA = priceEl.querySelector("a");
-      var oldIc = oldA ? oldA.querySelector("svg") : null;
-      var a = document.createElement("a");
-      a.className = "vw-price";
-      a.setAttribute("data-price", "compare");
-      a.setAttribute("data-price-q", pick.n);
-      a.href = "https://search.shopping.naver.com/search/all?query=" + encodeURIComponent(pick.n);
-      a.target = "_blank";
-      a.rel = "noopener";
-      a.appendChild(document.createTextNode("가격 비교 "));
-      if (oldIc) a.appendChild(oldIc.cloneNode(true));
-      priceEl.innerHTML = "";
-      priceEl.appendChild(a);
-    }
-    // v4.2: let the hydration controller know this pick's price is also needed.
-    window.__fbRecentsPick = pick.n;
-    if (FBH && FBH.ready) FBH.addPrice(pick.n);
+    var node = document.querySelector("[data-widget='reco']");
+    if (!node) return;
+    var view = node.getAttribute("data-reco-view") || (node.classList.contains("ex-reco") ? "explore" : "home");
+    var url = "/api/reco-card?view=" + encodeURIComponent(view) + "&cat=" + encodeURIComponent(rec.cat) + "&exclude=" + encodeURIComponent(rec.slug) + "&name=" + encodeURIComponent(rec.name || "");
+    var seq = ++recoCardSeq;
+    fetch(url, { headers: { Accept: "application/json" } })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        if (seq !== recoCardSeq || !res || !res.ok || !res.html) return;
+        var cur = document.querySelector("[data-widget='reco']");
+        if (!cur) return;
+        var tpl = document.createElement("template");
+        tpl.innerHTML = String(res.html).trim();
+        var first = tpl.content.firstElementChild;
+        if (!first) return;
+        cur.replaceWith(first);
+        syncUnifiedUI();
+        if (window.FBMotion && window.FBMotion.refresh) window.FBMotion.refresh();
+        if (!isRefresh && res.name) {
+          // /check 와 같은 최종 점수로 수렴: 상품 가격·리뷰를 캐시에 채운 뒤 카드를 한 번 더 갱신합니다.
+          window.__fbRecentsPick = res.name;
+          var jobs = [];
+          if (FBH && FBH.ready) { try { FBH.addPrice(res.name); } catch (e) {} }
+          jobs.push(fetch("/api/reviews?q=" + encodeURIComponent(res.name), { headers: { Accept: "application/json" } }).then(function (r) { return r.json(); }).catch(function () { return null; }));
+          jobs.push(fetch("/api/price?q=" + encodeURIComponent(res.name), { headers: { Accept: "application/json" } }).then(function (r) { return r.json(); }).catch(function () { return null; }));
+          Promise.all(jobs).then(function () { setTimeout(function () { loadRecoCard(rec, true); }, 60); });
+        }
+      })
+      .catch(function () { /* keep SSR card */ });
+  }
+  function applyRecentsReco() {
+    var rec = readRecents();
+    if (!rec || !rec.cat || !rec.slug) return;
+    var w = document.querySelector("[data-widget='reco']");
+    if (!w) return;
+    if (w.getAttribute("data-reco-mode") === "recent") return; // already switched
+    if (w.getAttribute("data-reco-pending") === "1") return;
+    w.setAttribute("data-reco-pending", "1");
+    loadRecoCard(rec, false);
   }
   applyRecentsReco();
 
@@ -749,19 +768,30 @@
     btn.__fbPopTimer = setTimeout(function () { btn.classList.remove("is-pop"); }, 560);
   }
   function renderHomeUnifiedList(arr) {
-    var list = document.querySelector("[data-home-list]");
-    if (!list) return;
+    var host = document.querySelector("[data-home-list-host]");
+    if (!host) return;
     var empty = document.querySelector("[data-home-empty]");
-    if (!arr.length) { list.hidden = true; list.innerHTML = ""; if (empty) empty.hidden = false; return; }
+    if (!arr.length) {
+      host.innerHTML = ""; host.hidden = true;
+      host.removeAttribute("data-home-slug"); host.removeAttribute("data-home-count");
+      if (empty) empty.hidden = false;
+      return;
+    }
     if (empty) empty.hidden = true;
-    list.hidden = false;
-    list.innerHTML = arr.slice(0, 6).map(function (it) {
-      var href = "/check/" + encodeURIComponent(it.slug);
-      return '<li class="hv-saved-row" data-list-item="' + escHtml(it.slug) + '">' +
-        '<a class="hv-saved-name" href="' + href + '">' + escHtml(it.name) + '</a>' +
-        '<span class="hv-saved-acts"><a class="hv-saved-go" href="' + href + '">다시 보기</a>' +
-        '<button class="hv-saved-x" type="button" data-home-remove="' + escHtml(it.slug) + '" aria-label="' + escHtml(it.name) + ' 내 목록에서 빼기">' + TRASH_SVG + '</button></span></li>';
-    }).join("") + (arr.length > 6 ? '<li class="hv-saved-more"><a href="/cart">전체 ' + arr.length + '개 보기</a></li>' : "");
+    host.hidden = false;
+    var first = arr[0];
+    if (host.getAttribute("data-home-slug") === first.slug && host.getAttribute("data-home-count") === String(arr.length)) return;
+    host.setAttribute("data-home-slug", first.slug);
+    host.setAttribute("data-home-count", String(arr.length));
+    fetch("/api/reco-card?view=list&slug=" + encodeURIComponent(first.slug) + "&count=" + arr.length, { headers: { Accept: "application/json" } })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        if (!res || !res.ok || !res.html) return;
+        if (host.getAttribute("data-home-slug") !== first.slug) return;
+        host.innerHTML = res.html;
+        if (window.FBMotion && window.FBMotion.refresh) window.FBMotion.refresh();
+      })
+      .catch(function () {});
   }
   function syncUnifiedUI() {
     var arr = readCart();
@@ -898,6 +928,435 @@
     });
   })();
 
+  // ================= v5.2: 장바구니 검증 — 캡처 업로드 · 4단계 OCR 폴백 · 확인 체크리스트 · 한 번에 팩트 진단 =================
+  // 1~3차는 서버(POST /api/cart-ocr: Workers AI → OCR.space → OpenRouter :free), 모두 실패/미설정이면
+  // 4차로 브라우저 자체 Tesseract.js(kor+eng, /vendor/tesseract)를 실행합니다. 이미지·키는 저장·로깅하지 않습니다.
+  var tesseractLoading = null;
+  function loadTesseract() {
+    if (window.Tesseract) return Promise.resolve(window.Tesseract);
+    if (tesseractLoading) return tesseractLoading;
+    tesseractLoading = new Promise(function (resolve, reject) {
+      var s = document.createElement("script");
+      s.src = "/vendor/tesseract/tesseract.min.js?v=" + (window.__FB_ASSET_V || "52");
+      s.async = true;
+      s.onload = function () { window.Tesseract ? resolve(window.Tesseract) : reject(new Error("no_tesseract")); };
+      s.onerror = function () { reject(new Error("load_failed")); };
+      document.head.appendChild(s);
+    });
+    return tesseractLoading;
+  }
+  function readFileToDataUrl(file) {
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onload = function () { resolve(String(fr.result || "")); };
+      fr.onerror = function () { reject(new Error("read_failed")); };
+      fr.readAsDataURL(file);
+    });
+  }
+  function downscaleImage(dataUrl, maxSide) {
+    return new Promise(function (resolve) {
+      try {
+        var img = new Image();
+        img.onload = function () {
+          var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+          var scale = Math.min(1, maxSide / Math.max(w, h));
+          if (scale >= 0.999 && dataUrl.length < 2500000) { resolve(dataUrl); return; }
+          try {
+            var c = document.createElement("canvas");
+            c.width = Math.max(1, Math.round(w * scale)); c.height = Math.max(1, Math.round(h * scale));
+            var ctx = c.getContext("2d");
+            ctx.drawImage(img, 0, 0, c.width, c.height);
+            resolve(c.toDataURL("image/jpeg", 0.9));
+          } catch (e) { resolve(dataUrl); }
+        };
+        img.onerror = function () { resolve(dataUrl); };
+        img.src = dataUrl;
+      } catch (e) { resolve(dataUrl); }
+    });
+  }
+  function manualParseCartLines(text) {
+    var out = [], seen = {};
+    String(text || "").split(/\n+/).forEach(function (line) {
+      var s = line.replace(/^[\s•·*\-✓✔>]+/, "").replace(/^\d{1,2}[.)]\s+/, "").trim();
+      if (!s) return;
+      var key = s.toLowerCase().replace(/\s+/g, "");
+      if (seen[key]) return;
+      seen[key] = 1;
+      if (out.length < 20) out.push({ name: s.slice(0, 120) });
+    });
+    return out;
+  }
+  function initCartScanners() {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-cart-scan]"), function (scan) {
+      if (scan.getAttribute("data-cs-bound") === "1") return;
+      scan.setAttribute("data-cs-bound", "1");
+      var drop = scan.querySelector("[data-cs-drop]");
+      var fileInput = scan.querySelector("[data-cs-file]");
+      var statusEl = scan.querySelector("[data-cs-status]");
+      var reviewEl = scan.querySelector("[data-cs-review]");
+      var reviewH = scan.querySelector("[data-cs-review-h]");
+      var listEl = scan.querySelector("[data-cs-list]");
+      var goBtn = scan.querySelector("[data-cs-go]");
+      var resetBtn = scan.querySelector("[data-cs-reset]");
+      var roundBtn = scan.querySelector("[data-cs-go-round]");
+      var textBox = scan.querySelector("[data-cs-textbox]");
+      var textarea = scan.querySelector("[data-cs-text]");
+      var textGo = scan.querySelector("[data-cs-text-go]");
+      var addInput = scan.querySelector("[data-cs-add-input]");
+      var addBtn = scan.querySelector("[data-cs-add-btn]");
+      var guideBtn = scan.querySelector("[data-cs-guide]");
+      var guideBox = scan.querySelector("[data-cs-guide-box]");
+      var items = [];        // [{ name, checked }]
+      var pendingImage = null;
+      var busy = false;
+
+      function setStatus(msg, tone) {
+        if (!statusEl) return;
+        statusEl.hidden = !msg;
+        statusEl.textContent = msg || "";
+        statusEl.setAttribute("data-tone", tone || "");
+      }
+      function escAttr(s) { return escHtml(s); }
+      function renderReview() {
+        if (!reviewEl || !listEl) return;
+        var checked = items.filter(function (x) { return x.checked; }).length;
+        reviewEl.hidden = items.length === 0;
+        if (reviewH) reviewH.textContent = "이 상품 " + items.length + "개로 진단할까요?";
+        if (goBtn) { goBtn.disabled = checked === 0; goBtn.innerHTML = "한 번에 팩트 진단" + (checked ? " (" + checked + "개)" : "") + ' <svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>'; }
+        listEl.innerHTML = items.map(function (it, i) {
+          return '<li class="cs-item" data-cs-item="' + i + '">' +
+            '<label class="cs-item-check"><input type="checkbox" data-cs-check="' + i + '"' + (it.checked ? " checked" : "") + ' aria-label="' + escAttr(it.name) + ' 선택"></label>' +
+            '<input class="cs-item-name" type="text" data-cs-name="' + i + '" value="' + escAttr(it.name) + '" maxlength="120" aria-label="상품명 수정">' +
+            '<button class="cs-item-del" type="button" data-cs-del="' + i + '" aria-label="이 상품 빼기">×</button></li>';
+        }).join("");
+      }
+      function setItems(list) {
+        var seen = {};
+        items = (list || []).map(function (x) {
+          var name = String((x && x.name) || "").replace(/\s+/g, " ").trim().slice(0, 120);
+          return { name: name, checked: true };
+        }).filter(function (x) {
+          var k = x.name.toLowerCase(); if (!x.name || seen[k]) return false; seen[k] = 1; return true;
+        }).slice(0, 20);
+        renderReview();
+        if (items.length && reviewEl) {
+          try { reviewEl.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (e) {}
+        }
+      }
+      function enableRound(on) {
+        if (!roundBtn) return;
+        if (on) roundBtn.removeAttribute("disabled"); else roundBtn.setAttribute("disabled", "");
+      }
+      function resetAll() {
+        items = []; pendingImage = null; busy = false;
+        renderReview(); setStatus("", ""); enableRound(false);
+        if (fileInput) fileInput.value = "";
+      }
+
+      // 4차: 브라우저 자체 OCR (Tesseract.js, kor+eng) → 원문을 서버 파서(/api/cart-ocr {text})로 상품명만 추출
+      function runBrowserOcr(dataUrl) {
+        setStatus("서버 OCR 1~3차를 쓸 수 없어 브라우저에서 직접 읽어요 (4차 · Tesseract.js kor+eng) — 이미지는 이 브라우저 밖으로 보내지 않아요.", "info");
+        return loadTesseract().then(function (T) {
+          return T.recognize(dataUrl, "kor+eng", {
+            workerPath: "/vendor/tesseract/worker.min.js?v=" + (window.__FB_ASSET_V || "52"),
+            corePath: "/vendor/tesseract/",
+            langPath: "/vendor/tesseract/lang",
+            logger: function (m) {
+              if (m && typeof m.progress === "number" && m.status === "recognizing text") {
+                setStatus("4차 브라우저 OCR로 읽는 중… " + Math.round(m.progress * 100) + "% (화면에 따라 10~25초 걸려요)", "info");
+              }
+            },
+          });
+        }).then(function (r) {
+          var rawText = (r && r.data && r.data.text) || "";
+          if (!rawText.trim()) return { ok: false, items: [] };
+          return fetch("/api/cart-ocr", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: rawText }) })
+            .then(function (x) { return x.json(); })
+            .catch(function () { return { ok: false, items: [] }; });
+        });
+      }
+
+      function analyzeImage(dataUrl) {
+        if (busy) return;
+        busy = true;
+        setStatus("캡처에서 상품명을 읽는 중이에요… 1차 Workers AI → 2차 OCR.space → 3차 OpenRouter → 4차 브라우저 OCR 순서로 시도합니다.", "info");
+        fetch("/api/cart-ocr", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image: dataUrl }) })
+          .then(function (r) { return r.json(); })
+          .then(function (res) {
+            if (res && res.ok && res.items && res.items.length) {
+              busy = false;
+              setItems(res.items);
+              setStatus("✓ " + (res.engineLabel || res.engine || "OCR") + "로 상품 " + res.items.length + "개를 읽었어요. 확인·수정 후 ‘한 번에 팩트 진단’을 눌러 주세요.", "ok");
+              return null;
+            }
+            return runBrowserOcr(dataUrl).then(function (b) {
+              busy = false;
+              if (b && b.ok && b.items && b.items.length) {
+                setItems(b.items);
+                setStatus("✓ 4차 브라우저 OCR(Tesseract.js)로 상품 " + b.items.length + "개를 읽었어요. 확인·수정 후 진단해 주세요.", "ok");
+              } else {
+                setItems([]);
+                setStatus("상품명을 읽지 못했어요. ‘텍스트·링크로 직접 붙여넣기’에서 상품명을 붙여넣어 주세요.", "warn");
+                if (textBox) textBox.open = true;
+              }
+            });
+          })
+          .catch(function () {
+            busy = false;
+            setStatus("OCR 요청이 실패했어요. 잠시 후 다시 시도하거나 텍스트로 붙여넣어 주세요.", "warn");
+            if (textBox) textBox.open = true;
+          });
+      }
+
+      function handleFile(f) {
+        if (!f || !/^image\//.test(f.type || "")) { setStatus("이미지(PNG·JPG·WEBP) 파일만 올릴 수 있어요.", "warn"); return; }
+        setStatus("이미지를 준비하는 중이에요…", "info");
+        readFileToDataUrl(f).then(function (d) { return downscaleImage(d, 1600); }).then(function (d) {
+          pendingImage = d;
+          if (roundBtn) {
+            enableRound(true);
+            setStatus("이미지를 올렸어요 — 오른쪽 → 버튼을 누르면 분석을 시작해요.", "ok");
+          } else {
+            analyzeImage(d);
+          }
+        }).catch(function () { setStatus("이미지를 읽지 못했어요. 다른 이미지로 다시 시도해 주세요.", "warn"); });
+      }
+
+      if (drop && fileInput) {
+        drop.addEventListener("click", function () { fileInput.click(); });
+        drop.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); fileInput.click(); } });
+        fileInput.addEventListener("change", function () { if (fileInput.files && fileInput.files[0]) handleFile(fileInput.files[0]); });
+        ["dragenter", "dragover"].forEach(function (n) { drop.addEventListener(n, function (ev) { ev.preventDefault(); drop.classList.add("is-drag"); }); });
+        ["dragleave", "drop"].forEach(function (n) { drop.addEventListener(n, function (ev) { ev.preventDefault(); drop.classList.remove("is-drag"); }); });
+        drop.addEventListener("drop", function (ev) {
+          var f = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+          if (f) handleFile(f);
+        });
+      }
+      // Ctrl+V 붙여넣기 — 페이지 어디에서 붙여넣어도 이 스캐너(보이는 것)가 이미지를 받습니다.
+      document.addEventListener("paste", function (ev) {
+        if (scan.offsetParent === null) return; // 숨겨진 스캐너는 무시
+        var t = ev.target;
+        if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
+        var cd = ev.clipboardData; if (!cd || !cd.items) return;
+        for (var i = 0; i < cd.items.length; i++) {
+          var it = cd.items[i];
+          if (it && it.kind === "file" && /^image\//.test(it.type || "")) {
+            var f = it.getAsFile(); if (f) { ev.preventDefault(); handleFile(f); return; }
+          }
+        }
+      });
+      if (guideBtn && guideBox) {
+        guideBtn.addEventListener("click", function () {
+          var open = guideBox.hidden; guideBox.hidden = !open;
+          guideBtn.setAttribute("aria-expanded", open ? "true" : "false");
+        });
+      }
+      if (roundBtn) roundBtn.addEventListener("click", function () { if (pendingImage) analyzeImage(pendingImage); });
+      if (textGo) textGo.addEventListener("click", function () {
+        var parsed = manualParseCartLines(textarea ? textarea.value : "");
+        if (!parsed.length) { setStatus("붙여넣은 줄에서 상품명을 찾지 못했어요.", "warn"); return; }
+        setItems(parsed);
+        setStatus("텍스트에서 상품 " + parsed.length + "개를 불러왔어요. 확인·수정 후 진단해 주세요.", "ok");
+      });
+      if (addBtn && addInput) {
+        var addOne = function () {
+          var v = String(addInput.value || "").replace(/\s+/g, " ").trim();
+          if (!v) return;
+          if (items.length >= 20) { setStatus("최대 20개까지 담을 수 있어요.", "warn"); return; }
+          items.push({ name: v.slice(0, 120), checked: true });
+          addInput.value = "";
+          renderReview();
+        };
+        addBtn.addEventListener("click", addOne);
+        addInput.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); addOne(); } });
+      }
+      if (listEl) {
+        listEl.addEventListener("change", function (ev) {
+          var t = ev.target;
+          if (t.hasAttribute && t.hasAttribute("data-cs-check")) { items[Number(t.getAttribute("data-cs-check"))].checked = t.checked; renderReview(); }
+        });
+        listEl.addEventListener("input", function (ev) {
+          var t = ev.target;
+          if (t.hasAttribute && t.hasAttribute("data-cs-name")) { items[Number(t.getAttribute("data-cs-name"))].name = t.value.slice(0, 120); }
+        });
+        listEl.addEventListener("click", function (ev) {
+          var del = ev.target.closest ? ev.target.closest("[data-cs-del]") : null;
+          if (!del) return;
+          items.splice(Number(del.getAttribute("data-cs-del")), 1);
+          renderReview();
+        });
+      }
+      if (resetBtn) resetBtn.addEventListener("click", resetAll);
+      // 한 번에 팩트 진단 → 상품명을 스냅샷 slug 로 매칭(/api/cart-resolve) → 내 목록(localStorage)에 담고 /cart 로 이동
+      if (goBtn) goBtn.addEventListener("click", function () {
+        var names = items.filter(function (x) { return x.checked; }).map(function (x) { return String(x.name || "").trim(); }).filter(Boolean);
+        if (!names.length) return;
+        goBtn.disabled = true;
+        setStatus("상품을 내 목록에 담고 팩트 진단을 준비하는 중…", "info");
+        fetch("/api/cart-resolve?names=" + encodeURIComponent(names.join("|")), { headers: { Accept: "application/json" } })
+          .then(function (r) { return r.json(); })
+          .then(function (res) {
+            var resolved = (res && res.resolved) || [];
+            var matched = resolved.filter(function (x) { return x.slug; });
+            var missed = resolved.filter(function (x) { return !x.slug; });
+            if (!matched.length) {
+              setStatus("읽은 상품이 아직 GenRank 569개 검증 목록에 없어요. 상품명을 조금 더 짧게 고쳐 보거나 직접 검증(/verify)으로 확인해 주세요.", "warn");
+              goBtn.disabled = false;
+              return;
+            }
+            var arr = readCart();
+            var added = 0;
+            resolved.forEach(function (x) {
+              if (!x.slug) return;
+              if (arr.some(function (y) { return y.slug === x.slug; })) return;
+              if (arr.length >= CART_MAX) return;
+              arr.unshift({ slug: x.slug, name: x.name || x.q, cat: x.category || "", at: Date.now() });
+              added++;
+            });
+            writeCart(arr);
+            syncUnifiedUI();
+            try { sessionStorage.setItem("factbadge.cart.fromScan", JSON.stringify({ total: resolved.length, matched: matched.length, missed: missed.map(function (x) { return x.name || x.q; }) })); } catch (e) {}
+            var slugs = resolved.filter(function (x) { return x.slug; }).map(function (x) { return x.slug; });
+            // 내 목록에 이미 있던 다른 상품도 함께 진단되도록 전체 목록으로 이동
+            var allSlugs = readCart().slice(0, CART_MAX).map(function (x) { return x.slug; });
+            location.href = cartUrlFor(allSlugs.length ? allSlugs : slugs);
+          })
+          .catch(function () { setStatus("목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.", "warn"); goBtn.disabled = false; });
+      });
+    });
+  }
+  initCartScanners();
+
+  // ================= v5.2: 홈 카드 편집 (표시/숨김 · 순서, localStorage factbadge.home.layout.v1) =================
+  (function () {
+    var grid = document.querySelector("[data-bento-grid]");
+    if (!grid) return;
+    var KEY = "factbadge.home.layout.v1";
+    var DEFAULT_ORDER = ["duel", "reco", "rank", "rising", "mylist"];
+    function cardEl(id) { return grid.querySelector('[data-card="' + id + '"]'); }
+    function readLayout() {
+      try {
+        var v = JSON.parse(localStorage.getItem(KEY) || "null");
+        if (v && Array.isArray(v.order) && Array.isArray(v.hidden)) return v;
+      } catch (e) {}
+      return { order: DEFAULT_ORDER.slice(), hidden: [] };
+    }
+    function saveLayout(l) { try { localStorage.setItem(KEY, JSON.stringify(l)); } catch (e) {} }
+    function apply() {
+      var l = readLayout();
+      var order = l.order.filter(function (id) { return DEFAULT_ORDER.indexOf(id) >= 0; });
+      DEFAULT_ORDER.forEach(function (id) { if (order.indexOf(id) < 0) order.push(id); });
+      order.forEach(function (id) {
+        var el = cardEl(id);
+        if (!el) return;
+        grid.appendChild(el);
+        el.hidden = l.hidden.indexOf(id) >= 0;
+        el.setAttribute("data-card-order", String(order.indexOf(id)));
+      });
+      document.querySelectorAll("[data-bento-toggle]").forEach(function (cb) {
+        var id = cb.getAttribute("data-bento-toggle");
+        cb.checked = l.hidden.indexOf(id) < 0;
+      });
+    }
+    var editBtn = document.querySelector("[data-bento-edit]");
+    var editPanel = document.querySelector("[data-bento-edit-panel]");
+    if (editBtn && editPanel) editBtn.addEventListener("click", function () {
+      var open = editPanel.hidden;
+      editPanel.hidden = !open;
+      editBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    document.addEventListener("change", function (ev) {
+      var cb = ev.target.closest ? ev.target.closest("[data-bento-toggle]") : null;
+      if (!cb) return;
+      var id = cb.getAttribute("data-bento-toggle");
+      var l = readLayout();
+      l.hidden = cb.checked ? l.hidden.filter(function (x) { return x !== id; }) : l.hidden.concat(l.hidden.indexOf(id) < 0 ? [id] : []);
+      saveLayout(l); apply();
+    });
+    document.addEventListener("click", function (ev) {
+      var mv = ev.target.closest ? ev.target.closest("[data-bento-move]") : null;
+      if (mv) {
+        var id = mv.getAttribute("data-bento-card");
+        var dir = mv.getAttribute("data-bento-move") === "up" ? -1 : 1;
+        var l = readLayout();
+        var order = l.order.filter(function (x) { return DEFAULT_ORDER.indexOf(x) >= 0; });
+        DEFAULT_ORDER.forEach(function (x) { if (order.indexOf(x) < 0) order.push(x); });
+        var i = order.indexOf(id), j = i + dir;
+        if (i >= 0 && j >= 0 && j < order.length) { var t = order[i]; order[i] = order[j]; order[j] = t; l.order = order; saveLayout(l); apply(); }
+        return;
+      }
+      var rs = ev.target.closest ? ev.target.closest("[data-bento-reset]") : null;
+      if (rs) { try { localStorage.removeItem(KEY); } catch (e) {} apply(); return; }
+    });
+    apply();
+  })();
+
+  // ================= v5.2: 홈 순위 카드 카테고리 · /ranking 카테고리 드롭다운 · URL 붙여넣기 =================
+  document.addEventListener("change", function (ev) {
+    var rk = ev.target.closest ? ev.target.closest("[data-ranking-cat]") : null;
+    if (rk) { location.href = "/ranking?cat=" + encodeURIComponent(rk.value || "all"); return; }
+    var hr = ev.target.closest ? ev.target.closest("[data-home-rank-select]") : null;
+    if (hr) {
+      var card = hr.closest("[data-frag='home-rank']");
+      var cat = hr.value || "all";
+      if (!card) return;
+      fetch("/api/reco-card?view=rank&cat=" + encodeURIComponent(cat), { headers: { Accept: "application/json" } })
+        .then(function (r) { return r.json(); })
+        .then(function (res) {
+          if (!res || !res.ok || !res.html) return;
+          var tpl = document.createElement("template"); tpl.innerHTML = res.html.trim();
+          var first = tpl.content.firstElementChild; if (!first) return;
+          card.replaceWith(first);
+          if (window.FBMotion && window.FBMotion.refresh) window.FBMotion.refresh();
+          syncUnifiedUI();
+        }).catch(function () {});
+    }
+  });
+  document.addEventListener("click", function (ev) {
+    var pasteBtn = ev.target.closest ? ev.target.closest("[data-vf-paste-url]") : null;
+    if (pasteBtn) {
+      var form = pasteBtn.closest("form"); var input = form ? form.querySelector("input[name=q]") : null;
+      if (!input) return;
+      if (navigator.clipboard && navigator.clipboard.readText) {
+        navigator.clipboard.readText().then(function (txt) {
+          var v = String(txt || "").trim();
+          if (v) { input.value = v; input.focus(); toast("클립보드의 주소를 붙여넣었어요"); }
+          else toast("클립보드가 비어 있어요");
+        }).catch(function () { input.focus(); toast("클립보드 읽기 권한이 없어요 — 직접 붙여넣어 주세요"); });
+      } else { input.focus(); toast("이 브라우저는 클립보드 읽기를 지원하지 않아요 — 직접 붙여넣어 주세요"); }
+      return;
+    }
+    var scanBtn = ev.target.closest ? ev.target.closest("[data-cart-open-scan]") : null;
+    if (scanBtn) {
+      var sw = document.querySelector("[data-mode-switch] [data-mode-tab='cart']");
+      if (sw) sw.click();
+      var host = document.querySelector("[data-cart-scan-host]");
+      if (host && host.scrollIntoView) { try { host.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) {} }
+      return;
+    }
+  });
+
+  // ================= v5.2: /check 뒤로가기 — 직전 페이지로 정확히 복귀 (같은 출처 referrer + 기록이 있으면 history.back) =================
+  var ckBackAborted = false;
+  window.addEventListener("pagehide", function () { ckBackAborted = true; });
+  window.addEventListener("pageshow", function (ev) { ckBackAborted = false; if (ev.persisted) { try { syncUnifiedUI(); initDuelWidgets(); initCkInfo(); initCkAnalysis(); initModeSwitches(); } catch (e) {} } });
+  document.addEventListener("click", function (ev) {
+    var back = ev.target.closest ? ev.target.closest("[data-ck-back]") : null;
+    if (!back) return;
+    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button > 0) return;
+    var refSame = false;
+    try { refSame = !!document.referrer && new URL(document.referrer).origin === location.origin; } catch (e) { refSame = false; }
+    if (!(refSame && window.history && history.length > 1)) return; // 직전 기록이 없으면 기본 href(=/verify) 로 이동
+    ev.preventDefault();
+    history.back();
+    setTimeout(function () {
+      if (!ckBackAborted && document.visibilityState === "visible" && document.querySelector("[data-ck-back]")) {
+        location.href = back.getAttribute("data-ck-back-fallback") || back.getAttribute("href") || "/verify";
+      }
+    }, 500);
+  }, false);
+
   // ---------- v4 explore: 인기 순위 카테고리 드롭다운 → /explore?cat=…#rank ----------
   document.querySelectorAll("[data-rank-form]").forEach(function (form) {
     var sel = form.querySelector("[data-rank-select]");
@@ -934,7 +1393,7 @@
     });
   });
 
-  // ---------- v4 check: 점수 분석 카드 → 인라인 상세 패널 (팝업/모달 없음) ----------
+  // ---------- v5.2 check: 점수 분석 카드 → 그 카드가 있는 줄 바로 아래에 이어서 펼쳐지는 인라인 패널 ----------
   function initCkAnalysis() {
     document.querySelectorAll("[data-ck-cards]").forEach(function (grid) {
       if (grid.getAttribute("data-ck-bound") === "1") return;
@@ -955,22 +1414,26 @@
           c.setAttribute("aria-expanded", on ? "true" : "false");
         });
       }
-      function hideAll() {
-        panels.forEach(function (p) { p.hidden = true; p.classList.remove("is-open"); });
-        panelsBox.hidden = true;
-        panelsBox.classList.remove("is-closing");
+      // 같은 시각 줄(row)의 마지막 카드 뒤에 패널을 넣어 그리드의 다음 줄 전체 폭으로 펼칩니다.
+      function placePanel(card, panel) {
+        var top = card.getBoundingClientRect().top;
+        var rowCards = cards.filter(function (c) { return Math.abs(c.getBoundingClientRect().top - top) < 3; });
+        var anchor = rowCards.length ? rowCards[rowCards.length - 1] : card;
+        if (anchor.nextElementSibling !== panel) anchor.insertAdjacentElement("afterend", panel);
       }
+      function parkPanels() {
+        panels.forEach(function (p) { if (p.parentElement !== panelsBox) panelsBox.appendChild(p); });
+      }
+      function hideAll() { panels.forEach(function (p) { p.hidden = true; p.classList.remove("is-open"); }); panelsBox.hidden = true; panelsBox.classList.remove("is-closing"); parkPanels(); }
       function open(key) {
         clearHideTimer();
         panelsBox.classList.remove("is-closing");
-        // v4.7: close → collapse (grid-template-rows 1fr → 0fr, 240ms) then hide
         if (!key) {
           if (!currentKey) return;
           currentKey = null;
           syncCards(null);
           panels.forEach(function (p) { p.classList.remove("is-open"); });
           if (reduce) { hideAll(); return; }
-          panelsBox.classList.add("is-closing");
           hideTimer = setTimeout(function () {
             hideTimer = null;
             if (currentKey) return;
@@ -978,35 +1441,22 @@
           }, 250);
           return;
         }
-        var wasClosed = currentKey === null || panelsBox.hidden;
+        var wasClosed = currentKey === null;
         currentKey = key;
         syncCards(key);
         panels.forEach(function (p) {
           var on = p.getAttribute("data-ck-panel") === key;
-          if (!on) { p.hidden = true; p.classList.remove("is-open"); }
+          if (!on) { p.hidden = true; p.classList.remove("is-open"); if (p.parentElement !== panelsBox) panelsBox.appendChild(p); }
           else {
             p.hidden = false;
-            if (wasClosed) p.classList.remove("is-open");
+            p.classList.remove("is-open");
+            var card = cards.filter(function (c) { return c.getAttribute("data-ck-card") === key; })[0];
+            if (card) placePanel(card, p);
           }
         });
-        panelsBox.hidden = false;
-        if (wasClosed) {
-          panelsBox.classList.remove("is-swap");
-          void panelsBox.offsetWidth;
-          panelsBox.classList.add("is-swap");
-          var expand = function () {
-            if (currentKey !== key) return;
-            panels.forEach(function (p) { if (p.getAttribute("data-ck-panel") === key) p.classList.add("is-open"); });
-          };
-          if (reduce) expand();
-          else requestAnimationFrame(function () { requestAnimationFrame(expand); });
-        } else {
-          // switching directly A → B: stay expanded, just fade the new content in
-          panels.forEach(function (p) { if (p.getAttribute("data-ck-panel") === key) p.classList.add("is-open"); });
-          panelsBox.classList.remove("is-swap");
-          void panelsBox.offsetWidth;
-          panelsBox.classList.add("is-swap");
-        }
+        panelsBox.hidden = true;
+        var expand = function () { if (currentKey !== key) return; panels.forEach(function (p) { if (p.getAttribute("data-ck-panel") === key) p.classList.add("is-open"); }); };
+        if (reduce) expand(); else requestAnimationFrame(function () { requestAnimationFrame(expand); });
       }
       cards.forEach(function (c) {
         c.addEventListener("click", function () {
@@ -1016,6 +1466,12 @@
       });
       panelsBox.querySelectorAll("[data-ck-panel-close]").forEach(function (b) {
         b.addEventListener("click", function () { open(null); });
+      });
+      window.addEventListener("resize", function () {
+        if (!currentKey) return;
+        var card = cards.filter(function (c) { return c.getAttribute("data-ck-card") === currentKey; })[0];
+        var panel = panels.filter(function (p) { return p.getAttribute("data-ck-panel") === currentKey; })[0];
+        if (card && panel && !panel.hidden) placePanel(card, panel);
       });
     });
   }
@@ -1202,13 +1658,8 @@
     }
 
     function updateRecentsPrice(name, price) {
-      var a = document.querySelector(".vw-card.vw-reco .vw-price, .ex-reco .vw-price, .ex-reco .ex-reco-price a");
-      if (!a || !price || !price.configured || !price.matched || !price.amount) return;
-      var won = String(Math.round(Number(price.amount))).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + " 원";
-      a.classList.add("is-live");
-      a.setAttribute("data-price", "live");
-      if (price.link) a.setAttribute("href", price.link);
-      a.textContent = won + " 부터";
+      // v5.2: 최근 찾아본 추천 카드는 /api/reco-card 서버 카드로 통째로 교체·갱신되므로 여기서 따로 DOM 을 고치지 않습니다.
+      return;
     }
 
     function scheduleFragments() {

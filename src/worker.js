@@ -16,13 +16,15 @@ import { snapshotPayload, emptyPayload } from "./lib/payload.js";
 import {
   getItem, resolveInput, matchSnapshot, cleanQuery, rankItems, realRankItems, exploreItems, dailyDuel,
   categoriesOf, checkPath, relatedChecks, looksLikeUrl, MATCH_USABLE_SCORE,
-  unlistedRecommendations, isBrandEntry, isBrandName,
+  unlistedRecommendations, isBrandEntry, isBrandName, norm,
 } from "./lib/data.js";
 import {
   lookupPriceFast, peekPrices, priceConfigured, fallbackPrice, withPriceHistory, priceLinks,
   PRICE_TTL, PRICE_NOT_FOUND_TTL, PRICE_PROVIDER, SERPER_ENDPOINT, SERPER_TIMEOUT_MS,
   PRICE_HISTORY_MAX, PRICE_HISTORY_TTL, PRICE_HISTORY_VERSION, PRICE_HISTORY_PREFIX,
 } from "./lib/price.js";
+import { runCartOcr, cartOcrStatus } from "./lib/cartocr.js";
+import { IMAGES_FALLBACK_COUNT } from "./lib/images.js";
 import {
   lookupReviewsFast, peekReviews, reviewsConfigured, fallbackReviews, REVIEW_TTL, REVIEW_PROVIDER,
   SERPER_SEARCH_ENDPOINT, SERPER_VIDEOS_ENDPOINT, REVIEW_TIMEOUT_MS, REVIEWS_USES_IMAGES_ENDPOINT,
@@ -34,6 +36,8 @@ import {
   renderHome, renderVerify, renderExplore, renderRanking, renderCheck, renderUrlUnreadable,
   renderExtension, renderAbout, renderNotFound, renderRobots, renderSitemap,
   renderFragments, renderRadar, renderCart,
+  pickRecoItem, checkFactScore, homeDuelPick, risingPick, vfTopProducts,
+  exploreRecoHtml, homeRecoCard, homeRankCard, homeListCardHtml, checkScorePeers,
 } from "./lib/render.js";
 import { parseCartSlugs, cartNames, EXAMPLE_CART, CART_MAX } from "./lib/cart.js";
 import { RADAR_VOLATILITY_MIN } from "./lib/radar.js";
@@ -86,7 +90,7 @@ async function badgeResponse(request, payload) {
 // ---------- v4.2 HTML edge cache (Cache API, stale-while-revalidate) ----------
 
 const HTML_CACHE_ORIGIN = "https://html.factshop.internal";
-const HTML_CACHE_TAG = "v51"; // v5.1: new key prefix → no stale v5.0/v4.8 HTML is served after deploy
+const HTML_CACHE_TAG = "v52"; // v5.2: new key prefix → no stale v5.1 HTML is served after deploy
 const HTML_FRESH_MS = 300 * 1000;        // fresh for 5 minutes
 const HTML_STALE_MS = 86400 * 1000;      // then serve stale + background refresh for up to 24h
 
@@ -157,15 +161,27 @@ function featuredName(snap) {
   return top ? top.name : null;
 }
 
+function recoPayload(snap, item) {
+  return snapshotPayload(snap, item, { query: item.query });
+}
+
+/** v5.2: 홈 SSR 가격 조회 대상 — 맞춰보세요(사진 있는 쌍) · 추천(/check 와 같은 표본) · 순위 1~3위 · 인기 급상승. */
 function priceNamesHome(snap, now) {
-  const duel = dailyDuel(snap, now);
+  const names = [];
+  const duel = homeDuelPick(snap, now);
+  if (duel && duel.a) names.push(duel.a.name, duel.b && duel.b.name);
+  const reco = pickRecoItem(snap, {});
+  if (reco) names.push(...priceNamesCheck(snap, recoPayload(snap, reco.it)));
   const top3 = realRankItems(snap, "all").items.slice(0, 3);
-  const names = productNames([duel.a, duel.b, ...top3]);
-  const hero = heroChipTopName(snap);
-  if (hero) names.push(hero);
-  const feat = featuredName(snap);
-  if (feat) names.push(feat);
-  return [...new Set(names)];
+  names.push(...productNames(top3));
+  const rising = risingPick(snap);
+  if (rising) names.push(rising.it.name);
+  return [...new Set(names.filter(Boolean))];
+}
+
+function homeRecoItem(snap) {
+  const reco = pickRecoItem(snap, {});
+  return reco ? reco.it : null;
 }
 
 function cartSlugsFromParam(itemsParam) {
@@ -176,7 +192,8 @@ function cartSlugsFromParam(itemsParam) {
 function priceNamesVerify(snap, now) {
   const duel = dailyDuel(snap, now);
   const top5 = realRankItems(snap, "all").items.slice(0, 5);
-  return [...new Set(productNames([duel.a, duel.b, ...top5]))];
+  const top3 = vfTopProducts(snap, {});
+  return [...new Set(productNames([duel.a, duel.b, ...top5, ...top3]))];
 }
 
 function priceNamesExplore(snap, cat, sort, page, q = "") {
@@ -184,6 +201,8 @@ function priceNamesExplore(snap, cat, sort, page, q = "") {
   const names = productNames(items);
   const hero = heroChipTopName(snap);
   if (hero) names.push(hero);
+  const reco = pickRecoItem(snap, {});
+  if (reco) names.push(...priceNamesCheck(snap, recoPayload(snap, reco.it)));
   return [...new Set(names)];
 }
 
@@ -295,8 +314,9 @@ async function renderPage(request, env, ctx, url, rawPath) {
 
   if (rawPath === "/" || rawPath === "/home") {
     const { prices, missing } = await peekPagePrices(env, priceNamesHome(snapshot, now));
-    const featReviews = await peekPageReviews(env, featuredName(snapshot));
-    const body = renderHome({ snap: snapshot, freshness, simQuery, prices, reviews: featReviews.reviews, now, hydrate: { page: "home", price: missing, reviews: [] } });
+    const recoIt = homeRecoItem(snapshot);
+    const recoReviews = await peekPageReviews(env, recoIt ? recoIt.name : null);
+    const body = renderHome({ snap: snapshot, freshness, simQuery, prices, reviews: recoReviews.reviews, now, hydrate: { page: "home", price: missing, reviews: recoReviews.pending } });
     return finishHtml(url, body, 200, simError);
   }
   if (rawPath === "/radar") {
@@ -320,7 +340,9 @@ async function renderPage(request, env, ctx, url, rawPath) {
     const page = url.searchParams.get("page") || "1";
     const q = url.searchParams.get("q") || "";
     const { prices, missing } = await peekPagePrices(env, priceNamesExplore(snapshot, cat, sort, page, q));
-    const body = renderExplore({ snap: snapshot, freshness, simQuery, prices, cat, sort, page, q, hydrate: { page: "explore", price: missing, reviews: [] } });
+    const recoIt = homeRecoItem(snapshot);
+    const recoReviews = await peekPageReviews(env, recoIt ? recoIt.name : null);
+    const body = renderExplore({ snap: snapshot, freshness, simQuery, prices, reviews: recoReviews.reviews, cat, sort, page, q, hydrate: { page: "explore", price: missing, reviews: recoReviews.pending } });
     return finishHtml(url, body, 200, simError);
   }
   if (rawPath === "/ranking") {
@@ -430,7 +452,10 @@ async function buildFragments(request, env, ctx, url) {
 
   if (rawPath === "/" || rawPath === "/home") {
     const { prices } = await peek(priceNamesHome(snapshot, now));
-    return renderFragments({ snap: snapshot, kind: "home", prices, now });
+    const recoIt = homeRecoItem(snapshot);
+    let reviews = null;
+    if (recoIt && reviewsConfigured(env)) { try { reviews = await peekReviews(env, recoIt.name); } catch { reviews = null; } }
+    return renderFragments({ snap: snapshot, kind: "home", prices, reviews, now });
   }
   if (rawPath === "/verify") {
     const { prices } = await peek(priceNamesVerify(snapshot, now));
@@ -450,7 +475,10 @@ async function buildFragments(request, env, ctx, url) {
       q: target.searchParams.get("q") || "",
     };
     const { prices } = await peek(priceNamesExplore(snapshot, params.cat, params.sort, params.page, params.q));
-    return renderFragments({ snap: snapshot, kind: "explore", params, prices, now });
+    const recoIt = homeRecoItem(snapshot);
+    let reviews = null;
+    if (recoIt && reviewsConfigured(env)) { try { reviews = await peekReviews(env, recoIt.name); } catch { reviews = null; } }
+    return renderFragments({ snap: snapshot, kind: "explore", params, prices, reviews, now });
   }
   if (rawPath === "/ranking") {
     const params = { cat: target.searchParams.get("cat") || "all" };
@@ -488,6 +516,117 @@ async function buildFragments(request, env, ctx, url) {
   return null;
 }
 
+// ---------- v5.2: /api/reco-card — 서버 렌더 추천/내 목록/순위 카드 (최근 찾아본 전환 · 내 목록 첫 항목 · 홈 순위 카테고리) ----------
+// 모두 /check 와 같은 점수 함수(checkFactScore)를 써서 어디서 보든 같은 팩트 점수·잠정 여부를 보여 줍니다.
+async function buildRecoCard(env, url) {
+  const view = url.searchParams.get("view") || "explore";
+  const noStore = { "Cache-Control": "no-store" };
+  if (view === "rank") {
+    const cat = url.searchParams.get("cat") || "all";
+    const { items } = realRankItems(snapshot, cat, { fallback: true });
+    const names = productNames(items.slice(0, 6));
+    const { prices } = await peekPagePrices(env, names);
+    const html = homeRankCard(snapshot, prices, cat);
+    return json({ ok: !!html, view, cat, html }, html ? 200 : 404, noStore);
+  }
+  if (view === "list") {
+    const slug = url.searchParams.get("slug") || "";
+    const item = getItem(snapshot, slug);
+    if (!item || item.kind !== "product" || isBrandEntry(item)) return json({ ok: false, error: "not_found" }, 404, noStore);
+    const p = snapshotPayload(snapshot, item, { query: item.query });
+    const peeked = await peekPagePrices(env, priceNamesCheck(snapshot, p));
+    const prices = await attachPriceHistory(env, peeked.prices, item.name);
+    const { reviews } = await peekPageReviews(env, item.name);
+    const fs = checkFactScore({ snap: snapshot, p, prices, reviews });
+    const count = Math.max(1, Math.min(CART_MAX, Number(url.searchParams.get("count")) || 1));
+    const html = homeListCardHtml({ snap: snapshot, item, fs, prices, count });
+    return json({ ok: true, view, slug: item.slug, name: item.name, score: fs.score ?? null, provisional: !!fs.provisional, html }, 200, noStore);
+  }
+  const cat = url.searchParams.get("cat") || "";
+  const exclude = url.searchParams.get("exclude") || "";
+  const recName = url.searchParams.get("name") || "";
+  const recents = exclude ? { cat, slug: exclude, name: recName } : null;
+  const reco = pickRecoItem(snapshot, { cat: cat || null, exclude: exclude || null, prices: {} });
+  if (!reco) return json({ ok: false, error: "no_item" }, 404, noStore);
+  const item = reco.it;
+  const p = snapshotPayload(snapshot, item, { query: item.query });
+  const peeked = await peekPagePrices(env, priceNamesCheck(snapshot, p));
+  const prices = await attachPriceHistory(env, peeked.prices, item.name);
+  const { reviews } = await peekPageReviews(env, item.name);
+  const fs = checkFactScore({ snap: snapshot, p, prices, reviews });
+  const html = view === "home"
+    ? homeRecoCard(snapshot, prices, reviews, recents)
+    : exploreRecoHtml({ snap: snapshot, item: p, fs, prices, recents });
+  return json({ ok: true, view, slug: item.slug, name: item.name, score: fs.score ?? null, provisional: !!fs.provisional, basis: fs.basis || "", html }, 200, noStore);
+}
+
+// ---------- v5.2: POST /api/cart-ocr — 장바구니 캡처 4단계 OCR·비전 폴백 (서버 이미지·키 미저장/미로깅) ----------
+async function handleCartOcr(request, env) {
+  const noStore = { "Cache-Control": "no-store" };
+  let body;
+  try { body = await request.json(); } catch { return json({ ok: false, error: "bad_json" }, 400, noStore); }
+  if (!body || typeof body !== "object") return json({ ok: false, error: "bad_request" }, 400, noStore);
+  const image = typeof body.image === "string" ? body.image : "";
+  const text = typeof body.text === "string" ? body.text.slice(0, 12000) : "";
+  if (!image && !text) return json({ ok: false, error: "empty", note: "image(캡처) 또는 text(OCR 원문)가 필요해요." }, 400, noStore);
+  if (image && image.length > 12 * 1024 * 1024) return json({ ok: false, error: "too_large" }, 413, noStore);
+  const result = await runCartOcr(env, { image: image || undefined, text: text || undefined });
+  const out = {
+    ok: !!result.ok, engine: result.engine || null, engineLabel: result.engineLabel || null,
+    items: result.items || [], tried: result.tried || [], fallback: result.fallback || null,
+    note: result.note || null, error: result.error || null,
+  };
+  return json(out, 200, noStore);
+}
+
+// v5.2: 장바구니 OCR 상품명 보정 — 스토어 표기(한글 브랜드·옵션 꼬리)를 스냅샷 표기로 부드럽게 맞춥니다.
+const CART_BRAND_SYNONYMS = [
+  [/소니/g, "Sony"], [/애플/g, "Apple"], [/삼성전자|삼성/g, "Samsung"], [/다이슨/g, "Dyson"],
+  [/엘지전자|엘지|LG전자/g, "LG"], [/보스/g, "Bose"], [/캐논/g, "Canon"], [/니콘/g, "Nikon"],
+  [/젠하이저/g, "Sennheiser"], [/로지텍/g, "Logitech"], [/필립스/g, "Philips"], [/샤오미/g, "Xiaomi"],
+];
+function resolveCartName(name) {
+  const direct = matchSnapshot(snapshot, name);
+  if (direct && direct.score >= MATCH_USABLE_SCORE && direct.item) return { item: direct.item, how: direct.how };
+  // 1) 한글 브랜드 → 스냅샷 영문 브랜드 보정 후 재시도 (예: "소니 ZV-E10 II" → "Sony ZV-E10 II")
+  let alt = String(name || "");
+  for (const [re, en] of CART_BRAND_SYNONYMS) alt = alt.replace(re, en);
+  if (alt !== name) {
+    const r2 = matchSnapshot(snapshot, alt);
+    if (r2 && r2.score >= MATCH_USABLE_SCORE && r2.item) return { item: r2.item, how: "synonym" };
+  }
+  // 2) 스토어 옵션 꼬리 제거 — 정규화한 스냅샷 상품명이 입력의 앞부분(prefix)인 가장 긴 단일 항목
+  //    (예: "다이슨 에어랩 멀티 스타일러 롱" → "다이슨 에어랩")
+  const nq = norm(name);
+  if (nq.length >= 6) {
+    const hits = [];
+    for (const it of Object.values(snapshot.items || {})) {
+      if (!it || it.kind !== "product" || isBrandEntry(it)) continue;
+      const nn = norm(it.name || "");
+      if (nn.length >= 6 && nn.length < nq.length && nq.startsWith(nn)) hits.push({ it, len: nn.length });
+    }
+    if (hits.length) {
+      hits.sort((a, b) => b.len - a.len);
+      return { item: hits[0].it, how: "prefix" };
+    }
+  }
+  return null;
+}
+
+/** /api/cart-resolve?names=줄1|줄2… → 확인 체크리스트의 상품명을 스냅샷 slug 로 매칭. */
+function handleCartResolve(url) {
+  const raw = url.searchParams.get("names") || "";
+  const list = raw.split(/[|\n]+/).map((x) => x.trim()).filter(Boolean).slice(0, CART_MAX);
+  const resolved = list.map((name) => {
+    const found = resolveCartName(name);
+    if (found && found.item) {
+      return { q: name, slug: found.item.slug, name: found.item.name, kind: found.item.kind, category: (found.item.category && found.item.category.name) || "", isBrand: isBrandEntry(found.item), how: found.how };
+    }
+    return { q: name, slug: null, name, kind: null };
+  });
+  return json({ ok: true, resolved }, 200, { "Cache-Control": "public, max-age=300" });
+}
+
 let _sitemapMemo = null;
 
 export default {
@@ -495,7 +634,13 @@ export default {
     const url = new URL(request.url);
     const method = request.method;
     if (method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS", "Access-Control-Allow-Headers": "If-None-Match" } });
+      return new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS", "Access-Control-Allow-Headers": "If-None-Match, Content-Type" } });
+    }
+    const rawPathEarly = url.pathname.replace(/\/+$/, "") || "/";
+    // v5.2: 장바구니 캡처 OCR API 는 POST 만 허용 (이미지 데이터는 이 요청 안에서만 쓰고 저장·로깅하지 않음).
+    if (rawPathEarly === "/api/cart-ocr") {
+      if (method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405, { Allow: "POST, OPTIONS" });
+      try { return await handleCartOcr(request, env); } catch { return json({ ok: false, error: "server_error" }, 500, { "Cache-Control": "no-store" }); }
     }
     if (method !== "GET" && method !== "HEAD") {
       return new Response("Method Not Allowed", { status: 405, headers: { Allow: "GET, HEAD, OPTIONS" } });
@@ -571,6 +716,10 @@ export default {
             unified: true, list_name: "내 목록", legacy_bookmark_store: "factbadge.v1", legacy_bookmark_field: "bookmarks", legacy_redirect: "/saved",
           },
           url_resolution: { timeout_ms: 4000, og_title: true, seller_slug_never_used: true },
+          cart_ocr: cartOcrStatus(env),
+          images: { fallback_map: "src/images-fallback.json", fallback_count: IMAGES_FALLBACK_COUNT, source: "Serper /shopping (KV price:v7) + /images 검증 보강" },
+          home_layout: { version: "v5.2-fixed-bento", locked: true, cards: ["duel", "reco", "rank", "rising", "mylist"], edit_localStorage_key: "factbadge.home.layout.v1", seo_fold: true },
+          scoring: { reco_and_list_shared_with_check: "checkFactScore", provisional_labelled: true, explore_grid_peers: "page items" },
           time: new Date().toISOString(),
         }, 200, { "Cache-Control": "public, max-age=0, s-maxage=60" });
       }
@@ -624,6 +773,14 @@ export default {
         const out = await buildFragments(request, env, ctx, url);
         if (!out) return json({ ok: false, error: "no_fragments" }, 404, { "Cache-Control": "no-store" });
         return json(out, 200, { "Cache-Control": "no-store" });
+      }
+
+      // ---- v5.2: 서버 렌더 추천/내 목록/순위 카드 + 장바구니 OCR 상품명 매칭 ----
+      if (rawPath === "/api/reco-card") {
+        return await buildRecoCard(env, url);
+      }
+      if (rawPath === "/api/cart-resolve") {
+        return handleCartResolve(url);
       }
 
       // ---- URL resolution diagnostics (og:title fetch, tracking removal) ----
@@ -686,7 +843,7 @@ export default {
 
       return await renderPage(request, env, ctx, url, rawPath);
     } catch (err) {
-      return html(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>잠시 오류가 났어요 | 팩트쇼핑</title><link rel="stylesheet" href="/styles.css?v=51"></head><body><main class="wrap page-wrap"><header class="page-head"><p class="eyebrow">500</p><h1>잠시 문제가 생겼어요.</h1><p class="lede">페이지를 다시 불러와 주세요.</p><p><a class="btn btn-ok" href="/">팩트쇼핑 홈</a></p></header></main></body></html>`, 500);
+      return html(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>잠시 오류가 났어요 | 팩트쇼핑</title><link rel="stylesheet" href="/styles.css?v=52"></head><body><main class="wrap page-wrap"><header class="page-head"><p class="eyebrow">500</p><h1>잠시 문제가 생겼어요.</h1><p class="lede">페이지를 다시 불러와 주세요.</p><p><a class="btn btn-ok" href="/">팩트쇼핑 홈</a></p></header></main></body></html>`, 500);
     }
   },
 };

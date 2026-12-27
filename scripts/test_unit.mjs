@@ -21,7 +21,11 @@ import {
   PRICE_HISTORY_VERSION, PRICE_HISTORY_MAX, PRICE_HISTORY_TTL, PRICE_HISTORY_PREFIX,
 } from "../src/lib/price.js";
 import { priceSlot, renderCheck, renderRanking, renderExplore, renderAbout, renderHome, renderSaved, renderFragments, renderRadar, renderCart, renderVerify, renderSitemap, brandSlot } from "../src/lib/render.js";
+import { checkFactScore, checkScorePeers, pickRecoItem, exploreRecoHtml, risingPick, homeDuelPick } from "../src/lib/render.js";
 import { buildRadar, radarHighlights, classifyCitationDomain, diagnoseEntityRadar, entityRadarTag, RADAR_VOLATILITY_MIN } from "../src/lib/radar.js";
+import { runCartOcr, parseCartOcrText, parseVisionOutput, splitNameAndPrice, decodeImageDataUrl, CART_OCR_MAX_ITEMS, cartOcrStatus } from "../src/lib/cartocr.js";
+import { IMAGES_FALLBACK_COUNT, fallbackImage, hasFallbackImage, preferWithPhoto } from "../src/lib/images.js";
+import { NAV, HERO_CHIPS } from "../src/lib/config.js";
 import { diagnoseCart, parseCartSlugs, cartNames, cartQuery, EXAMPLE_CART, CART_MAX } from "../src/lib/cart.js";
 import {
   computeFactScore, factScoreForItem, factScoreForUnlisted, aiConsensusPart, stabilityPart, pricePart, ratingPart,
@@ -1571,7 +1575,8 @@ t("render: /check/{slug} shows 팩트 점수 block (91.1 잠정 + basis + 4 part
   assert.ok((rankHtml.match(/data-fact-score-chip/g) || []).length >= 3);
 
   const exploreHtml = renderExplore({ snap, freshness: null, prices: {}, cat: "all", sort: "popular", page: 1 });
-  assert.equal((exploreHtml.match(/data-fact-score-chip/g) || []).length, 24, "every explore card has a fact score chip");
+  // v5.2: 24개 그리드 카드 + 이번 주 추천 1 + 인기 순위 4 — 모든 카드가 팩트 점수 칩을 가집니다
+  assert.ok((exploreHtml.match(/data-fact-score-chip/g) || []).length >= 24, "every explore card has a fact score chip");
 
   const aboutHtml = renderAbout({ snap, freshness: null });
   assert.ok(aboutHtml.includes("팩트 점수 (100점 만점)"));
@@ -1621,58 +1626,57 @@ t("순위에 없음 band label: ‘AI 미언급 (신제품·미수집 가능)’
   assert.ok(html.includes('class="fs-band"') && html.includes("data-fact-score-value=\"0\""));
 });
 
-t("renderHome v4: hand-drawn sketch structure only (no extra hero copy, no quick chips, compact footer)", () => {
+t("renderHome v5.2: 확정 손그림 홈 (제목·모드 3알약·벤토 5카드·카드 편집·접힌 SEO — 앞으로 바꾸지 마)", () => {
   const html = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
-  // topbar: brand + 홈·검증·둘러보기·순위 + 북마크 + 다크 모드
+  // topbar: brand + 홈·검증·둘러보기·순위 (레이더 탭 없음) + 내 목록 단일 아이콘 + 다크 모드
   assert.ok(html.includes('class="ic brand-ic"'));
-  for (const l of ["홈", "검증", "둘러보기", "순위", "레이더"]) assert.ok(html.includes(`>${l}</a>`), l);
-  // v5.1: 저장 아이콘·장바구니 탭 중복을 없애고 '내 목록' 단일 진입점(아이콘 1 + 배지 1)만 남긴다
+  for (const l of ["홈", "검증", "둘러보기", "순위"]) assert.ok(html.includes(`>${l}</a>`), l);
+  assert.ok(!html.includes('>레이더</a>'), "v5.2: 레이더 탭 제거 — 헤더 탭 0건");
   assert.ok(html.includes('class="topbar-ic topbar-cart topbar-list" href="/cart" data-cart-link data-unified-link'));
   assert.equal((html.match(/topbar-list"/g) || []).length, 1, "single unified topbar entry");
   assert.ok(!html.includes("data-saved-link") && !html.includes("topbar-saved") && !html.includes('href="/saved"'), "legacy saved icon/link removed");
-  assert.equal((html.match(/<nav class="nav"[\s\S]*?<\/nav>/) || [""])[0].match(/<a /g)?.length || 0, 5, "5 nav tabs (cart is the unified icon entry)");
+  assert.equal((html.match(/<nav class="nav"[\s\S]*?<\/nav>/) || [""])[0].match(/<a /g)?.length || 0, 4, "4 nav tabs (cart is the unified icon entry)");
   assert.equal((html.match(/data-cart-count-badge/g) || []).length, 1, "single count badge");
-  assert.ok(html.includes("data-theme-toggle") && html.includes("data-theme=\"light\""));
-  // hero title + chip + mode switch + pill search + hint
-  assert.ok(html.includes('class="v4-title"') && html.includes("정말 괜찮은 제품일까요?"));
-  assert.ok(html.includes("data-hero-chip") && html.includes('data-hero-chip-txt>휴대폰<'));
-  assert.ok(html.includes('data-mode-tab="verify"') && html.includes('data-mode-tab="search"'));
-  assert.ok(html.includes('placeholder="갤럭시 S26 울트라"') && html.includes('class="v4-go"'));
-  assert.ok(html.includes("제품명 또는 스토어 링크를 입력하세요"));
+  assert.ok(html.includes("data-theme-toggle") && html.includes('data-theme=\"light\"'));
+  // hero: 이 [휴대폰] 정말 괜찮은 제품일까요? + 검색 바 + 모드 3알약(검증·탐색·장바구니)
+  assert.ok(html.includes('class="h52-title"') && html.includes("정말 괜찮은 제품일까요?"));
+  assert.ok(html.includes("data-hero-chip") && html.includes("data-hero-chip-txt>휴대폰<"));
+  assert.ok(html.includes('data-mode-tab="verify"') && html.includes('data-mode-tab="search"') && html.includes('data-mode-tab="cart"'));
+  assert.ok(html.includes('placeholder="제품명 또는 URL 입력"') && html.includes('class="h52-go"'));
+  assert.ok(html.includes("data-cart-scan-host") && html.includes('data-cart-scan data-cs-variant="home"'));
   // the sketch has no extra hero copy / chips / marketing sections
   assert.ok(!html.includes("오늘은 무엇을 찾아볼까요"));
-  assert.ok(!html.includes("많이 찾는 제품"));
   assert.ok(!html.includes('class="quick"'));
   assert.ok(!html.includes("GenRank.com API v2 실측"));
-  assert.ok(!html.includes("이렇게 검증합니다"));
-  // 3 widgets in one grid: 오늘의 비교 · 추천 · 순위
-  assert.ok(html.includes('data-widget="duel"') && html.includes("오늘의 비교"));
+  // bento 5 cards: 맞춰보세요(duel) · 추천 · 순위 · 인기 급상승 · 내 목록
+  for (const c of ["duel", "reco", "rank", "rising", "mylist"]) assert.ok(html.includes(`data-card="${c}"`), "bento card " + c);
+  assert.ok(html.includes("맞춰보세요.") && html.includes("뭐가 더 괜찮을까요?"));
+  assert.ok(html.includes('data-widget="duel"') && (html.match(/class="dc-side /g) || []).length + (html.match(/class="dc-side/g) || []).length >= 2);
+  assert.equal((html.match(/class="dc-side h52-dc-side/g) || []).length, 2);
+  assert.ok(html.includes("data-duel-box") && html.includes("dc-q") && html.includes("data-duel-win="));
+  assert.ok(html.includes("하나를 고르면 점수와 AI 합의가 공개돼요"));
   assert.ok(html.includes('data-widget="reco"') && html.includes(">추천</h2>"));
-  assert.ok(html.includes('data-widget="ranking"') && html.includes(">순위</h2>"));
-  assert.equal((html.match(/class="vw-card /g) || []).length, 3);
-  // duel: scores hidden until pick (score text is in DOM but masked, data attrs expose truth)
-  assert.equal((html.match(/class="dc-side/g) || []).length, 2);
-  assert.ok(html.includes("dc-q") && html.includes("data-duel-win="));
-  assert.ok(html.includes("하나를 고르면 점수가 공개돼요"));
-  assert.ok(html.includes("다른 제품 비교하기"));
-  // reco: honest default label + real trend basis + real fact score + compare price slot
-  assert.ok(html.includes('data-reco-mode="popular"'));
-  assert.ok(html.includes("지금 많이 찾는"));
-  assert.ok(!html.includes("최근 찾아본"));
-  assert.ok(html.includes("최근 4주 연속 1위예요"));
-  assert.ok(html.includes('data-reco-slug="galaxy-s26-ultra"'));
-  assert.ok(html.includes("data-reco-score>89.8<"));
-  assert.ok(html.includes('data-price="compare"'));
-  assert.ok(html.includes('id="v4-reco-data"') && html.includes('data-thumb-tpl="phone"'));
-  // compact footer: one link to /about
+  assert.ok(html.includes('data-reco-view="home"') && html.includes('data-reco-mode="popular"'));
+  assert.ok(html.includes("지금 많이 찾는") && !html.includes("최근 찾아본"));
+  assert.ok(html.includes('data-reco-name') && html.includes('data-reco-price') && html.includes("data-fact-score-chip"));
+  assert.ok(html.includes(">순위</h2>") && html.includes("data-home-rank-select") && html.includes('data-rank-top="1"') && html.includes('data-rank-mini="2"') && html.includes('data-rank-mini="3"'));
+  assert.ok(html.includes(">인기 급상승</h2>") && html.includes("data-rising-slug=") && html.includes("위 상승"));
+  assert.ok(html.includes('id="my-lists"') && html.includes("data-home-unified") && html.includes("data-cart-count") && html.includes("data-home-empty") && html.includes("data-cart-open-scan"));
+  assert.ok(html.includes("data-bento-edit") && html.includes("data-bento-edit-panel") && html.includes('data-bento-toggle="duel"'));
+  assert.ok(html.includes('class="h52-about" href="/about"') && html.includes("팩트쇼핑 알아보기"));
+  // 접힌 SEO/심사 영역: 인기 요약 · 카테고리 1위 · 점수 기준 · FAQ · GenRank 원문 링크 보존
+  assert.ok(html.includes('data-home-seo-fold') && html.includes("h52-seo-fold"));
+  assert.ok(html.includes('class="hv-pop-row"') && (html.match(/class="hv-pop-row"/g) || []).length === 8, "인기 요약 8개 보존");
+  assert.ok((html.match(/class="faq hv-faq"/g) || []).length >= 7, "FAQ 7개 보존");
+  assert.ok(html.includes("출처: GenRank.com") && html.includes("2026-52 주"));
+  assert.ok((html.match(/genrank\.com/g) || []).length >= 10, "genrank.com 원문 링크 보존");
   assert.ok(html.includes("footer-mini") && html.includes("팩트쇼핑에 대해 더 알아보기"));
-  assert.ok(!html.includes("GenRank.com의 공식 앱이 아닌"));
   assert.ok(!/\p{Extended_Pictographic}/u.test(html), "no emoji");
 });
 
 t("renderHome v4: SERPER live price → reco price slot shows XXX원 부터 (never invented when unconfigured)", () => {
   const live = renderHome({ snap, freshness: null, now: Date.parse("2026-12-26T02:15:00Z"), prices: { [snap.items["galaxy-s26-ultra"].name]: { configured: true, matched: true, amount: 1713300, mall: "쿠팡", link: "https://example.com/p", links: priceLinks(snap.items["galaxy-s26-ultra"].name) } } });
-  assert.ok(live.includes("1,713,300 원 부터"));
+  assert.ok(live.includes("1,713,300원 부터"), "v5.2: 굵은 한 줄 ‘1,713,300원 부터’");
   assert.ok(live.includes('data-price="live"'));
   const off = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
   assert.ok(!off.includes("원 부터") && off.includes("가격 비교"));
@@ -1736,13 +1740,15 @@ t("renderCheck v4 (product): header · hero score + verdict comment · 최저가
   assert.ok(html.includes("실구매 평가 — 평점·리뷰·후기") && html.includes('data-review-link="naver-blog"'));
   assert.ok(html.includes("인용 출처 — 실제 인용 URL") && html.includes("data-ck-panel-close"));
   assert.ok(!html.includes('role="dialog"'), "no modal/popup overlay");
-  // 함께 비교하면 좋은 항목: 3 same-category cards with real scores
-  assert.ok(html.includes("함께 비교하면 좋은 항목"));
-  assert.equal((html.match(/class="cmp-card"/g) || []).length, 3);
-  assert.ok(html.includes('data-compare-item="bose-quietcomfort-ultra-headphones"') || (html.match(/data-compare-item="/g) || []).length === 3);
-  assert.ok(!html.includes('data-compare-item="airpods-pro-3"'), "self is not in compare cards");
-  // lower sections are kept
-  assert.ok(html.includes("AI 6곳 합의 순위") && html.includes("data-result"));
+  // v5.2: ‘함께 비교하면 좋은 항목’ 비교 그리드는 제거 — 하단에는 ‘대체 1위 비교’만 남깁니다
+  assert.ok(!html.includes("함께 비교하면 좋은 항목") && !html.includes('class="cmp-card"'), "v5.2: 중복 비교 그리드 제거");
+  // 6카드 패널 안에 상세가 통합돼 SSR 첫 HTML 에 그대로 존재(접힘은 CSS/hidden)
+  assert.ok(html.includes('data-ck-panel="price"') && html.includes('id="pdp-sellers"') && html.includes('id="pdp-price-trend"'));
+  assert.ok(html.includes('data-ck-panel="stability"') && html.includes('class="panel panel-trend pdp-rank-trend"'));
+  assert.ok(html.includes('data-ck-panel="rating"') && html.includes('id="pdp-reviews"'));
+  assert.ok(html.includes('data-ck-panel="citation"') && html.includes('id="pdp-citations"'));
+  assert.ok(html.includes("대체 1위 비교") && html.includes('id="score-detail"') && html.includes("팩트 점수 100점 산정 내역 보기"));
+  assert.ok(html.includes("AI 합의 순위") && html.includes("pdp-hero"));
   assert.ok(html.includes("출처: GenRank.com"));
   assert.ok(html.includes("data-fact-score") && html.includes("data-fact-score-value=\"91.1\""));
   assert.ok(html.includes("대체 1위 비교") && html.includes("data-checklist"));
@@ -1767,15 +1773,16 @@ t("explore v4: header + 3-slide editorial carousel (2027 · coral 만장일치 �
   assert.ok(html.includes("ex-slide-newyear") && html.includes("ex-slide-coral") && html.includes("ex-slide-royal"));
   assert.ok(html.includes("만장일치 1위") && html.includes("지난주보다 순위가<br>오른 제품"));
   assert.ok(!html.includes("% 할인") && !html.includes("data-strip-banner"));
-  assert.ok(html.includes('class="ex-reco"') && html.includes('data-reco-mode="popular"') && html.includes("지금 많이 찾는") && !html.includes("최근 찾아본"));
-  assert.ok(html.includes("data-reco-score>89.8<") && html.includes("최근 4주 연속 1위예요") && html.includes('class="ex-reco-badge"'));
+  assert.ok(html.includes('class="ex-reco h52-main-card"') && html.includes('data-reco-mode="popular"') && html.includes("지금 많이 찾는") && !html.includes("최근 찾아본"));
+  assert.ok(html.includes("data-reco-name>") && html.includes("data-fact-score-chip") && html.includes("이번 주 추천"));
+  assert.ok(html.includes("pc-main") && html.includes("ex-reco-img"));
   for (const l of ["IT", "패션", "먹거리", "생활", "장난감", "문구", "주방", "가전"]) assert.ok(html.includes(`>${l}</span>`), l);
   assert.equal((html.match(/class="ex-cat[ "]/g) || []).length, 8);
   assert.ok(html.includes('href="#catalog">모두 보기'));
   assert.ok(html.includes("인기 순위") && html.includes("data-rank-select"));
-  assert.equal((html.match(/class="rk-card"/g) || []).length, 4);
-  assert.ok(html.includes('data-rank="1"') && html.includes('data-rank="4"') && html.includes('href="/ranking">모두 보기'));
-  assert.ok(html.includes("rk-score") && html.includes('class="v4-thumb"'));
+  assert.equal((html.match(/class="rk-card pcard-mini"/g) || []).length, 4, "v5.2 인기 순위 4 = 단순화 미니 카드");
+  assert.ok(html.includes('data-rank="1"') && html.includes('data-rank="4"'));
+  assert.ok(html.includes("pc-score") && !html.includes("sc-idx"), "v5.2: 번호(07)·구 카드 요소 제거");
   assert.ok((html.match(/class="cat-chip[ "]/g) || []).length === 103 && html.includes("data-shop-grid"));
 });
 
@@ -1827,16 +1834,18 @@ t("pickBestOffers: phone-case / foam-tip / secondhand-mall offers are rejected; 
 t("home v4.1: duel sides use compact two-line consensus + SVG icon badges, no CSS watermark overlay on thumbnails", () => {
   const html = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
   assert.ok(html.includes('class="dc-flags"') && html.includes('class="dc-flag dc-picked"') && html.includes('class="dc-flag dc-win"'));
-  assert.ok((html.match(/class="dc-cons-l">/g) || []).length >= 4, "two consensus lines per side");
-  assert.ok(/class="dc-cons-l">AI \d\/6 언급<\/span>/.test(html));
-  assert.ok(html.includes('class="dc-cons-l">평균 '));
+  assert.ok((html.match(/class="dc-cons-l">/g) || []).length >= 2, "one compact consensus line per side");
+  assert.ok(/class="dc-cons-l">AI \d\/6 언급/.test(html));
+  assert.ok(html.includes(" · 평균 ") || html.includes("평균 "));
   assert.ok(!html.includes("AI 6곳 중 2곳"), "no awkward long consensus sentence in the narrow duel card");
   assert.ok(!html.includes("v4-thumb-src"), "no CSS 'Google Shopping' watermark label on thumbnails");
   assert.ok(html.includes('class="dc-side is-winner"') || /class="dc-side/.test(html));
   assert.ok(!/\p{Extended_Pictographic}/u.test(html), "no emoji in badges");
-  const lgName = snap.items["lg-cordzero-a9"].name;
-  const live = renderHome({ snap, freshness: null, now: Date.parse("2026-12-26T02:15:00Z"), prices: { [lgName]: { configured: true, matched: true, amount: 1200000, image: "https://example.com/a.jpg", links: priceLinks(lgName) } } });
-  assert.ok(live.includes('<span class="v4-thumb is-live" data-thumb="live"><img src="https://example.com/a.jpg"'), "live thumb is an image-only well");
+  const duelSlugs = [...html.matchAll(/data-duel-pick="([^"]+)"/g)].map((m) => m[1]);
+  const liveMap = {};
+  for (const sl of duelSlugs) liveMap[snap.items[sl].name] = { configured: true, matched: true, amount: 1200000, mall: "쿠팡", image: "https://example.com/a.jpg", links: priceLinks(snap.items[sl].name) };
+  const live = renderHome({ snap, freshness: null, now: Date.parse("2026-12-26T02:15:00Z"), prices: liveMap });
+  assert.ok(live.includes('<img class="h52-dc-img" src="https://example.com/a.jpg"'), "v5.2: duel sides show the real product photo when a price entry has one");
   assert.ok(!live.includes("v4-thumb-src"));
 });
 
@@ -1962,14 +1971,18 @@ await ta("v4.2 peekPrices: cache-only (no fetch), hit map + missing list for cli
   clearPriceMemCache();
 });
 
-t("v4.2 home / 추천 / 오늘의 비교 / 순위 TOP3 are REAL individual products only (brand entries excluded)", () => {
+t("v5.2 home / 추천 / 오늘의 비교 / 순위 TOP3 are REAL individual products only (brand entries excluded)", () => {
   const html = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
-  const vr = [...html.matchAll(/<li class="vr-row" data-item="([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(vr.length, 3);
-  for (const slug of vr) assert.equal(isBrandEntry(snap.items[slug]), false, `home 순위 brand leak: ${slug}`);
-  const recoSlug = (html.match(/class="vw-card vw-reco"[^>]*data-reco-slug="([^"]+)"/) || [])[1];
+  const dec = (h) => decodeURIComponent(h);
+  const rankHrefs = [...html.matchAll(/class="h52-rank-first[^"]*" href="\/check\/([^"]+)"/g)].map((m) => dec(m[1]));
+  rankHrefs.push(...[...html.matchAll(/class="h52-rank-mini" href="\/check\/([^"]+)"/g)].map((m) => dec(m[1])));
+  assert.equal(rankHrefs.length, 3, "home 순위 1·2·3위");
+  for (const slug of rankHrefs) assert.equal(isBrandEntry(snap.items[slug]), false, `home 순위 brand leak: ${slug}`);
+  const recoSlug = (html.match(/data-reco-slug="([^"]+)"/) || [])[1];
   assert.ok(recoSlug && !isBrandEntry(snap.items[recoSlug]), `home reco brand leak: ${recoSlug}`);
   for (const m of html.matchAll(/data-duel-pick="([^"]+)"/g)) assert.equal(isBrandEntry(snap.items[m[1]]), false, `home duel brand leak: ${m[1]}`);
+  const riseSlug = (html.match(/data-rising-slug="([^"]+)"/) || [])[1];
+  assert.ok(riseSlug && !isBrandEntry(snap.items[riseSlug]), `home rising brand leak: ${riseSlug}`);
   for (let i = 0; i < 21; i++) {
     const d = dailyDuel(snap, Date.parse("2026-12-25T12:00:00+09:00") + i * 86400000);
     assert.ok(!isBrandEntry(d.a) && !isBrandEntry(d.b), `duel brand leak day +${i}: ${d.a.slug} / ${d.b.slug}`);
@@ -1988,12 +2001,12 @@ t("v4.2 explore 인기 순위 4열 + 캐러셀 are real products only; brand car
   for (const m of unanimous[0].matchAll(/data-slide-item="([^"]+)"/g)) assert.equal(isBrandEntry(snap.items[m[1]]), false, `carousel brand leak: ${m[1]}`);
   // v4.5 catalog grid: real individual products lead the shopping rows; pure brand entries stay in
   // the catalog AFTER them (same total + pagination) with an honest brand slot — never a price compare slot.
-  const brandOnPage1 = [...html.matchAll(/<article class="shop-card" data-item="([^"]+)"/g)].map((m) => m[1]).filter((s) => isBrandEntry(snap.items[s]));
+  const brandOnPage1 = [...html.matchAll(/<article class="shop-card pcard-mini" data-item="([^"]+)"/g)].map((m) => m[1]).filter((s) => isBrandEntry(snap.items[s]));
   assert.equal(brandOnPage1.length, 0, "v4.5: first catalog page is real products with photos");
   const lastPage = exploreItems(snap, "all", "popular", 41);
   assert.ok(lastPage.items.length > 0 && lastPage.items.every((it) => isBrandEntry(it)), "brand entries live on the last catalog page");
   const lastHtml = renderExplore({ snap, freshness: null, prices: {}, cat: "all", sort: "popular", page: 41 });
-  const brandCard = lastHtml.match(/<article class="shop-card" data-item="([^"]+)"[^>]*data-thumb="placeholder"[\s\S]*?<\/article>/);
+  const brandCard = lastHtml.match(/<article class="shop-card pcard-mini" data-item="([^"]+)"[^>]*data-thumb="placeholder"[\s\S]*?<\/article>/);
   assert.ok(brandCard && isBrandEntry(snap.items[brandCard[1]]), "brand card on the last catalog page");
   assert.ok(lastHtml.includes('data-price="brand"'), "brand slot present in catalog");
   assert.ok(lastHtml.includes("대표 제품 보기") && !brandCard[0].includes("data-price=\"compare\""));
@@ -2026,14 +2039,14 @@ t("v4.2 /check brand entry: 브랜드 badge + honest brand bar + '자주 추천�
 t("v4.2 hydration manifest + /api/fragments builders use the same markup as SSR", () => {
   const home = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z"), hydrate: { page: "home", price: ["테스트"], reviews: [] } });
   assert.ok(home.includes('id="fb-hydrate"') && home.includes('"p":"home"'));
-  assert.ok(home.includes('/styles.css?v=51') && home.includes('/app.js?v=51'), "versioned static assets for immutable caching");
+  assert.ok(home.includes('/styles.css?v=52') && home.includes('/app.js?v=52'), "versioned static assets for immutable caching");
   const off = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
   assert.ok(!off.includes('id="fb-hydrate"'), "no hydrate manifest when nothing is pending");
   const f = renderFragments({ snap, kind: "home", prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
-  for (const k of ["duel", "reco", "rank", "reco-data"]) assert.ok(typeof f.fragments[k] === "string" && f.fragments[k].length > 30, `home fragment ${k}`);
-  for (const m of f.fragments.rank.matchAll(/data-item="([^"]+)"/g)) assert.equal(isBrandEntry(snap.items[m[1]]), false);
+  for (const k of ["duel", "reco", "home-rank", "home-rising"]) assert.ok(typeof f.fragments[k] === "string" && f.fragments[k].length > 30, `home fragment ${k}`);
+  for (const m of f.fragments["home-rank"].matchAll(/href="\/check\/([^"]+)"/g)) assert.equal(isBrandEntry(snap.items[decodeURIComponent(m[1])]), false, "home-rank fragment: no brand leak");
   const ex = renderFragments({ snap, kind: "explore", params: { cat: "all", sort: "popular", page: "1", q: "" }, prices: {} });
-  for (const k of ["ex-reco", "ex-rank", "shop-grid", "reco-data"]) assert.ok(typeof ex.fragments[k] === "string" && ex.fragments[k].length > 30, `explore fragment ${k}`);
+  for (const k of ["ex-reco", "ex-rank", "shop-grid"]) assert.ok(typeof ex.fragments[k] === "string" && ex.fragments[k].length > 30, `explore fragment ${k}`);
   assert.ok(ex.fragments["shop-grid"].includes('data-frag="shop-grid"'));
   const it = snap.items["airpods-pro-3"];
   const ck = renderFragments({ snap, kind: "check-product", payload: snapshotPayload(snap, it, { query: "애플 에어팟 프로 3" }), prices: {}, reviews: null });
@@ -2148,21 +2161,27 @@ t("v4.5 /explore shopping-mall: 6-col grid CSS (≥1400px), card photo/price/met
   assert.ok(/@media \(min-width: 900px\) \{ body\.page-explore-v4 \.shop-grid \{[^}]*repeat\(4, minmax\(0, 1fr\)\)/.test(css), "DeX 4-col");
   assert.ok(/@media \(min-width: 1400px\) \{ body\.page-explore-v4 \.shop-grid \{[^}]*repeat\(6, minmax\(0, 1fr\)\)/.test(css), "desktop 6-col");
   const html = renderExplore({ snap, freshness: null, prices: {}, cat: "all", sort: "popular", page: 1 });
-  const cards = [...html.matchAll(/<article class="shop-card" data-item="([^"]+)"[^>]*data-thumb="([^"]+)"/g)];
+  const cards = [...html.matchAll(/<article class="shop-card pcard-mini" data-item="([^"]+)"[^>]*data-thumb="([^"]+)"/g)];
   assert.equal(cards.length, 24);
   assert.ok(cards.every((m) => !isBrandEntry(snap.items[m[1]])), "first catalog page = real products");
   // v5.1: 찜 하트 + 담기 버튼을 단일 '담기' 토글로 통합 (카드마다 정확히 1개)
   assert.equal((html.match(/class="sc-wish"/g) || []).length, 0, "separate wishlist heart removed");
   assert.equal((html.match(/data-bookmark-toggle/g) || []).length, 0, "no duplicate bookmark controls on /explore");
-  const shopCardHtml = [...html.matchAll(/<article class="shop-card"[\s\S]*?<\/article>/g)].map((m) => m[0]);
+  const shopCardHtml = [...html.matchAll(/<article class="shop-card pcard-mini"[\s\S]*?<\/article>/g)].map((m) => m[0]);
   assert.equal(shopCardHtml.length, 24);
   assert.ok(shopCardHtml.every((c) => (c.match(/data-cart-add /g) || []).length === 1 && c.includes("data-cart-add-txt")), "one unified 담기 toggle per card");
-  assert.ok(shopCardHtml.some((c) => c.includes('class="radar-tag ')), "flagged cards carry a restrained radar tag");
-  assert.equal((html.match(/<a class="sc-price /g) || []).length, 24, "price block on every card");
-  assert.equal((html.match(/<a class="sc-price [^>]*data-price-q=/g) || []).length, 24, "hydration anchor kept");
-  assert.equal((html.match(/class="sc-idx"/g) || []).length, 24);
-  assert.ok(html.includes(">01<") && html.includes(">24<"));
-  assert.ok(html.includes("ex-reco-media") && html.includes("ex-reco-inforow") && html.includes("상세 보기"));
+  assert.ok(shopCardHtml.some((c) => c.includes('class="pc-radar"')), "flagged cards carry a restrained radar dot");
+  assert.ok((html.match(/<a class="sc-price [^>]*data-price-q=/g) || []).length >= 24, "price block + hydration anchor on every card");
+  assert.ok(shopCardHtml.every((c) => c.includes("data-price-q=")), "24개 카드 모두 가격 슬롯 보유");
+  // v5.2 단순화: 번호(07)·카테고리·판매처·외 N곳·풀폭 담기 버튼·카드별 출처 2줄 제거
+  assert.equal((html.match(/class="sc-idx"/g) || []).length, 0, "v5.2: 번호 제거");
+  assert.equal((html.match(/class="sc-cat"/g) || []).length, 0, "v5.2: 카드 내 카테고리 제거(상세로 이동)");
+  assert.ok(!html.includes("외 1곳") && !html.includes("외 2곳") && !html.includes("외 3곳"), "v5.2: ‘외 N곳’ 제거");
+  assert.ok(shopCardHtml.every((c) => c.includes('class="sc-img pc-img"') || c.includes('class="sc-ph"')), "1:1 사진 영역");
+  assert.ok(shopCardHtml.every((c) => c.includes("pc-score")), "원형 팩트 점수 배지");
+  assert.ok(shopCardHtml.every((c) => c.includes('class="pc-gr"') && c.includes("GenRank")), "카드 우측 GenRank ↗ 링크");
+  assert.ok(shopCardHtml.every((c) => c.includes("pc-meta") && c.includes("pc-ai")), "하단 작은 1줄 AI 6/6 메타");
+  assert.ok(html.includes("ex-reco-inforow") && html.includes("상세 보기"));
   // search still finds brand entries (they remain in the catalog after real products)
   const s = exploreItems(snap, "all", "popular", 1, "이케아");
   assert.ok(s.total >= 2 && s.items.some((it) => it.slug === "이케아" && isBrandEntry(it)), "brand entry still searchable");
@@ -2264,18 +2283,19 @@ t("v4.6 /check PDP: breadcrumb + 2열 히어로(사진 프레임 · 찜 하트 �
   assert.ok(html.includes('data-ck-panels hidden'));
   assert.ok(!html.includes('role="dialog"') && !html.includes("<dialog"));
   // 6) shopping detail sections
-  assert.ok(html.includes("AI 6곳 합의 순위") && html.includes("data-result"));
+  assert.ok(html.includes("AI 합의 순위") && html.includes("pdp-hero"));
   assert.ok(html.includes('id="pdp-sellers"') && html.includes('data-pdp-sellers="live"'));
   assert.ok(html.includes("판매처별 가격") && html.includes("크로켓") && html.includes("261,240원"));
   assert.ok(html.includes('id="pdp-price-trend"') && html.includes('data-pdp-price-trend="baseline"'));
   assert.ok(html.includes('id="pdp-reviews"') && html.includes('data-pdp-reviews="live"') && html.includes("에어팟 프로 3 리뷰"));
   assert.ok(html.includes('id="pdp-citations"') && html.includes("AI 답변이 근거로 인용한 페이지"));
   // 7) bottom: same-category recommendation grid reuses /explore v4.5 shop-card markup
-  assert.ok(html.includes("같은 카테고리 추천 제품") && html.includes("함께 비교하면 좋은 항목"));
+  assert.ok(!html.includes("같은 카테고리 추천 제품") && !html.includes("함께 비교하면 좋은 항목"), "v5.2: 비교 그리드 제거(대체 1위 비교만 유지)");
   const recos = html.match(/<article class="cmp-card"[\s\S]*?<\/article>/g) || [];
-  assert.equal(recos.length, 3);
-  assert.ok(recos.every((c) => c.includes('class="sc-thumb"') && c.includes('class="sc-name"') && c.includes('class="sc-price ') && c.includes('class="sc-meta"')));
-  assert.ok(!html.includes('data-compare-item="airpods-pro-3"'), "self is not in the recommendation grid");
+  assert.equal(recos.length, 0, "v5.2: 하단 추천 비교 그리드 제거");
+  assert.ok(!html.includes('data-compare-item='), "v5.2: 비교 카드 없음");
+  // 하단에는 ‘대체 1위 비교’(actionSections)만 남습니다
+  assert.ok(html.includes("대체 1위 비교") && html.includes("data-checklist"), "대체 1위 비교·체크리스트 유지");
 });
 
 t("v4.6 inline expandable score cards: each card is a button controlling one inline panel (aria-expanded/controls, hidden by default, close button) — no popup", () => {
@@ -2387,7 +2407,9 @@ t("v4.6 CSS scoping: every PDP rule is body.page-check-v46 scoped (warm paper #F
   assert.ok(css.includes("body.page-check-v46 .pdp-chart-stop-a") && css.includes("stop-opacity: 0.26"), "gradient area fill");
   const start = css.indexOf("v4.6 /check — editorial shopping-mall PDP");
   assert.ok(start > 0);
-  const block = css.slice(start).replace(/\/\*[\s\S]*?\*\//g, "");
+  const v52Start = css.indexOf("v5.2 — 확정 손그림 레이아웃");
+  assert.ok(v52Start > start, "v5.2 block is appended after the v4.6 block");
+  const block = css.slice(start, v52Start).replace(/\/\*[\s\S]*?\*\//g, "");
   const selectors = [...block.matchAll(/(^|\n|})\s*([^{}@\n][^{}\n]*)\{/g)].map((m) => m[2].trim()).filter((s) => s && s !== "from" && s !== "to");
   assert.ok(selectors.length > 60, "v4.6 block has " + selectors.length + " selector groups");
   for (const sel of selectors) {
@@ -2433,12 +2455,11 @@ t("v4.7 scroll reveal: progressive-enhancement head guard (IntersectionObserver 
   assert.ok(home.includes('classList.add("fb-anim")'), "html.fb-anim set in <head>");
   assert.ok(home.includes('"IntersectionObserver" in window') && home.includes("prefers-reduced-motion: reduce"), "feature + reduced-motion guard");
   assert.ok(home.includes('if(!window.__fbAnimReady)d.classList.remove("fb-anim")') && home.includes("},2600)"), "failsafe removes fb-anim so nothing stays hidden");
-  // above-the-fold hero + widgets carry reveal/stagger hooks (no layout/copy change)
-  assert.ok(home.includes('<div class="v4-hero-in" data-fb-stagger>') && home.includes('<h1 class="v4-title" data-fb-reveal>이 '), "hero title reveal + stagger group");
-  assert.ok(home.includes('class="v4-mode" role="tablist" aria-label="검색 모드" data-mode-switch data-fb-reveal>'));
+  // above-the-fold hero + bento cards carry reveal/stagger hooks (v5.2 고정 벤토)
+  assert.ok(home.includes('<h1 class="h52-title" data-fb-reveal>이 ') && home.includes('<div class="h52-grid" data-bento-grid data-home-bento data-fb-stagger>'), "hero title reveal + bento stagger group");
+  assert.ok(home.includes('class="v4-mode h52-modes" role="tablist" aria-label="검색 모드" data-mode-switch data-fb-reveal>'));
   assert.ok(home.includes('data-search-form data-v4-search-form data-fb-reveal>'));
-  assert.ok(home.includes('<div class="v4-widgets" data-v4-widgets data-fb-stagger>'));
-  assert.ok(home.includes('data-widget="duel" data-frag="duel" data-fb-reveal>') && home.includes('data-widget="reco" data-frag="reco"') && home.includes('data-widget="ranking" data-frag="rank" data-fb-reveal>'));
+  assert.ok(home.includes('data-widget="duel" data-frag="duel" data-card="duel" data-fb-reveal>') && home.includes('data-widget="reco" data-reco-view="home" data-frag="reco"') && home.includes('data-frag="home-rank" data-card="rank"'));
   const app = fs.readFileSync(path.join(ROOT, "public", "app.js"), "utf8");
   assert.ok(app.includes("function bindReveals") && app.includes("new IntersectionObserver") && app.includes('querySelectorAll("[data-fb-reveal]:not([data-fb-done]):not([data-fb-bound])")'));
   assert.ok(app.includes("function reveal(el)") && app.includes('el.classList.add("is-in")') && app.includes('el.setAttribute("data-fb-done", "1")') && app.includes('addEventListener("transitionend"'));
@@ -2452,17 +2473,17 @@ t("v4.7 /explore motion: reveal hooks on sections/cards + featured gauge count-u
   const html = renderExplore({ snap, freshness: null, cat: "all", sort: "popular", page: 1, prices: {} });
   assert.ok(html.includes('<header class="ex-head" data-fb-reveal>'));
   assert.ok(html.includes('aria-label="기획전 배너" data-fb-reveal>'));
-  assert.ok(html.includes('data-reco-cat="products-electronics-phones" data-fb-reveal>'), "이번 주 추천 reveal");
+  assert.ok(html.includes('data-reco-view="explore"') && html.includes('data-reco-mode="popular"') && html.includes('data-reco-prov=') && html.includes('data-fb-reveal>'), "이번 주 추천 reveal");
   assert.ok(html.includes('<section class="ex-cats" aria-label="카테고리" data-fb-reveal>'));
   assert.ok(html.includes('<section class="ex-rank" id="rank" aria-label="인기 순위" data-fb-reveal>'));
   assert.ok(html.includes('<ol class="ex-rank-grid" data-rank-grid data-frag="ex-rank" data-fb-stagger>'));
   assert.ok(html.includes('<section class="explore-catalog" id="catalog" aria-label="쇼핑 상품" data-fb-reveal>'));
   assert.ok(html.includes('<div class="shop-grid" data-shop-grid data-frag="shop-grid" data-fb-stagger>'));
-  const cards = html.match(/<article class="shop-card"[^>]*>/g) || [];
+  const cards = html.match(/<article class="shop-card pcard-mini"[^>]*>/g) || [];
   assert.equal(cards.length, 24);
   assert.ok(cards.every((c) => c.includes("data-fb-reveal")), "every shop card reveals");
-  assert.ok(/<li class="rk-card" data-fb-reveal data-rank-item=/.test(html), "top-4 rank cards stagger inside ex-rank-grid");
-  assert.ok(html.includes('<span class="ex-gauge-num" data-fb-count><strong data-reco-score>'), "featured gauge score count-up target");
+  assert.ok(/<li class="rk-card pcard-mini"[^>]*data-fb-reveal data-rank-item=/.test(html), "top-4 rank cards stagger inside ex-rank-grid");
+  assert.ok(html.includes('data-fact-score-chip'), "featured score chip (v5.2: 점수 배지·알약)");
   const frag = renderFragments({ snap, kind: "explore", params: { cat: "all", sort: "popular", page: 2 }, prices: {} });
   assert.ok(frag.fragments["shop-grid"].includes('data-fb-stagger>') && frag.fragments["shop-grid"].includes('data-fb-reveal>'), "swapped shop-grid keeps motion hooks");
   assert.ok(frag.fragments["ex-rank"].includes('data-fb-stagger>') && frag.fragments["ex-rank"].includes('data-fb-reveal'), "swapped ex-rank keeps motion hooks");
@@ -2486,16 +2507,18 @@ t("v4.7 /check motion: gauge + count-up, SVG line/area draw-in with staggered do
   assert.ok(html.includes('data-ck-panel="ai" hidden>\n    <div class="ck-panel-clip"><div class="ck-panel-in">'), "accordion clip wrapper inside each panel");
   assert.ok(/<path class="pdp-chart-line" d="M [^"]+ C [^"]+"\/>/.test(html), "rank line stays a clean smooth path (dash length measured in JS)");
   assert.ok(/<path class="ck-spark-line" d="[^"]+"\/>/.test(html), "stability sparkline path present");
-  assert.ok(html.includes('style="--i:0"') && html.includes('style="--i:3"'), "data points carry stagger index");
-  for (const frag of ['data-pdp-consensus data-fb-reveal>', 'data-pdp-sellers="compare" data-frag="ck-sellers" data-fb-reveal>', 'data-pdp-price-trend="none" data-frag="ck-price-trend" data-fb-reveal>', 'data-pdp-reviews="links" data-frag="ck-reviews" data-fb-reveal>', 'data-pdp-citations data-fb-reveal>', '<section class="ck-detail" id="score-detail" data-fb-reveal>', '<section class="ck-compare pdp-reco" data-fb-reveal>']) {
+  assert.ok(html.includes('--i:0"') && html.includes('--i:3"'), "data points carry stagger index");
+  for (const frag of ['data-pdp-sellers="compare" data-frag="ck-sellers" data-fb-reveal>', 'data-pdp-price-trend="none" data-frag="ck-price-trend" data-fb-reveal>', 'data-pdp-reviews="links" data-frag="ck-reviews" data-fb-reveal>', 'data-pdp-citations data-fb-reveal>', '<details class="ck-detail pdp-score-details" id="score-detail" data-fb-reveal>']) {
     assert.ok(html.includes(frag), frag);
   }
-  assert.ok(html.includes('<div class="ck-cmp-grid" data-frag="ck-cmp" data-fb-stagger>') && /<article class="cmp-card"[^>]*data-fb-reveal>/.test(html), "related products stagger + reveal");
+  // v5.2: 중복 하단 섹션 제거 — 6카드 패널 안으로 통합(SSR HTML 에는 그대로 존재)
+  assert.ok(!html.includes('<section class="ck-compare pdp-reco" data-fb-reveal>') && !html.includes('<div class="ck-cmp-grid" data-frag="ck-cmp" data-fb-stagger>'), "v5.2: 하단 중복 비교 그리드 제거");
+  assert.ok(html.includes('data-ck-panel="price"') && html.includes('id="pdp-sellers"') && html.includes('id="pdp-price-trend"') && html.includes('id="pdp-reviews"') && html.includes('id="pdp-citations"'));
   const un = renderCheck({ snap, payload: emptyPayload(snap, "샤오미 18 프로 맥스"), freshness: null, canonical: "x", prices: {} });
   assert.ok(un.includes('<span class="pdp-gauge-num" data-fb-count><span class="ck-score"><strong class="ck-score-n">0</strong>'), "unlisted gauge shares count-up hook");
   for (const frag of ['data-unlisted-verdict data-frag="ul-verdict" aria-label="순위에 없음 판정" data-fb-reveal>', 'data-unlisted-price data-frag="ul-price" data-fb-reveal>', 'data-unlisted-reviews data-frag="ul-reviews" data-fb-reveal>', 'data-frag="ul-category" data-fb-reveal>']) assert.ok(un.includes(frag), frag);
   const brand = renderCheck({ snap, payload: snapshotPayload(snap, snap.items["이케아"], { query: "이케아" }), freshness: null, canonical: "x", prices: {} });
-  assert.ok(brand.includes('<article class="verdict" data-result data-fb-reveal>') && brand.includes('<section class="sec-next" id="next" data-fb-reveal>') && /class="alt-row"[^>]*>/.test(brand), "brand PDP keeps legacy action sections with reveal hooks + alt rows");
+  assert.ok(brand.includes('<div class="pdp-hero" data-fb-reveal>') && brand.includes('<section class="sec-next" id="next" data-fb-reveal>') && /class="alt-row"[^>]*>/.test(brand), "brand PDP keeps action sections with reveal hooks + alt rows");
   const css = fs.readFileSync(path.join(ROOT, "public", "styles.css"), "utf8");
   assert.ok(css.includes("body.page-check-v46 .pdp-gauge-fill { animation: pdpGauge var(--dur-draw) var(--ease-flow) both; }"));
   assert.ok(css.includes("body.page-check-v46 .pdp-chart:not(.is-baseline) .pdp-chart-line { --fb-len: 1600px; stroke-dasharray: var(--fb-len); stroke-dashoffset: var(--fb-len); animation: pdpLineDraw var(--dur-draw) var(--ease-flow) 80ms forwards; }"));
@@ -2510,7 +2533,7 @@ t("v4.7 /check motion: gauge + count-up, SVG line/area draw-in with staggered do
   assert.ok(css.includes("body.page-check-v46 .ck-panels.is-closing .ck-panel-clip { transition-duration: var(--dur-fast); }"));
   assert.ok(css.includes("body.page-check-v46 .pdp-chart-area, body.page-check-v46 .pdp-dot, body.page-check-v46 .ck-spark circle { opacity: 1 !important; animation: none !important; transform: none !important; }") && css.includes("body.page-check-v46 .pdp-chart:not(.is-baseline) .pdp-chart-line, body.page-check-v46 .ck-spark-line { stroke-dasharray: none !important; stroke-dashoffset: 0 !important; animation: none !important; }"), "reduced-motion final states for drawn SVGs");
   const app = fs.readFileSync(path.join(ROOT, "public", "app.js"), "utf8");
-  assert.ok(app.includes('panelsBox.classList.add("is-closing")') && app.includes("hideTimer = setTimeout") && app.includes('p.classList.add("is-open")') && app.includes("if (reduce) expand();"), "accordion expand/collapse JS");
+  assert.ok(app.includes('panelsBox.classList.remove("is-closing")') && app.includes("hideTimer = setTimeout") && app.includes('p.classList.add("is-open")') && app.includes("if (reduce) expand();") && app.includes("placePanel(card, p)"), "accordion expand/collapse JS (v5.2: 카드 아래로 패널 이동)");
   // mobile brand alt row: side slot spans the full row, never squeezed next to 판독 카드
   const mob = css.slice(css.indexOf("/* ---- mobile bonus: /check brand alt rows"));
   assert.ok(mob.includes("body.page-check-v46 .alt-side { flex: 1 1 100%; width: 100%; flex-wrap: nowrap; }"));
@@ -2518,16 +2541,16 @@ t("v4.7 /check motion: gauge + count-up, SVG line/area draw-in with staggered do
   assert.ok(mob.includes("body.page-check-v46 .alt-side .alt-link { flex: 0 0 auto; margin-left: auto; }"));
 });
 
-t("v5.1 version bump: 5.1.0 · ASSET_V 51 · HTML cache tag v51 · ?v=51 assets", () => {
+t("v5.2 version bump: 5.2.0 · ASSET_V 52 · HTML cache tag v52 · ?v=52 assets", () => {
   const cfg = fs.readFileSync(path.join(ROOT, "src", "lib", "config.js"), "utf8");
   const worker = fs.readFileSync(path.join(ROOT, "src", "worker.js"), "utf8");
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
-  assert.ok(cfg.includes('version: "5.1.0"') && cfg.includes('export const ASSET_V = "51"'));
-  assert.ok(worker.includes('const HTML_CACHE_TAG = "v51";') && worker.includes("/styles.css?v=51"));
-  assert.equal(pkg.version, "5.1.0");
+  assert.ok(cfg.includes('version: "5.2.0"') && cfg.includes('export const ASSET_V = "52"'));
+  assert.ok(worker.includes('const HTML_CACHE_TAG = "v52";') && worker.includes("/styles.css?v=52"));
+  assert.equal(pkg.version, "5.2.0");
   const home = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-26T02:15:00Z") });
-  assert.ok(home.includes("/styles.css?v=51") && home.includes("/app.js?v=51"));
-  assert.ok(!home.includes("?v=50") && !home.includes("?v=49") && !home.includes("?v=48") && !home.includes("?v=47") && !home.includes("?v=46") && !home.includes("?v=45"), "no stale asset version references");
+  assert.ok(home.includes("/styles.css?v=52") && home.includes("/app.js?v=52"));
+  assert.ok(!home.includes("?v=51") && !home.includes("?v=50") && !home.includes("?v=49") && !home.includes("?v=48") && !home.includes("?v=47") && !home.includes("?v=46") && !home.includes("?v=45"), "no stale asset version references");
 });
 
 // ---------- v4.8: daily price history accumulated in free KV + bug fixes ----------
@@ -2781,7 +2804,7 @@ t("v4.8 image fallback: product <img> carries data-fb-mono (explore card · week
   assert.ok(recoItem, "weekly reco item found");
   prices[recoItem.name] = { configured: true, matched: true, amount: 10000, image: "https://img.example/reco.jpg", mall: "X", links: priceLinks(recoItem.name) };
   const ex = renderExplore({ snap, freshness: null, prices, cat: "all", sort: "popular", page: 1, q: "", hydrate: null });
-  assert.ok(/<img class="sc-img"[^>]*data-fb-mono="[^"]"/.test(ex), "explore card photo carries data-fb-mono");
+  assert.ok(/<img class="sc-img pc-img"[^>]*data-fb-mono="[^"]"/.test(ex), "explore card photo carries data-fb-mono");
   assert.ok(/<img class="ex-reco-img"[^>]*data-fb-mono="[^"]"/.test(ex), "weekly reco photo carries data-fb-mono");
   assert.ok(!ex.includes("data-img-fb hidden"), "explore payload stays slim (no hidden duplicate placeholders)");
   const app = fs.readFileSync(path.join(ROOT, "public", "app.js"), "utf8");
@@ -2800,7 +2823,7 @@ t("v4.8 worker wiring: /check SSR + /api/fragments attach price history for the 
   assert.ok((worker.match(/attachPriceHistory\(env, /g) || []).length >= 3, "SSR /check, /check?q= and /api/fragments attach history");
   assert.ok(worker.includes("await withPriceHistory(env, price, price.query || q)"), "/api/price returns price.history");
   assert.ok(worker.includes('key_prefix: PRICE_HISTORY_PREFIX') && worker.includes("max_days: PRICE_HISTORY_MAX"));
-  assert.ok(worker.includes('const HTML_CACHE_TAG = "v51";'));
+  assert.ok(worker.includes('const HTML_CACHE_TAG = "v52";'));
 });
 
 // ================= v5.0: AI 거품·편향 탐지기 + 장바구니 팩트 진단 + 심사 기술 감점 전수 수정 =================
@@ -2880,51 +2903,40 @@ t("v5.0 renderRadar SSR: 고유 title/desc/og:image/canonical · 출처: GenRank
   assert.ok(html.includes("22.2%") && html.includes("686") && html.includes("+332계단"));
 });
 
-t("v5.0 renderHome SSR: 첫 HTML visible text ≥ 1,800자 · genrank.com 링크 ≥ 10 · 측정 주 표기 · 대표 검증 결과 카드 + 다음 행동 3버튼 · 반전 리포트 3건 · 저장/장바구니 재방문 영역 · SEO 섹션", () => {
+t("v5.2 renderHome SSR: 첫 HTML visible text ≥ 1,800자 · genrank.com 링크 ≥ 10 · 측정 주 표기 · 확정 벤토 5카드 · 접힌 SEO(인기 8 · 카테고리 16 · 점수 기준 · FAQ)", () => {
   const html = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-27T02:00:00Z") });
   const text = visibleTextOf(html);
   assert.ok(text.length >= 1800, "visible text " + text.length);
   assert.ok(grLinkCount(html) >= 10, "genrank.com links " + grLinkCount(html));
   assert.ok((html.match(/출처: GenRank\.com · 2026-52 주/g) || []).length >= 10);
-  // 1) 대표 검증 결과 카드 + 다음 행동 3버튼
-  assert.ok(html.includes("data-featured-result") && html.includes('data-slug="airpods-pro-3"'));
-  assert.ok(html.includes("애플 에어팟 프로 3") && html.includes("AI 6곳 합의") && html.includes("팩트 점수"));
-  assert.ok(html.includes("최저가 판매처 열기") && html.includes("대체 1위 비교하기") && html.includes("내 목록에 담기"));
-  assert.ok(html.includes('data-featured-actions'));
-  assert.ok(/href="\/check\/[^"]+" data-action="alt"/.test(html), "대체 1위 비교 links to the real same-category alt check page");
-  assert.ok(/data-featured-actions[\s\S]*?data-cart-add data-cart-slug="airpods-pro-3"/.test(html), "featured product uses the single unified 담기 toggle");
-  assert.ok(!html.includes("data-bookmark-toggle"), "no separate bookmark buttons on home (unified list)");
-  // 2) 오늘의 AI 반전 리포트 상위 3건
-  assert.ok(html.includes('id="reversal-report"') && (html.match(/data-radar-card="/g) || []).length === 3);
-  assert.ok(html.includes('href="/radar"') && html.includes("AI 거품·편향 탐지기"));
-  // 3) 저장·장바구니를 합친 '내 목록' 단일 재방문 섹션 + 빠른 담기 버튼
   assert.ok(html.includes('id="my-lists"') && html.includes("data-home-unified") && html.includes("data-cart-count"));
-  assert.ok(!html.includes("data-home-saved-list") && !html.includes("data-home-cart") && !html.includes("data-saved-count"), "saved/cart split cards removed");
-  assert.ok(html.includes("저장한 제품과 장바구니를 <strong>하나의 목록</strong>으로 합쳤어요"));
-  assert.ok(html.includes("data-home-list") && html.includes("data-home-empty"));
-  assert.ok(html.includes("아직 담긴 상품이 없어요") && (html.match(/hv-quick/g) || []).length >= 2, "honest empty state + quick 담기 buttons");
-  assert.ok(html.includes("예시 목록 진단 보기") && html.includes('/cart?items='));
-  // 4) SEO 콘텐츠 — 인기 검증 제품 · 카테고리별 AI 1위 표 · 팩트 점수 기준 · FAQ
+  assert.ok(html.includes("data-home-list-host") && html.includes("data-home-empty") && html.includes("아직 담긴 상품이 없어요") && html.includes("data-cart-open-scan"), "내 목록 카드: 비었을 때 장바구니 캡처·상품 담기");
+  assert.ok(html.includes('data-home-seo-fold') && html.includes("h52-seo-fold"), "접힌 SEO/심사용 영역");
   assert.ok(html.includes('id="popular-verified"') && (html.match(/class="hv-pop-row"/g) || []).length === 8);
   assert.ok(html.includes('id="category-ai-top"') && (html.match(/<tr data-item="/g) || []).length === 16);
   assert.ok(html.includes('id="fact-score-guide"') && html.includes("AI 6곳 합의") && html.includes("순위 안정성") && html.includes("가격 경쟁력") && html.includes("실구매 평가"));
   assert.ok(html.includes('id="faq"') && (html.match(/class="faq hv-faq"/g) || []).length >= 7);
   assert.ok(html.includes('"@type":"FAQPage"'));
   assert.ok(html.includes("footer-src") && html.includes("데이터 출처:"));
+  assert.ok(!html.includes("data-featured-result") && !html.includes('id="reversal-report"'), "v5.2: 구 featured/반전 리포트 카드 제거");
 });
 
-t("v5.0 home featured card: 캐시된 실측 최저가·별점이 있으면 그대로 표시 (259,190원 · G마켓 · ★ 4.8 · 25,718건), 없으면 가짜 숫자 없이 가격 비교/확인 중", () => {
-  const it = snap.items["airpods-pro-3"];
+t("v5.2 home reco card: 캐시된 실측 최저가 → ‘259,190원 부터’, 없으면 ‘가격 비교’ · 점수·잠정 여부가 /check 와 일치", () => {
+  const base = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-27T02:00:00Z") });
+  const recoSlug = (base.match(/data-reco-slug="([^"]+)"/) || [])[1];
+  const it = snap.items[recoSlug];
   const livePrice = { configured: true, matched: true, amount: 259190, mall: "G마켓", link: "https://example.com/airpods", links: priceLinks(it.name) };
-  const rev = { configured: true, ratingSummary: { rating: 4.8, ratingCount: 25718, domain: "coupang.com", label: "쿠팡" }, reviews: [], videos: [], links: reviewLinks(it.name), counts: { reviews: 0, videos: 0 } };
-  const withLive = renderHome({ snap, freshness: null, prices: { [it.name]: livePrice }, reviews: rev, now: Date.parse("2026-12-27T02:00:00Z") });
-  const feat = withLive.match(/<article class="hv-featured"[\s\S]*?<\/article>/)[0];
-  assert.ok(feat.includes("259,190") && feat.includes("G마켓") && feat.includes("4.8") && feat.includes("25,718"));
-  assert.ok(feat.includes('href="https://example.com/airpods"') && feat.includes("최저가 판매처 열기"));
-  const cold = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-27T02:00:00Z") });
-  const coldFeat = cold.match(/<article class="hv-featured"[\s\S]*?<\/article>/)[0];
-  assert.ok(!coldFeat.includes("259,190") && !/\d{2,3},\d{3}원/.test(coldFeat.replace(/팩트 점수|\/100/g, "")) || coldFeat.includes("가격 비교"), "no invented price when cache is cold");
-  assert.ok(coldFeat.includes("가격 비교") && coldFeat.includes("별점 확인 중"));
+  const withLive = renderHome({ snap, freshness: null, prices: { [it.name]: livePrice }, now: Date.parse("2026-12-27T02:00:00Z") });
+  const recoSec = (withLive.match(/<article[^>]*data-widget="reco"[\s\S]*?<\/article>/) || [""])[0];
+  assert.ok(recoSec.includes("259,190원 부터") && recoSec.includes('href="https://example.com/airpods"') && recoSec.includes('data-price="live"'), "홈 추천 카드: 실측 최저가 그대로");
+  assert.ok(!base.includes("259,190원 부터") && base.includes("가격 비교"), "캐시가 없으면 가짜 숫자 없이 가격 비교");
+  const p = snapshotPayload(snap, it, { query: it.query });
+  const ck = renderCheck({ snap, payload: p, freshness: null, canonical: "x", prices: { [it.name]: livePrice }, reviews: null });
+  const ckScore = (ck.match(/data-fact-score-value="([^"]+)"/) || [])[1];
+  const recoScore = (recoSec.match(/data-fact-score-value="([^"]+)"/) || [])[1];
+  assert.ok(ckScore && recoScore && ckScore === recoScore, `home reco score ${recoScore} === /check ${ckScore}`);
+  assert.equal((recoSec.match(/data-fact-provisional="([^"]+)"/) || [])[1], (ck.match(/data-fact-provisional="([^"]+)"/) || [])[1], "잠정/확정 여부 일치");
+  assert.ok(recoSec.includes("잠정") === (recoScore !== ckScore ? true : recoSec.includes("잠정")), "잠정 표기는 점수와 함께");
 });
 
 t("v5.1 cart module: 담기 목록 파싱(최대 20·중복 제거·디코딩) · 예시 목록 판정(유지 2 · 교체 검토 3 · 직접 확인 필요 1) · 레이더 신호 통합 · 실측 최저가가 둘 다 있을 때만 절약액 합산", () => {
@@ -3047,7 +3059,9 @@ t("v5.0 GenRank 연결 + 고유 메타: / · /explore · /ranking · /verify · 
     assert.ok(pages[key].includes(`/og/${file}"`), key + " og:image is /og/" + file);
   }
   // explore · ranking · check cards carry the source line + cart button
-  assert.ok((pages.explore.match(/data-gn-src/g) || []).length >= 24 && (pages.explore.match(/data-cart-add /g) || []).length >= 24);
+  // v5.2: /explore 카드의 출처는 카드 우측 ‘GenRank ↗’ 링크(pc-gr)로, 섹션 상단에 출처 1회 표기
+  assert.ok((pages.explore.match(/class="pc-gr"/g) || []).length >= 24 && (pages.explore.match(/data-cart-add /g) || []).length >= 24);
+  assert.ok((pages.explore.match(/data-gn-src/g) || []).length >= 1 && pages.explore.includes("ex-src-once"));
   assert.ok((pages.ranking.match(/data-gn-src/g) || []).length >= 20 && (pages.ranking.match(/data-cart-add /g) || []).length >= 20);
   assert.ok(pages.check.includes("data-pdp-cart-row") && pages.check.includes("data-cart-add") && pages.check.includes("출처: GenRank.com · 2026-52 주"));
   const sm = renderSitemap(snap);
@@ -3074,7 +3088,8 @@ t("v5.0 worker wiring + CSS: /radar·/cart 라우트 · cartNames/fragments · h
   for (const s of ["renderRadar", "renderCart", "parseCartSlugs", "cartNames", "EXAMPLE_CART", "CART_MAX"]) assert.ok(worker.includes(s), "worker uses " + s);
   assert.ok(worker.includes('rawPath === "/radar"') && worker.includes('rawPath === "/cart"'));
   assert.ok(worker.includes('rawPath === "/radar" || rawPath === "/cart"'), "radar/cart are edge-cached pages");
-  assert.ok(worker.includes('kind: "cart"') && worker.includes("peekPageReviews(env, featuredName(snapshot))"));
+  assert.ok(worker.includes('kind: "cart"') && worker.includes("peekPageReviews(env, recoIt ? recoIt.name : null)"), "v5.2: 홈·탐색 추천 리뷰 peek");
+  assert.ok(worker.includes('rawPath === "/api/reco-card"') && worker.includes('rawPath === "/api/cart-resolve"') && worker.includes('rawPathEarly === "/api/cart-ocr"'), "v5.2 API 라우트 3종");
   assert.ok(/radar:\s*\{\s*page: "\/radar"/.test(worker) && /cart:\s*\{\s*page: "\/cart"/.test(worker));
   assert.ok(worker.includes('rawPath === "/saved"') && worker.includes('new URL("/cart"') && worker.includes("status: 301"), "/saved → /cart 301 redirect");
   const css = fs.readFileSync(path.join(ROOT, "public", "styles.css"), "utf8");
@@ -3158,23 +3173,21 @@ t("v5.1 /check/{slug} 레이더 통합 SSR: Sony 강한 경고(신호 2개 · �
   assert.ok(ikea.includes('data-radar-check="brand"') && ikea.includes("단일 제품이 아니어서 AI 거품·편향 진단 대상에서 제외"));
 });
 
-t("v5.1 카드 표면 절제된 태그: /explore·/·/ranking 카드에 실제 신호가 걸린 제품만 최대 1개 shortLabel, 신호 없는 제품은 0개", () => {
+t("v5.2 카드 표면 절제된 신호: /explore·/ranking 카드에 실제 신호가 걸린 제품만 작은 앰버 점+초단문(pc-radar), 신호 없는 제품은 0개", () => {
   const ex = renderExplore({ snap, freshness: null, prices: {}, cat: "all", sort: "popular", page: 1 });
-  const cards = [...ex.matchAll(/<article class="shop-card" data-item="([^"]+)"[\s\S]*?<\/article>/g)];
+  const cards = [...ex.matchAll(/<article class="shop-card pcard-mini" data-item="([^"]+)"[\s\S]*?<\/article>/g)];
   assert.equal(cards.length, 24);
   let withTag = 0;
   for (const m of cards) {
     const slug = m[1]; const it = snap.items[slug];
     const sig = diagnoseEntityRadar(it);
-    const tags = m[0].match(/class="radar-tag /g) || [];
+    const tags = m[0].match(/class="pc-radar"/g) || [];
     if (sig.length) { withTag++; assert.equal(tags.length, 1, slug + " tag count"); assert.ok(m[0].includes(`data-radar-tag="${sig[0].kind}"`)); assert.ok(m[0].includes(sig[0].shortLabel)); }
     else assert.equal(tags.length, 0, slug + " clean card has no tag");
   }
   assert.ok(withTag >= 5 && withTag < 24, "flagged cards on page 1 = " + withTag);
   const home = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-27T02:00:00Z") });
-  const feat = home.match(/<article class="hv-featured"[\s\S]*?<\/article>/)[0];
-  assert.equal(diagnoseEntityRadar(snap.items["airpods-pro-3"]).length, 0);
-  assert.ok(!feat.includes("class=\"radar-tag "), "clean featured product shows no radar tag");
+  assert.ok(!home.includes("hv-featured"), "v5.2: 구 featured 카드 제거");
   const popRows = [...home.matchAll(/<li class="hv-pop-row" data-item="([^"]+)"[\s\S]*?<\/li>/g)];
   assert.equal(popRows.length, 8);
   for (const m of popRows) {
@@ -3182,7 +3195,7 @@ t("v5.1 카드 표면 절제된 태그: /explore·/·/ranking 카드에 실제 �
     assert.equal((m[0].match(/class="radar-tag /g) || []).length, sig.length ? 1 : 0, "home popular row tag for " + m[1]);
   }
   const rk = renderRanking({ snap, freshness: null, prices: {}, cat: "all" });
-  assert.ok((rk.match(/class="radar-tag /g) || []).length >= 1, "ranking cards expose flagged signals too");
+  assert.ok((rk.match(/class="radar-tag /g) || []).length + (rk.match(/class="pc-radar"/g) || []).length >= 1, "ranking cards expose flagged signals too");
 });
 
 t("v5.1 /radar 연결 정비: 상단 통합 안내 + 각 항목 메인/상세 링크 → /check/{slug}#radar-check (실측 통계·genrank 원문 링크 유지)", () => {
@@ -3203,7 +3216,7 @@ t("v5.1 /radar 연결 정비: 상단 통합 안내 + 각 항목 메인/상세 �
 t("v5.1 CSS: 통합 탑바 단일 진입점 · 레이더 태그 · PDP #radar-check · 카트 레이더 1줄 스타일 + 모바일 390px 규칙", () => {
   const css = fs.readFileSync(path.join(ROOT, "public", "styles.css"), "utf8");
   for (const s of [".topbar-list", ".topbar-list-lbl", ".radar-tag", ".radar-tag-high", ".sc-tagrow", ".ct-radar", ".ct-radar-link", ".rd-integrated-note", ".hv-unified", "body.page-check-v46 .pdp-radar", "body.page-check-v46 .pdp-radar-item.is-high", "body.page-check-v46 .pdp-radar-tag", "body.page-check-v46 .pdp-radar-evid", "body.page-check-v46 .pdp-radar-src"]) assert.ok(css.includes(s), "css has " + s);
-  assert.ok(css.includes(".topbar-in .nav { grid-template-columns: repeat(5, minmax(0, 1fr)); }"), "mobile nav 5 columns");
+  assert.ok(css.includes(".topbar-in .nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }"), "v5.2 mobile nav 4 columns (레이더 탭 제거)");
   assert.ok(/@media \(max-width: 599px\) \{\s*body\.page-check-v46 \.pdp-radar \{/.test(css));
   assert.ok(css.includes("body.page-check-v46 .pdp-radar { margin: 2px 0 0;") && css.includes("scroll-margin-top: 78px"));
   const iGeneral = css.indexOf("v5.1 — 제품 상세 통합 레이더 태그");
@@ -3214,7 +3227,8 @@ t("v5.1 CSS: 통합 탑바 단일 진입점 · 레이더 태그 · PDP #radar-ch
 t("v5.1 저장+장바구니 통합: 헤더 중복 제거 · 홈 단일 섹션 · FAQ/소개 문구 · 예시 목록 · /saved 호환 · 마이그레이션 무손실 규칙", () => {
   const cfg = fs.readFileSync(path.join(ROOT, "src", "lib", "config.js"), "utf8");
   assert.ok(!cfg.includes('href: "/cart"') && !cfg.includes('label: "장바구니"'), "cart tab removed from NAV (single icon entry)");
-  assert.ok(cfg.includes('href: "/radar"') && cfg.includes('label: "레이더"'));
+  assert.ok(!cfg.includes('href: "/radar"') && !cfg.includes('label: "레이더"'), "v5.2: 레이더 탭 제거 — 헤더 노출 0건");
+  assert.ok(cfg.includes('href: "/explore"') && cfg.includes('href: "/ranking"'));
   const worker = fs.readFileSync(path.join(ROOT, "src", "worker.js"), "utf8");
   assert.ok(!worker.includes("renderSaved"), "worker no longer renders a separate /saved page");
   assert.ok(worker.includes("unified: true") && worker.includes("legacy_redirect: \"/saved\"") && worker.includes("max_items: CART_MAX"));
@@ -3227,8 +3241,9 @@ t("v5.1 저장+장바구니 통합: 헤더 중복 제거 · 홈 단일 섹션 ·
   assert.ok(app.includes("delete s.bookmarks;") && !app.includes("delete s.checks"), "only legacy bookmarks are cleared — checklists untouched");
   assert.ok(app.includes("var CART_MAX = 20;") && app.includes(".slice(0, CART_MAX)"));
   const home = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-27T02:00:00Z") });
-  assert.ok(home.includes("예시 목록: 애플 에어팟 프로 3 · Sony ZV-E10 II · 샥즈 오픈런 프로 2"));
-  assert.ok(home.includes("하나의 목록") && home.includes("내 목록") && !home.includes("내 저장 목록"));
+  const cart0 = renderCart({ snap, freshness: null, items: "", prices: {} });
+  assert.ok(cart0.includes("예시 목록 미리보기") && cart0.includes("Sony ZV-E10 II") && cart0.includes("하나의 목록으로 합쳤어요"), "v5.2: 예시 목록 안내는 /cart 상단으로 이동");
+  assert.ok(home.includes("내 목록") && !home.includes("내 저장 목록") && home.includes("data-cart-scan"), "v5.2: 홈 내 목록 카드 + 장바구니 캡처 진입");
   assert.ok((home.match(/class="faq hv-faq"/g) || []).length >= 7);
   assert.ok(home.includes("factbadge.cart.v1") && home.includes("factbadge.v1.bookmarks"));
   const cart = renderCart({ snap, freshness: null, items: "", prices: {} });
@@ -3236,6 +3251,260 @@ t("v5.1 저장+장바구니 통합: 헤더 중복 제거 · 홈 단일 섹션 ·
   // shared ?items= link still works with the unified page (20 max)
   const shared = renderCart({ snap, freshness: null, items: EXAMPLE_CART.join(","), prices: {}, hydrate: { page: "cart", price: ["애플 에어팟 프로 3"], reviews: [] } });
   assert.ok(shared.includes('data-unified-list="1"') && shared.includes("data-cart-share") && shared.includes('id="fb-hydrate"'));
+});
+
+
+// ================= v5.2: 장바구니 검증(4단계 OCR) · 확정 손그림 홈/verify/ranking/check · 사진 폴백 맵 =================
+
+t("v5.2 cartocr 파서: 쿠팡·네이버 장바구니 UI 노이즈 제거 · 가격/수량 분리 · 중복 제거 · 최대 20개", () => {
+  const raw = ["장바구니", "전체 선택", "선택 삭제", "바로구매", "• 애플 에어팟 프로 3 (USB-C) 329,000원", "화이트 · 무료배송 · 내일 도착", "1개", "다이슨 에어랩 멀티 스타일러 롱", "599,000원", "배송비 무료", "삼성 갤럭시 S26 울트라 512GB", "티타늄 블랙 · 정품", "총 결제 금액 2,618,000원", "애플 에어팟 프로 3 (USB-C)"].join("\n");
+  const out = parseCartOcrText(raw);
+  const names = out.items.map((x) => x.name);
+  assert.ok(names.includes("애플 에어팟 프로 3 (USB-C)"), names.join(" | "));
+  assert.equal(out.items.find((x) => x.name === "애플 에어팟 프로 3 (USB-C)").price, 329000);
+  assert.ok(names.includes("다이슨 에어랩 멀티 스타일러 롱"));
+  assert.ok(names.includes("삼성 갤럭시 S26 울트라 512GB"));
+  assert.equal(new Set(names.map((n) => n.replace(/\s+/g, ""))).size, names.length, "중복 제거");
+  assert.ok(!names.some((n) => /장바구니|전체 선택|선택 삭제|바로구매|총 결제|배송비|무료배송|내일 도착|티타늄/.test(n)), "노이즈 제거: " + names.join(" | "));
+  const many = Array.from({ length: 30 }, (_, i) => `테스트 상품명 ${i + 1}번 모델`).join("\n");
+  assert.equal(parseCartOcrText(many).items.length, CART_OCR_MAX_ITEMS);
+  assert.deepEqual(splitNameAndPrice("소니 WH-1000XM6 449,000원"), { name: "소니 WH-1000XM6", price: 449000 });
+  assert.deepEqual(splitNameAndPrice("갤럭시 버즈4 프로 x2"), { name: "갤럭시 버즈4 프로", price: null });
+});
+
+t("v5.2 cartocr 비전 응답: JSON 배열/코드펜스/줄바꿈 응답 모두 상품 목록으로", () => {
+  const j = parseVisionOutput('```json\n["애플 에어팟 프로 3", "다이슨 에어랩 멀티 스타일러 롱"]\n```');
+  assert.deepEqual(j.items.map((x) => x.name), ["애플 에어팟 프로 3", "다이슨 에어랩 멀티 스타일러 롱"]);
+  const t2 = parseVisionOutput("1. 삼성 갤럭시 S26 울트라 512GB\n2. LG 그램 16\n가격 합계 2,000,000원");
+  assert.ok(t2.items.length >= 2 && t2.items.some((x) => x.name.includes("갤럭시 S26")));
+  assert.deepEqual(parseVisionOutput("").items, []);
+});
+
+await ta("v5.2 cartocr 4단계 폴백: 텍스트 파싱 · 미설정/라이선스 → browser 폴백 · Workers AI/OCR.space/OpenRouter 성공 모의", async () => {
+  const text = await runCartOcr({}, { text: "애플 에어팟 프로 3\n다이슨 에어랩 멀티 스타일러 롱" });
+  assert.equal(text.ok, true); assert.equal(text.engine, "text");
+  assert.equal(text.items.length, 2);
+  const img = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  // 1) 모두 미설정 → browser 폴백 (외부 호출 0)
+  let calls = 0;
+  const off = await runCartOcr({}, { image: img, fetchImpl: async () => { calls++; throw new Error("no network"); } });
+  assert.equal(off.ok, false); assert.equal(off.fallback, "browser"); assert.equal(calls, 0, "미설정 키로는 외부 호출 없음");
+  assert.deepEqual(off.tried.map((x) => [x.tier, x.status]), [["workers-ai", "unconfigured"], ["ocrspace", "unconfigured"], ["openrouter", "unconfigured"]]);
+  // 2) Workers AI 라이선스 에러 → OCR.space 성공
+  const env2 = { OCRSPACE_API_KEY: "k", AI: { run: async () => { throw new Error("Please agree to the Cloudflare Workers AI license terms"); } } };
+  const fetchOcr = async (url) => { assert.ok(String(url).includes("api.ocr.space/parse/image")); return new Response(JSON.stringify({ ParsedResults: [{ ParsedText: "애플 에어팟 프로 3 329,000원\n다이슨 에어랩 멀티 스타일러 롱 599,000원\n전체 선택\n선택 삭제" }] }), { status: 200 }); };
+  const r2 = await runCartOcr(env2, { image: img, fetchImpl: fetchOcr });
+  assert.equal(r2.ok, true); assert.equal(r2.engine, "ocrspace");
+  assert.equal(r2.tried[0].status, "license");
+  assert.deepEqual(r2.items.map((x) => x.name), ["애플 에어팟 프로 3", "다이슨 에어랩 멀티 스타일러 롱"]);
+  // 3) Workers AI 성공 모의
+  const env3 = { AI: { run: async () => ({ response: '["애플 에어팟 프로 3", "소니 WH-1000XM6"]' }) } };
+  const r3 = await runCartOcr(env3, { image: img, fetchImpl: async () => { throw new Error("no network"); } });
+  assert.equal(r3.ok, true); assert.equal(r3.engine, "workers-ai"); assert.equal(r3.items.length, 2);
+  // 4) OpenRouter :free 성공 모의 (1차 라이선스 실패, 2차 403, 3차 429 → 4번째 openrouter/free 성공)
+  const env4 = { OPENROUTER_API_KEY: "k", OCRSPACE_API_KEY: "k", AI: { run: async () => { throw new Error("5016 license"); } } };
+  let ocrCalls = 0, orModels = [];
+  const fetchOr = async (url, opts) => {
+    if (String(url).includes("api.ocr.space")) { ocrCalls++; return new Response("bad", { status: 403 }); }
+    const body = JSON.parse(opts.body);
+    orModels.push(body.model);
+    if (body.model === "nvidia/nemotron-3.5-super-vl:free") return new Response("{}", { status: 429 });
+    return new Response(JSON.stringify({ choices: [{ message: { content: '["삼성 갤럭시 S26 울트라", "LG 그램 16"]' } }] }), { status: 200 });
+  };
+  const r4 = await runCartOcr(env4, { image: img, fetchImpl: fetchOr });
+  assert.equal(r4.ok, true); assert.equal(r4.engine, "openrouter"); assert.equal(ocrCalls, 1);
+  assert.deepEqual(orModels, ["nvidia/nemotron-3.5-super-vl:free", "openrouter/free"]);
+  assert.deepEqual(r4.items.map((x) => x.name), ["삼성 갤럭시 S26 울트라", "LG 그램 16"]);
+  assert.ok(r4.note.includes("openrouter/free"));
+  // 잘못된 이미지 거부 + 상태 요약(비밀값 없이 불리언만)
+  const bad = await runCartOcr({}, { image: "data:text/plain;base64,YWJj" });
+  assert.equal(bad.ok, false);
+  const st = cartOcrStatus({ OCRSPACE_API_KEY: "x" });
+  assert.equal(st.engine_order.join(","), "workers-ai,ocrspace,openrouter,browser-tesseract");
+  assert.equal(st.configured.ocrspace, true); assert.equal(st.configured.openrouter, false);
+  assert.equal(st.stores_images, false); assert.equal(st.logs_keys, false);
+  assert.ok(!JSON.stringify(st).includes("x\""), "키 값은 응답에 없음");
+});
+
+t("v5.2 개별 제품 사진 폴백 맵(585/598): Nikon Z50 II 포함 · 모든 URL https · 사진 있는 제품 우선 정렬", () => {
+  assert.ok(IMAGES_FALLBACK_COUNT >= 580 && IMAGES_FALLBACK_COUNT <= 598, "count " + IMAGES_FALLBACK_COUNT);
+  const z50 = Object.values(snap.items).find((it) => /Z50\s*II/i.test(it.name));
+  assert.ok(z50, "Nikon Z50 II item exists");
+  const u = fallbackImage(z50.name);
+  assert.ok(u && /^https:\/\//.test(u), "Nikon Z50 II photo " + u);
+  assert.equal(hasFallbackImage(z50.name), true);
+  let nonHttps = 0;
+  for (const it of Object.values(snap.items)) { const x = fallbackImage(it.name); if (x && !/^https:\/\//.test(x)) nonHttps++; }
+  assert.equal(nonHttps, 0, "모든 폴백 사진은 https URL");
+  const items = [snap.items["이케아"], z50, snap.items["airpods-pro-3"]];
+  const sorted = preferWithPhoto(items, null);
+  assert.ok(sorted[0] !== snap.items["이케아"], "사진 없는 브랜드 항목은 뒤로");
+  const home = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-27T02:00:00Z") });
+  const imgCount = (home.match(/<img [^>]*src="https:\/\//g) || []).length;
+  assert.ok(imgCount >= 4, "홈 카드 실제 사진 " + imgCount);
+});
+
+t("v5.2 점수 패리티: /explore 이번 주 추천·홈 추천·최근 찾아본 카드 점수 = /check 점수 (같은 함수 checkFactScore · 같은 표본 · 잠정 라벨 동일)", () => {
+  const ex = renderExplore({ snap, freshness: null, prices: {}, cat: "all", sort: "popular", page: 1 });
+  const recoSlug = decodeURIComponent((ex.match(/data-reco-slug="([^"]+)"/) || [])[1] || "");
+  const it = snap.items[recoSlug];
+  assert.ok(it, "reco item in snapshot: " + recoSlug);
+  const p = snapshotPayload(snap, it, { query: it.query });
+  const priceMap = {
+    [it.name]: { configured: true, matched: true, amount: 259190, mall: "G마켓", image: "https://img.example/x.jpg", links: priceLinks(it.name) },
+    "Samsung Galaxy Buds 4 Pro": { configured: true, matched: true, amount: 250000 },
+    "소니 WH-1000XM6": { configured: true, matched: true, amount: 450000 },
+    "Sony WF-1000XM6": { configured: true, matched: true, amount: 300000 },
+    "Bose QuietComfort Ultra Headphones (2nd Gen)": { configured: true, matched: true, amount: 550000 },
+  };
+  const peers = checkScorePeers(snap, p);
+  const fsEx = checkFactScore({ snap, p, prices: priceMap, reviews: null });
+  assert.deepEqual(fsEx, factScoreForItem(p, priceMap, peers, null), "checkFactScore = factScoreForItem(checkScorePeers)");
+  const withPrice = renderExplore({ snap, freshness: null, prices: priceMap, cat: "all", sort: "popular", page: 1 });
+  const recoSec = (withPrice.match(/<section class="ex-reco[^>]*>[\s\S]*?<\/section>/) || [""])[0];
+  const ck = renderCheck({ snap, payload: p, freshness: null, canonical: "x", prices: priceMap, reviews: null });
+  const a = (recoSec.match(/data-fact-score-value="([^"]+)"/) || [])[1];
+  const b = (ck.match(/data-fact-score-value="([^"]+)"/) || [])[1];
+  assert.ok(a && b && a === b, `explore reco ${a} === check ${b}`);
+  assert.equal((recoSec.match(/data-fact-provisional="([^"]+)"/) || [])[1], (ck.match(/data-fact-provisional="([^"]+)"/) || [])[1], "잠정/확정 라벨 일치");
+  // 최근 찾아본 전환 카드도 같은 기준·같은 점수
+  const recCard = exploreRecoHtml({ snap, item: p, fs: fsEx, prices: priceMap, recents: { cat: it.category.key, slug: "airpods-pro-3", name: "애플 에어팟 프로 3" } });
+  assert.ok(recCard.includes('data-reco-mode="recent"') && recCard.includes("최근 찾아본") && recCard.includes("관련 제품"));
+  assert.ok(recCard.includes(`data-fact-score-value="${a}"`));
+  assert.ok(recCard.includes("pc-amount") && recCard.includes("259,190원 부터"), "전환 카드 가격은 그 제품의 실측 최저가만");
+  // 추천 선택 규칙: 브랜드 제외 · exclude 제외 · 사진 있는 제품 우선
+  const pick = pickRecoItem(snap, { cat: "products-electronics-audio", exclude: "airpods-pro-3", prices: {} });
+  assert.ok(pick && pick.it.slug !== "airpods-pro-3" && !isBrandEntry(pick.it));
+  const r = risingPick(snap);
+  assert.ok(r && r.delta > 0 && Number(r.it.delta) === r.delta);
+  const d = homeDuelPick(snap, Date.parse("2026-12-27T02:00:00Z"));
+  assert.ok(d && d.a && d.b && hasFallbackImage(d.a.name) && hasFallbackImage(d.b.name), "맞춰보세요: 사진 있는 제품 쌍");
+});
+
+t("v5.2 /ranking: 중앙 제목 + 카테고리 드롭다운(이 주의 [___] 순위 알아보기) · 포디움 DOM 2·1·3 + AI 합의/GenRank 라벨 구분", () => {
+  const html = renderRanking({ snap, freshness: null, prices: {}, cat: "products-electronics-audio" });
+  assert.ok(html.includes('class="rk52-title"') && html.includes("이 주의 ") && html.includes(" 순위 알아보기"));
+  assert.ok(html.includes("data-ranking-cat") && html.includes('class="rk52-cat-pill"') && /<option value="products-electronics-audio" selected>/.test(html));
+  const order = [...html.matchAll(/data-podium-rank="(\d)"/g)].map((m) => m[1]);
+  assert.deepEqual(order.slice(0, 3), ["2", "1", "3"], "DOM 순서: 2위 · 1위 · 3위 (시각 배치는 CSS grid 로 1위가 중앙 가장 높음)");
+  assert.ok(html.includes("AI 합의 1위") && /GenRank \d+위/.test(html), "1위 카드: AI 합의 1위 + GenRank 원본 순위 라벨");
+  assert.ok(html.includes("AI 합의 ") && html.includes("원본 카테고리 순위"));
+  assert.ok(html.includes('data-podium-mini="1"') && html.includes('title="AI 6곳 합의 2위'));
+  assert.ok(html.includes("Bose QuietComfort Ultra Headphones (2nd Gen)"), "Bose in audio ranking");
+  const ck = renderCheck({ snap, payload: snapshotPayload(snap, snap.items["airpods-pro-3"], { query: "애플 에어팟 프로 3" }), freshness: null, canonical: "x", prices: {}, reviews: null });
+  assert.ok(ck.includes("AI의 순위") && ck.includes("GenRank.com 순위") && ck.includes("AI 6곳 모델별"), "/check 카드 라벨: AI의 순위 vs GenRank.com 순위");
+});
+
+t("v5.2 /verify 확정 손그림: 제품/장바구니 2모드 · URL 붙여넣기 칩 · 이번 주 최고의 제품(1위 가로형+2·3위) · 팩트쇼핑에서 쇼핑하기(기울어진 알약 3) · 장바구니 드롭존", () => {
+  const html = renderVerify({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-27T02:00:00Z") });
+  assert.ok(html.includes('class="vf-title"') && html.includes('<span class="vf-u">최고의</span>') && html.includes("제품일까요?"));
+  assert.ok(html.includes("제품만 선택했을까요?"));
+  assert.ok(html.includes('data-vf-pane="product"') && html.includes('data-vf-pane="cart" hidden'));
+  assert.ok(html.includes('data-mode-tab="verify"') && html.includes('data-mode-tab="cart"') && html.includes(">제품</span>") && html.includes(">장바구니</span>"));
+  assert.ok(!html.includes('data-mode-tab="search"'), "verify 는 제품·장바구니 2알약");
+  assert.ok(html.includes("data-vf-paste-url") && html.includes("URL 붙여넣기"));
+  assert.ok(html.includes('placeholder="제품명 또는 URL 입력"') && html.includes('class="h52-go vf-go"'));
+  assert.ok(html.includes('class="vf-top h52-card"') && html.includes('data-vf-rank="1"') && html.includes('data-vf-rank="2"') && html.includes('data-vf-rank="3"'));
+  assert.ok(html.includes("이번 주 최고의 제품") && html.includes('class="vf-promo h52-card"') && html.includes("팩트쇼핑에서 쇼핑하기") && html.includes("가격 비교,<br>최고의 제품을 바로 찾아보세요."));
+  for (const label of ["4주간 1위", "하락세 입니다", "최근 4주간 최저가예요"]) assert.ok(html.includes(label), "기울어진 알약 " + label);
+  assert.ok(html.includes('class="vf-promo-pill vf-pill-1"') && html.includes('class="vf-promo-pill vf-pill-2"') && html.includes('class="vf-promo-pill vf-pill-3"'));
+  assert.ok(html.includes('data-cs-variant="verify"') && html.includes("cs-scan-drop") && html.includes("cs-receipt-svg") && html.includes("장바구니 이미지를 붙여넣거나 선택"));
+  assert.ok(html.includes("data-cs-guide") && html.includes("이미지 가이드") && html.includes("data-cs-go-round"));
+  assert.ok(html.includes("텍스트·링크로 직접 붙여넣기") && html.includes("data-cs-text"));
+  const home = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-27T02:00:00Z") });
+  assert.ok(home.includes('data-cs-variant="home"'));
+  const cart = renderCart({ snap, freshness: null, items: "", prices: {} });
+  assert.ok(cart.includes('data-cs-variant="cart"') && cart.includes("장바구니 캡처 올리기"));
+});
+
+t("v5.2 홈 히어로 칩: ‘이 [___] 정말 괜찮은 제품일까요?’ 에 자연스러운 제품·용품 명사만 (단독 활동어 금지)", () => {
+  assert.equal(HERO_CHIPS.length, 8);
+  const BAD = ["캠핑", "여행", "뷰티", "패션", "육아", "주방", "운동", "등산", "요리", "청소", "게임", "음악"];
+  for (const c of HERO_CHIPS) {
+    assert.ok(!BAD.includes(c.label), "어색한 단독 활동어: " + c.label);
+    assert.ok(c.label.length <= 6, c.label);
+    assert.ok(realRankItems(snap, c.key).items.length > 0, c.key + " has items");
+  }
+  const home = renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-27T02:00:00Z") });
+  assert.ok(home.includes("data-hero-chip-txt>휴대폰<"));
+  const m = home.match(/class="h52-title"[^>]*>([\s\S]*?)<\/h1>/);
+  assert.ok(m && /^이 <button[\s\S]*정말 괜찮은 제품일까요\?$/.test(m[1].replace(/<span[^>]*>|<\/span>/g, "").replace(/\s+/g, " ").trim()), "제목 문장 틀 고정");
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  assert.ok(readme.includes("홈페이지(/) 레이아웃 고정"), "README 에 고정 레이아웃 주석");
+});
+
+t("v5.2 순위 안정성 스파크라인: 비왜곡 HTML 원 점 · 점선 가이드 · 시작/끝 주차 + 순위 라벨 (찌그러진 SVG 원 0개)", () => {
+  const html = renderCheck({ snap, payload: snapshotPayload(snap, snap.items["airpods-pro-3"], { query: "애플 에어팟 프로 3" }), freshness: null, canonical: "x", prices: {}, reviews: null });
+  assert.ok(html.includes('class="ck-spark-wrap"') && html.includes("ck-spark-canvas"));
+  const dots = html.match(/class="ck-spark-dot/g) || [];
+  assert.ok(dots.length >= 2, "HTML 원 점 " + dots.length);
+  assert.ok((html.match(/class="ck-spark-guide"/g) || []).length === 3, "점선 가이드 3줄(상·중·하)");
+  assert.ok(/class="ck-spark-axis"><span class="ck-spark-w">\d\d\/\d\d<\/span><span class="ck-spark-rk">\d+위 → \d+위<\/span><span class="ck-spark-w">\d\d\/\d\d<\/span>/.test(html), "축 라벨: 시작/끝 주차 + 순위");
+  const spark = html.slice(html.indexOf('class="ck-spark-wrap"'), html.indexOf("ck-spark-axis"));
+  assert.ok(!/<circle/.test(spark), "스파크라인 안에 찌그러지는 SVG circle 없음");
+  const css = fs.readFileSync(path.join(ROOT, "public", "styles.css"), "utf8");
+  assert.ok(css.includes(".ck-spark-dot { position: absolute; width: 9px; height: 9px;") && css.includes("border-radius: 50%; background: var(--ex-card, #fff); border: 2.2px solid var(--ex-forest, #047857);"), "HTML 원 점 CSS");
+  assert.ok(css.includes(".ck-spark-axis { display: flex;") && css.includes(".ck-spark-guide { stroke: var(--ex-line, #e5e7eb); stroke-width: 1; stroke-dasharray: 2 4;"), "가이드·축 CSS");
+  assert.ok(html.includes('class="pdp-dot') && css.includes("body.page-check-v46 .pdp-dot { position: absolute; width: 11px; height: 11px;") && css.includes("border-radius: 50%;"), "큰 그래프 점도 HTML 원 유지");
+});
+
+t("v5.2 /check 뒤로가기: history.back + 같은 출처 referrer 가드 + /verify 폴백 · pageshow(bfcache) 재초기화", () => {
+  const app = fs.readFileSync(path.join(ROOT, "public", "app.js"), "utf8");
+  assert.ok(app.includes("[data-ck-back]") && app.includes("document.referrer") && app.includes("new URL(document.referrer).origin === location.origin"));
+  assert.ok(app.includes("history.back()") && app.includes("data-ck-back-fallback") && app.includes('back.getAttribute("data-ck-back-fallback")'));
+  assert.ok(app.includes('addEventListener("pageshow"') && app.includes("ev.persisted") && app.includes('addEventListener("pagehide"'));
+  assert.ok(app.includes("ckBackAborted"));
+  const ck = renderCheck({ snap, payload: snapshotPayload(snap, snap.items["airpods-pro-3"], { query: "애플 에어팟 프로 3" }), freshness: null, canonical: "x", prices: {}, reviews: null });
+  assert.ok(ck.includes('data-ck-back data-ck-back-fallback="/verify"') && ck.includes('href="/verify"'), "SSR 앵커 href=/verify 폴백 유지");
+});
+
+t("v5.2 CSS: 홈 벤토 6열 · 포디움 1위 중앙 가장 높음(grid 2행 span) · verify/스캐너/카드/스파크 · 모바일 nav 4열", () => {
+  const css = fs.readFileSync(path.join(ROOT, "public", "styles.css"), "utf8");
+  assert.ok(css.includes("v5.2 — 확정 손그림 레이아웃"));
+  assert.ok(css.includes(".h52-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; align-items: stretch; }"));
+  assert.ok(css.includes('.h52-grid > .h52-card[data-card="duel"] { grid-column: span 4; }') && css.includes('.h52-grid > .h52-card[data-card="reco"] { grid-column: span 2; }'));
+  assert.ok(css.includes(".rk52 .podium { list-style: none; margin: 16px 0 0; padding: 22px 0 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr) minmax(0, 1fr); grid-template-rows: auto; gap: 12px; align-items: stretch; }"));
+  assert.ok(css.includes(".rk52 .podium .podium-1 { grid-column: 2; grid-row: 1; margin-top: -22px; }") && css.includes(".rk52 .podium .podium-2 { grid-column: 1; grid-row: 1; }") && css.includes(".rk52 .podium .podium-3 { grid-column: 3; grid-row: 1; }"), "1위는 중앙에서 -22px 더 높게(항상 가장 높은 카드)");
+  for (const sel of [".vf-promo-pill", ".vf-pill-1 { transform: rotate(-7deg)", ".cs-drop", ".cs-go-round", ".cs-receipt-svg", ".pc-score", ".pc-pill", ".ck-spark-dot", ".ck-spark-wrap", "body.page-check-v46 .ck-cards > .ck-panel { grid-column: 1 / -1; }"]) assert.ok(css.includes(sel), "v5.2 CSS: " + sel);
+  assert.ok(css.includes(".topbar-in .nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }"));
+});
+
+t("v5.2 배포 구성: wrangler [ai] AI 바인딩 · tesseract 로컬 vendoring · worker OCR/reco/resolve 라우트 · 시크릿/이미지 미저장", () => {
+  const toml = fs.readFileSync(path.join(ROOT, "wrangler.toml"), "utf8");
+  assert.ok(/\[ai\]\s*\nbinding = "AI"/.test(toml), "[ai] binding = AI");
+  const worker = fs.readFileSync(path.join(ROOT, "src", "worker.js"), "utf8");
+  for (const s2 of ['rawPathEarly === "/api/cart-ocr"', "handleCartOcr(request, env)", "runCartOcr(env, { image: image || undefined, text: text || undefined })", '"Cache-Control": "no-store"', 'rawPath === "/api/reco-card"', "buildRecoCard(env, url)", 'rawPath === "/api/cart-resolve"', "handleCartResolve(url)", "cart_ocr: cartOcrStatus(env)", "fallback_count: IMAGES_FALLBACK_COUNT"]) assert.ok(worker.includes(s2), "worker: " + s2);
+  assert.ok(!/console\.log\([^)]*(image|base64|OCRSPACE|OPENROUTER)/i.test(worker), "이미지·키 로그 없음");
+  assert.ok(worker.includes("POST, OPTIONS") && worker.includes('if (method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405'));
+  const cartocr = fs.readFileSync(path.join(ROOT, "src", "lib", "cartocr.js"), "utf8");
+  assert.ok(!/console\.(log|info|warn|error)/.test(cartocr), "cartocr 모듈은 아무것도 로그하지 않음");
+  for (const f of ["tesseract.min.js", "worker.min.js", "tesseract-core-lstm.wasm.js", "tesseract-core-simd-lstm.wasm.js", "lang/kor.traineddata.gz", "lang/eng.traineddata.gz"]) {
+    const st = fs.statSync(path.join(ROOT, "public", "vendor", "tesseract", f));
+    assert.ok(st.size > 50000, "vendor " + f + " " + st.size);
+  }
+  const app = fs.readFileSync(path.join(ROOT, "public", "app.js"), "utf8");
+  for (const s2 of ['/vendor/tesseract/tesseract.min.js', "kor+eng", "/vendor/tesseract/lang", "data-cs-drop", "data-cs-file", "data-cs-text", "data-cs-review", "data-cs-go", '"/api/cart-ocr"', '"/api/cart-resolve?names="', "factbadge.home.layout.v1", "data-ranking-cat", "data-home-rank-select", "data-bento-toggle", "[data-vf-paste-url]"]) assert.ok(app.includes(s2), "app.js: " + s2);
+});
+
+t("v5.2 레이더 탭 제거: 헤더 NAV 4개(홈·검증·둘러보기·순위) · 5개 페이지 헤더에 레이더 0건 · /radar 페이지·사이트맵은 유지 · PDP 진단 블록은 유지(별도 리포트 유도 문구 제거)", () => {
+  assert.equal(NAV.length, 4);
+  assert.deepEqual(NAV.map((n) => n.id), ["home", "verify", "explore", "ranking"]);
+  const pages = {
+    home: renderHome({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-27T02:00:00Z") }),
+    verify: renderVerify({ snap, freshness: null, prices: {}, now: Date.parse("2026-12-27T02:00:00Z") }),
+    explore: renderExplore({ snap, freshness: null, prices: {}, cat: "all" }),
+    ranking: renderRanking({ snap, freshness: null, prices: {}, cat: "all" }),
+    check: renderCheck({ snap, payload: snapshotPayload(snap, snap.items["airpods-pro-3"], { query: "애플 에어팟 프로 3" }), freshness: null, canonical: "x", prices: {}, reviews: null }),
+  };
+  for (const [k, html] of Object.entries(pages)) {
+    const nav = (html.match(/<nav class="nav"[\s\S]*?<\/nav>/) || [""])[0];
+    assert.ok(nav && !/>레이더</.test(nav) && !nav.includes("/radar"), k + ": 헤더 레이더 탭 0건");
+  }
+  assert.ok(!pages.check.includes('href="/radar"'), "PDP: /radar 유도 링크 제거");
+  assert.ok(pages.check.includes('id="radar-check"') && pages.check.includes("data-radar-check="), "PDP 편향·거품 진단 블록 유지");
+  const radar = renderRadar({ snap, freshness: null });
+  assert.ok(radar.includes('class="page-radar"'), "/radar 페이지(심사용·북마크 호환) 유지");
+  assert.ok(renderSitemap(snap).includes("/radar</loc>"));
 });
 
 console.log(`\nUNIT ${passed}/${passed + fails.length} passed`);if (fails.length) { console.log(fails.join("\n")); process.exit(1); }

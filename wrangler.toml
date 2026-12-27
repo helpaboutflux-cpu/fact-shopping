@@ -10,6 +10,11 @@ binding = "ASSETS"
 [vars]
 SITE_BASE = "https://factbadge.helpaboutflux.workers.dev"
 
+# v5.2: 장바구니 캡처 OCR 1차 — Cloudflare Workers AI 비전 모델 (계정 10,000 뉴런/일 무료, 별도 API 키 불필요).
+# 실패·라이선스 미동의·미설정이면 2차 OCR.space → 3차 OpenRouter :free → 4차 브라우저 Tesseract.js 로 폴백합니다.
+[ai]
+binding = "AI"
+
 # 최저가 캐시 보조 저장소 — 무료 KV 네임스페이스 (읽기 10만/일 · 쓰기 1천/일 · 저장 1GB, 비용 0원).
 # 주 캐시는 Cloudflare Cache API(caches.default, 72시간 = 259200초)이고, 이 KV는 그 보조 캐시입니다.
 [[kv_namespaces]]

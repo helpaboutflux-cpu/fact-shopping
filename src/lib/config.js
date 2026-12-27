@@ -8,7 +8,7 @@ export const SITE = {
   grBase: "https://www.genrank.com/ko-kr",
   grApiDocs: "https://www.genrank.com/api/v2/docs.md",
   grApiPage: "https://www.genrank.com/data/api",
-  version: "5.1.0",
+  version: "5.2.0",
   apiVersion: "2.0.0",
   tagline: "AI 6곳 합의 순위와 인용 출처, 가격 비교까지 — 광고 없는 제품 검증",
   description:
@@ -18,28 +18,29 @@ export const SITE = {
   zipName: "factbadge-extension-v1.0.0.zip",
 };
 
-export const ASSET_V = "51";
+export const ASSET_V = "52";
 
-// v5.1: 저장·장바구니 통합 — 상단 헤더의 단일 진입점(아이콘 1개 + 숫자 배지 1개, /cart)으로 정리하고
-// 내비게이션 탭에서는 중복되는 장바구니 항목을 제거했습니다.
+// v5.2: 사용자 확정 헤더 — 홈 · 검증 · 둘러보기(탐색) · 순위 + 내 목록(단일 아이콘) + 다크모드.
+// 별도 레이더 탭은 제거했고 편향·거품 진단은 제품 상세(#radar-check)에만 통합돼 있습니다(/radar URL은 푸터 링크로만 유지).
 export const NAV = [
   { href: "/", label: "홈", id: "home" },
   { href: "/verify", label: "검증", id: "verify" },
   { href: "/explore", label: "둘러보기", id: "explore" },
   { href: "/ranking", label: "순위", id: "ranking" },
-  { href: "/radar", label: "레이더", id: "radar" },
 ];
 
 // v4 home hero title category chip: label · real GenRank category · line-art illustration.
+// v5.2: "이 [___] 정말 괜찮은 제품일까요?" 문장에 자연스럽게 붙는 제품·용품 명사만 사용합니다
+// (단독 활동어 '캠핑'·'뷰티'·'패션' → '캠핑용품'·'스킨케어'·'신발'로 교체).
 export const HERO_CHIPS = [
   { key: "products-electronics-phones", label: "휴대폰", thumb: "phone" },
   { key: "products-electronics-audio", label: "이어폰", thumb: "audio" },
   { key: "products-electronics-computers", label: "노트북", thumb: "laptop" },
-  { key: "products-beauty-skincare", label: "뷰티", thumb: "beauty" },
+  { key: "products-beauty-skincare", label: "스킨케어", thumb: "beauty" },
   { key: "products-home-appliances-major", label: "가전", thumb: "appliance" },
-  { key: "products-fashion-shoes", label: "패션", thumb: "fashion" },
+  { key: "products-fashion-shoes", label: "신발", thumb: "fashion" },
   { key: "products-food-coffee", label: "커피", thumb: "coffee" },
-  { key: "products-sports-camping", label: "캠핑", thumb: "camping" },
+  { key: "products-sports-camping", label: "캠핑용품", thumb: "camping" },
 ];
 
 export const EXT_SITES = [

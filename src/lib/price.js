@@ -176,6 +176,16 @@ const ACCESSORY_EN_RE = /\b(?:case|cover|protector|screen\s+protector|tempered(?
 export const USED_WORDS = ["중고", "리퍼", "리퍼비시", "반품", "전시", "전시품", "개봉"];
 // Secondhand / refurb marketplaces show up as the mall (source) name — exclude them too unless the query asks for it.
 export const USED_MALL_WORDS = ["중고", "세컨", "리퍼", "번개", "당근", "전시", "반품"];
+// v5.2: 휴대폰 요금제·번호이동·기기변경 유인용 ‘특가폰’ 상품은 실제 기기 가격이 아니라 요금제 조건 가격입니다.
+// (예: 갤럭시 S26 울트라 “450,185원 · 싼올레폰 오늘에 특가폰 안내”→ 실제 자급제 최저가 ~135만원)
+export const PLAN_BAIT_WORDS = ["특가폰", "알뜰폰", "휴대폰싸게", "싸게사는", "번호이동", "기기변경", "기변", "요금제", "공시지원", "선택약정", "약정", "일시납", "공짜폰", "공짜", "위약금", "유지조건"];
+function isPlanBait(text, guardQ) {
+  const t = String(text || "");
+  if (!t) return false;
+  for (const w of PLAN_BAIT_WORDS) if (t.includes(w) && !guardQ.includes(w)) return true;
+  if (/(^|\s)무료\s*$/.test(t) && !guardQ.includes("무료")) return true;
+  return false;
+}
 
 function deliveryText(d) {
   if (!d) return null;
@@ -253,6 +263,7 @@ export function offerTitleMatches(title, query, opts = {}) {
   for (const w of ACCESSORY_WORDS) if (nt.includes(w) && !guardQ.includes(w)) return false;
   if (ACCESSORY_EN_RE.test(nt) && !ACCESSORY_EN_RE.test(guardQ)) return false;
   for (const w of USED_WORDS) if (nt.includes(w) && !guardQ.includes(w)) return false;
+  if (isPlanBait(nt, guardQ)) return false; // v5.2: 요금제·번호이동 유인 상품 제외
   // Brand conflict guard — a Xiaomi query must never accept an iPhone listing (and vice versa).
   if (brandConflict(query, title)) return false;
   if (opts.guardQuery && opts.guardQuery !== query && brandConflict(opts.guardQuery, title)) return false;
@@ -278,6 +289,7 @@ function offerMallAllowed(raw, guardQ) {
   const mallName = String(raw.source || raw.mallName || raw.mall_name || "Google Shopping").trim() || "Google Shopping";
   const ml = mallName.toLowerCase();
   for (const w of USED_MALL_WORDS) if (ml.includes(w) && !guardQ.includes(w)) return null;
+  if (isPlanBait(ml, guardQ) || ml.includes("안내")) return null; // v5.2: “○○ 특가폰 안내” 같은 판매처명 제외
   return mallName;
 }
 
@@ -289,7 +301,9 @@ function validImageUrl(u) {
 function parseOffer(raw, query, opts = {}) {
   if (!raw || typeof raw !== "object") return null;
   const price = parseKrwPrice(raw.price) ?? parseKrwPrice(raw.lprice) ?? parseKrwPrice(raw.hprice);
-  if (!price) return null;
+  if (!price || price < 500) return null; // v5.2: 100원·1,000원 같은 번호이동 유인 가격은 실제 상품가가 아님
+  const rawMall = String(raw.source || raw.mallName || raw.mall_name || "").trim();
+  if (rawMall && (isPlanBait(rawMall, String(opts.guardQuery ?? query ?? "").toLowerCase()) || rawMall.includes("안내"))) return null;
   const title = cleanOfferTitle(raw.title);
   if (!title) return null;
   const guardQ = String(opts.guardQuery ?? query ?? "").toLowerCase();
@@ -542,6 +556,9 @@ function cachedEntryValid(name, e) {
   if (!e || !e.configured || e.error) return true;
   const guardQ = String(name || "").toLowerCase();
   if (e.mall) for (const w of USED_MALL_WORDS) if (String(e.mall).toLowerCase().includes(w) && !guardQ.includes(w)) return false;
+  if (e.mall && (isPlanBait(String(e.mall), guardQ) || String(e.mall).includes("안내"))) return false;
+  if (e.title && isPlanBait(String(e.title).toLowerCase(), guardQ)) return false;
+  if (e.matched && e.amount !== null && e.amount !== undefined && Number(e.amount) < 500) return false;
   if (e.matched) return !!e.title && offerTitleMatches(e.title, name);
   if (e.imageOnly && e.imageSource && e.imageSource.title) return offerTitleMatches(e.imageSource.title, name);
   return true;
