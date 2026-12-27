@@ -4,7 +4,7 @@
 // 실제로 캐시/조회된 최저가(prices, Serper.dev Google Shopping)만 사용합니다.
 // 가격이 확인되지 않은 항목은 금액을 지어내지 않고 "가격 확인 후 계산"으로 표시합니다.
 import { getItem, isBrandEntry, realRankItems } from "./data.js";
-import { formatWon, priceLinks } from "./price.js";
+import { formatWon, priceLinks, priceHistoryStats } from "./price.js";
 import { diagnoseEntityRadar } from "./radar.js";
 
 // v5.1: 저장(북마크) + 장바구니 통합 목록 — 최대 20개 (브라우저 localStorage 단일 소스).
@@ -68,6 +68,7 @@ export function cartNames(snap, slugs) {
 
 function priceOf(prices, name) {
   const p = prices && name ? prices[name] : null;
+  const history = Array.isArray(p && p.history) ? p.history : [];
   if (p && p.configured && p.matched && Number(p.amount) > 0) {
     const links = p.links || priceLinks(name);
     return {
@@ -75,6 +76,8 @@ function priceOf(prices, name) {
       mall: p.mall || "Google Shopping", link: p.link || links.naver, links,
       rating: Number(p.rating) > 0 ? Number(p.rating) : null, ratingCount: Number(p.ratingCount) > 0 ? Number(p.ratingCount) : null,
       error: null,
+      // v5.3: 일일 최저가 이력 + N일/N주 최저가 배지 계산값
+      history, stats: priceHistoryStats(history, p.amount),
     };
   }
   return {
@@ -83,6 +86,7 @@ function priceOf(prices, name) {
     rating: null, ratingCount: null,
     error: (p && p.error) || null,
     note: p && p.error ? "가격 응답 오류 — 링크로 확인" : "가격 확인 후 계산",
+    history, stats: priceHistoryStats(history, null),
   };
 }
 

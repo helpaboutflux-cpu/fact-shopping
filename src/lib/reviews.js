@@ -334,7 +334,7 @@ export function fallbackReviews(name, env, extra = {}) {
     source: null, provider: REVIEW_PROVIDER,
     cached: false, cacheSource: null, cacheTtlSeconds: 0,
     error: null, httpStatus: null, retryable: false, partial: false, failed: { search: null, videos: null, rating: null },
-    note: configured ? "Serper.dev Google Search/Videos에서 리뷰를 찾지 못했어요." : "리뷰 API(SERPER_API_KEY)가 설정되지 않아 실사용 리뷰 직링크로 표시해요.",
+    note: configured ? "Serper.dev Google Search/Videos에서 리뷰를 찾지 못했어요." : "리뷰를 아직 불러오지 못해 실사용 리뷰 직링크로 보여 드려요.",
     ...extra,
   };
 }

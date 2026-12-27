@@ -1,6 +1,6 @@
 {
   "name": "factbadge",
-  "version": "5.2.0",
+  "version": "5.3.0",
   "private": true,
   "type": "module",
   "description": "팩트쇼핑 (FACT shopping) — 정말로 괜찮은 제품일까요? AI 6곳 합의 순위·인용 출처 1줄·최저가 비교 제품 검증 서비스 + 제품 상세에 통합된 AI 편향·거품 진단(/radar) + 저장·장바구니 통합 내 목록 팩트 진단기(/cart) + 102개 쇼핑 카테고리 쇼핑몰형 둘러보기 + 크롬 확장(MV3)",

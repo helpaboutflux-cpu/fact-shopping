@@ -487,9 +487,12 @@
       idx = ((i % items.length) + items.length) % items.length;
       var it = items[idx];
       if (txt) txt.textContent = it.l;
-      var tpl = document.querySelector('[data-chip-tpl="' + it.t + '"]');
-      if (ic && tpl) ic.innerHTML = tpl.innerHTML;
+      // v5.3: 아이콘 동기화 — 항목 데이터의 SVG(it.i)를 그대로 넣어 단어와 아이콘이 함께 바뀝니다.
+      var svg = it.i || "";
+      if (!svg && it.t) { var tpl = document.querySelector('[data-chip-tpl="' + it.t + '"]'); if (tpl) svg = tpl.innerHTML; }
+      if (ic && svg) ic.innerHTML = svg;
       chip.setAttribute("data-chip-index", String(idx));
+      chip.setAttribute("data-chip-kind", it.t || "");
       if (!reduce) { chip.classList.remove("is-swap"); void chip.offsetWidth; chip.classList.add("is-swap"); }
     }
     function stop() { if (timer) { clearInterval(timer); timer = null; } }
@@ -789,6 +792,7 @@
         if (!res || !res.ok || !res.html) return;
         if (host.getAttribute("data-home-slug") !== first.slug) return;
         host.innerHTML = res.html;
+        try { applyTargetUI(); } catch (e) {}
         if (window.FBMotion && window.FBMotion.refresh) window.FBMotion.refresh();
       })
       .catch(function () {});
@@ -846,6 +850,174 @@
     syncUnifiedUI();
   });
   syncUnifiedUI();
+
+  // ================= v5.3: 구주차 안내 배너 닫기 (localStorage factbadge.dismissed-week.v1 — 새 주차가 오면 다시 표시) =================
+  (function () {
+    var KEY = "factbadge.dismissed-week.v1";
+    document.addEventListener("click", function (ev) {
+      var btn = ev.target.closest ? ev.target.closest("[data-banner-dismiss]") : null;
+      if (!btn) return;
+      ev.preventDefault();
+      var wrap = btn.closest("[data-banner-wrap]") || btn.closest(".wrap") || btn.closest(".banner");
+      var banner = btn.closest(".banner");
+      var wk = (wrap && wrap.getAttribute("data-banner-week")) || (banner && banner.getAttribute("data-banner-week")) || "";
+      try { if (wk) localStorage.setItem(KEY, wk); } catch (e) { /* private */ }
+      if (wrap) wrap.hidden = true;
+      else if (banner) banner.hidden = true;
+    });
+  })();
+
+  // ================= v5.3: 목표가 하락 알림 (0원 · 로그인 불필요 · localStorage · 알림 권한은 클릭 시에만 요청) =================
+  var TARGET_KEY = "factbadge.targets.v1";
+  var TARGET_NOTIFY_KEY = "factbadge.targets.notified.v1";
+  function readTargets() {
+    try { var o = JSON.parse(localStorage.getItem(TARGET_KEY) || "{}"); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; }
+  }
+  function writeTargets(o) { try { localStorage.setItem(TARGET_KEY, JSON.stringify(o || {})); } catch (e) { /* private */ } }
+  function wonFmt(n) { var v = Math.round(Number(n)); return isFinite(v) && v > 0 ? String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "원" : ""; }
+  function parseTarget(raw) { var d = String(raw == null ? "" : raw).replace(/[^\d]/g, ""); var n = Number(d); return d && isFinite(n) && n > 0 ? Math.round(n) : null; }
+  function tgToday() { return new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10); }
+  function notifSupported() { return typeof window.Notification === "function"; }
+  function notifPermission() { try { return notifSupported() ? Notification.permission : "unsupported"; } catch (e) { return "unsupported"; } }
+
+  function applyTargetBox(box, targets) {
+    var slug = box.getAttribute("data-target-slug") || "";
+    if (!slug) return;
+    var price = Number(box.getAttribute("data-target-price"));
+    var live = isFinite(price) && price > 0;
+    var t = targets[slug];
+    var target = t && Number(t.target) > 0 ? Math.round(Number(t.target)) : null;
+    var input = box.querySelector("[data-target-input]");
+    var clearBtn = box.querySelector("[data-target-clear]");
+    var status = box.querySelector("[data-target-status]");
+    var notify = box.querySelector("[data-target-notify]");
+    if (input && document.activeElement !== input) input.value = target ? String(target).replace(/\B(?=(\d{3})+(?!\d))/g, ",") : "";
+    if (clearBtn) clearBtn.hidden = !target;
+    var hit = !!(target && live && price <= target);
+    box.classList.toggle("is-hit", hit);
+    if (status) {
+      if (!target) { status.hidden = true; status.textContent = ""; status.classList.remove("is-hit"); }
+      else if (!live) { status.hidden = false; status.textContent = "목표가 " + wonFmt(target) + " · 지금은 가격을 확인하지 못했어요. 가격이 확인되면 비교해 드려요."; status.classList.remove("is-hit"); }
+      else if (hit) { status.hidden = false; status.textContent = "목표가 도달! 지금 " + wonFmt(price); status.classList.add("is-hit"); }
+      else { status.hidden = false; status.textContent = "목표가 " + wonFmt(target) + " · 지금 " + wonFmt(price) + " · " + wonFmt(price - target) + " 더 내려야 도달해요"; status.classList.remove("is-hit"); }
+    }
+    if (notify) {
+      var perm = notifPermission();
+      notify.hidden = !(hit && perm !== "denied" && perm !== "unsupported");
+      notify.textContent = perm === "granted" ? "브라우저 알림 켜짐 — 도달 시 1일 1회 알려드려요" : "목표가 도달 — 브라우저 알림 받기";
+      notify.disabled = perm === "granted";
+    }
+  }
+
+  function applyTargetUI(root) {
+    var scope = root && root.querySelectorAll ? root : document;
+    var targets = readTargets();
+    Array.prototype.forEach.call(scope.querySelectorAll("[data-target-box]"), function (box) { applyTargetBox(box, targets); });
+    // 홈 내 목록 카드 — 잡음 없이 목표가 도달 시에만 깔끔한 1줄 알림.
+    Array.prototype.forEach.call(scope.querySelectorAll("[data-home-list-item]"), function (itemEl) {
+      var slug = itemEl.getAttribute("data-list-slug") || itemEl.getAttribute("data-item") || "";
+      var price = Number(itemEl.getAttribute("data-list-price"));
+      var t = slug ? targets[slug] : null;
+      var target = t && Number(t.target) > 0 ? Math.round(Number(t.target)) : null;
+      var line = itemEl.querySelector("[data-list-target]");
+      if (!line) return;
+      if (target && isFinite(price) && price > 0 && price <= target) {
+        line.hidden = false;
+        line.textContent = "목표가 도달! 지금 " + wonFmt(price);
+        itemEl.classList.add("is-target-hit");
+      } else {
+        line.hidden = true;
+        line.textContent = "";
+        itemEl.classList.remove("is-target-hit");
+      }
+    });
+  }
+  window.__fbApplyTargets = applyTargetUI;
+
+  function saveTargetFromBox(box) {
+    if (!box) return;
+    var slug = box.getAttribute("data-target-slug") || "";
+    var input = box.querySelector("[data-target-input]");
+    if (!slug || !input) return;
+    var n = parseTarget(input.value);
+    if (!n) { toast("목표가를 숫자로 입력해 주세요 (예: 240,000)"); return; }
+    var targets = readTargets();
+    targets[slug] = { target: n, name: box.getAttribute("data-target-name") || "", at: Date.now() };
+    writeTargets(targets);
+    applyTargetUI();
+    var price = Number(box.getAttribute("data-target-price"));
+    toast(isFinite(price) && price > 0 && price <= n ? "목표가 도달! 지금 " + wonFmt(price) : "목표가 " + wonFmt(n) + "을 저장했어요");
+  }
+
+  document.addEventListener("click", function (ev) {
+    var save = ev.target.closest ? ev.target.closest("[data-target-save]") : null;
+    if (save) { ev.preventDefault(); saveTargetFromBox(save.closest("[data-target-box]")); return; }
+    var clr = ev.target.closest ? ev.target.closest("[data-target-clear]") : null;
+    if (clr) {
+      ev.preventDefault();
+      var box = clr.closest("[data-target-box]");
+      var slug = box ? box.getAttribute("data-target-slug") : "";
+      if (slug) { var targets = readTargets(); delete targets[slug]; writeTargets(targets); applyTargetUI(); toast("목표가 알림을 해제했어요"); }
+      return;
+    }
+    var nt = ev.target.closest ? ev.target.closest("[data-target-notify]") : null;
+    if (nt) {
+      ev.preventDefault();
+      if (!notifSupported()) { toast("이 브라우저는 알림을 지원하지 않아요"); return; }
+      // 알림 권한은 이 버튼을 누를 때만 요청합니다(자동 팝업 금지).
+      try {
+        Notification.requestPermission().then(function (p) {
+          if (p === "granted") { toast("브라우저 알림을 허용했어요"); maybeNotifyTargets(); } else { toast("브라우저 알림 권한이 허용되지 않았어요"); }
+          applyTargetUI();
+        }).catch(function () {});
+      } catch (e) {
+        try { Notification.requestPermission(function () { applyTargetUI(); }); } catch (e2) {}
+      }
+    }
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Enter") return;
+    var t = ev.target;
+    if (t && t.matches && t.matches("[data-target-input]")) { ev.preventDefault(); saveTargetFromBox(t.closest("[data-target-box]")); }
+  });
+
+  function maybeNotifyTargets() {
+    if (notifPermission() !== "granted") return;
+    var targets = readTargets();
+    var slugs = Object.keys(targets);
+    if (!slugs.length) return;
+    var notified = {};
+    try { notified = JSON.parse(localStorage.getItem(TARGET_NOTIFY_KEY) || "{}") || {}; } catch (e) { notified = {}; }
+    var today = tgToday();
+    var changed = false;
+    slugs.forEach(function (slug) {
+      var t = targets[slug] || {};
+      var target = Number(t.target);
+      if (!(target > 0)) return;
+      var els = document.querySelectorAll("[data-target-box], [data-home-list-item]");
+      var price = 0;
+      Array.prototype.forEach.call(els, function (el) {
+        if (price > 0) return;
+        var s = el.getAttribute("data-target-slug") || el.getAttribute("data-list-slug") || el.getAttribute("data-item");
+        if (s !== slug) return;
+        var p = Number(el.getAttribute("data-target-price") || el.getAttribute("data-list-price"));
+        if (isFinite(p) && p > 0) price = p;
+      });
+      if (!(price > 0) || price > target) return;
+      var key = slug + "|" + target + "|" + price;
+      if (notified[slug] && notified[slug].key === key && notified[slug].date === today) return;
+      try {
+        var n = new Notification("목표가 도달! 지금 " + wonFmt(price), { body: (t.name || slug) + " · 목표가 " + wonFmt(target), tag: "fb-target-" + slug });
+        n.onclick = function () { try { window.focus(); } catch (e) {} };
+        notified[slug] = { key: key, date: today, price: price, at: Date.now() };
+        changed = true;
+      } catch (e) { /* notification blocked */ }
+    });
+    if (changed) { try { localStorage.setItem(TARGET_NOTIFY_KEY, JSON.stringify(notified)); } catch (e) {} }
+  }
+
+  applyTargetUI();
+  setTimeout(function () { try { maybeNotifyTargets(); } catch (e) {} }, 700);
 
   // ---------- v5.0: /cart — 예시 불러오기 · 1클릭 교체 · 빼기 · 공유 · 비우기 ----------
   (function () {
@@ -1228,6 +1400,28 @@
   }
   initCartScanners();
 
+  // ================= v5.3: /cart 내 목록 실시간 필터 (스케치: 우측 ‘찾기’ 입력창) =================
+  (function () {
+    var inp = document.querySelector("[data-cart-filter]");
+    if (!inp) return;
+    function apply() {
+      var q = String(inp.value || "").trim().toLowerCase();
+      var cards = document.querySelectorAll("[data-cart-card]");
+      var shown = 0;
+      Array.prototype.forEach.call(cards, function (c) {
+        var nm = (c.getAttribute("data-cart-card-name") || "").toLowerCase();
+        var hit = !q || nm.indexOf(q) !== -1;
+        c.hidden = !hit;
+        if (hit) shown++;
+      });
+      var empty = document.querySelector("[data-cart-filter-empty]");
+      if (empty) empty.hidden = !(q && shown === 0);
+    }
+    inp.addEventListener("input", apply);
+    window.__fbApplyCartFilter = apply;
+    apply();
+  })();
+
   // ================= v5.2: 홈 카드 편집 (표시/숨김 · 순서, localStorage factbadge.home.layout.v1) =================
   (function () {
     var grid = document.querySelector("[data-bento-grid]");
@@ -1553,18 +1747,26 @@
     function showStatus(msg) { if (!statusEl) return; statusEl.textContent = msg; statusEl.hidden = false; }
     function hideStatus() { if (statusEl) statusEl.hidden = true; }
     function pendingCount() { return tasks.filter(function (t) { return t.state !== "done"; }).length; }
+    // v5.3: 실제로 지금 불러오는 중인 작업(vis·run)만 ‘확인 중’ 토스트 대상으로 삼는다 — 화면에 닻이 없어 대기(wait)로
+    // 남은 작업 때문에 ‘순위에 없음’ 같은 화면에서 토스트가 영원히 남지 않게.
+    function activeCount() { return tasks.filter(function (t) { return t.state === "vis" || t.state === "run"; }).length; }
+    var errTimer = null;
     function armSlow() {
-      if (slowTimer || pendingCount() === 0) return;
+      if (slowTimer || activeCount() === 0) return;
       slowTimer = setTimeout(function () {
         slowTimer = null;
-        if (!stopped && pendingCount() > 0) showStatus("AI 6곳·최저가 확인 중… 조금 걸리고 있어요");
+        if (!stopped && activeCount() > 0) showStatus("AI 6곳·최저가 확인 중… 조금 걸리고 있어요");
       }, 1500);
     }
     var ERR_MSG = "일부 가격·후기를 불러오지 못했어요 — 가격 비교 링크로 확인해 주세요.";
     function finishStatus() {
-      if (pendingCount() === 0) {
+      if (activeCount() === 0) {
         if (slowTimer) { clearTimeout(slowTimer); slowTimer = null; }
-        if (hadError) showStatus(ERR_MSG); else hideStatus();
+        if (errTimer) { clearTimeout(errTimer); errTimer = null; }
+        if (hadError) {
+          showStatus(ERR_MSG);
+          errTimer = setTimeout(function () { errTimer = null; if (activeCount() === 0) hideStatus(); }, 5000);
+        } else hideStatus();
       }
     }
 
@@ -1619,6 +1821,7 @@
         if (!seen[t.name]) setVisible(t);
       });
       pump();
+      armSlow();
     }
 
     function pump() {
@@ -1651,7 +1854,13 @@
       if (isErr) { hadError = true; consecErr++; } else consecErr = 0;
       if (!isErr) { storeResult(t.kind, t.name, data); gotAny = true; }
       if (t.kind === "price" && window.__fbRecentsPick === t.name) updateRecentsPrice(t.name, data);
-      if (consecErr >= 2) { stopped = true; showStatus(ERR_MSG); } // 서버/한도 오류가 반복되면 크레딧 · 요청 낭비를 멈춘다
+      if (consecErr >= 2) {
+        stopped = true;
+        showStatus(ERR_MSG); // 서버/한도 오류가 반복되면 크레딧 · 요청 낭비를 멈춘다
+        if (slowTimer) { clearTimeout(slowTimer); slowTimer = null; }
+        if (errTimer) { clearTimeout(errTimer); }
+        errTimer = setTimeout(function () { errTimer = null; hideStatus(); }, 5000);
+      }
       if (!isErr || gotAny) scheduleFragments();
       if (!stopped) { finishStatus(); armSlow(); }
       pump();
@@ -1706,6 +1915,8 @@
         swap(k, res.fragments[k]);
       });
       syncUnifiedUI();
+      applyTargetUI();
+      if (window.__fbApplyCartFilter) { try { window.__fbApplyCartFilter(); } catch (e) {} }
       initDuelWidgets();
       initCkInfo();
       initCkAnalysis();

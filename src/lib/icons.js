@@ -47,6 +47,8 @@ const P = {
   heart: '<path d="M12 20s-7-4.4-7-9.6A3.9 3.9 0 0 1 12 7.8a3.9 3.9 0 0 1 7 2.6C19 15.6 12 20 12 20Z"/>',
   // v5.2: 장바구니 캡처 업로드 (사진) 아이콘
   image: '<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m5 17 4.2-4.2 3 3L15 13l4 4"/>',
+  // v5.3: 목표가 알림 벨
+  bell: '<path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 2H5l1.5-2Z"/><path d="M10 19.5a2 2 0 0 0 4 0"/><path d="M12 4.5V3.5"/>',
 };
 
 export function icon(name, cls = "", size = 18) {

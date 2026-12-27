@@ -90,7 +90,7 @@ async function badgeResponse(request, payload) {
 // ---------- v4.2 HTML edge cache (Cache API, stale-while-revalidate) ----------
 
 const HTML_CACHE_ORIGIN = "https://html.factshop.internal";
-const HTML_CACHE_TAG = "v52"; // v5.2: new key prefix → no stale v5.1 HTML is served after deploy
+const HTML_CACHE_TAG = "v54"; // v5.3: new key prefix → no stale v5.2 HTML is served after deploy
 const HTML_FRESH_MS = 300 * 1000;        // fresh for 5 minutes
 const HTML_STALE_MS = 86400 * 1000;      // then serve stale + background refresh for up to 24h
 
@@ -261,6 +261,26 @@ async function attachPriceHistory(env, prices, name, { includeStored = true } = 
   return prices;
 }
 
+/** v5.3: 여러 상품의 일일 최저가 이력을 한 번에 붙입니다(/cart · 내 목록 카드) — 병렬 KV 읽기 후 결과를 합칩니다. */
+async function attachPriceHistoryMany(env, prices, names) {
+  const uniq = [...new Set((names || []).filter((n) => n && !isBrandName(n)))].slice(0, 24);
+  if (!uniq.length) return prices;
+  const out = { ...prices };
+  try {
+    const results = await Promise.all(uniq.map(async (name) => {
+      try {
+        const base = out[name] || { configured: false, matched: false, query: name, links: priceLinks(name) };
+        const withHistory = await withPriceHistory(env, base, name, { includeStored: true });
+        return [name, withHistory, !!out[name]];
+      } catch { return null; }
+    }));
+    for (const r of results) {
+      if (r && (r[2] || (r[1] && r[1].history && r[1].history.length))) out[r[0]] = r[1];
+    }
+  } catch { /* history is best-effort */ }
+  return out;
+}
+
 /** Resolve a pasted URL into a query (read-only title lookup for allow-listed shopping hosts). */
 async function resolveUrl(raw, simError) {
   const resolved = resolveInput(raw);
@@ -325,7 +345,9 @@ async function renderPage(request, env, ctx, url, rawPath) {
   if (rawPath === "/cart") {
     const itemsParam = url.searchParams.get("items") || "";
     const slugs = cartSlugsFromParam(itemsParam);
-    const { prices, missing } = await peekPagePrices(env, cartNames(snapshot, slugs));
+    const names = cartNames(snapshot, slugs);
+    const { prices: peeked, missing } = await peekPagePrices(env, names);
+    const prices = await attachPriceHistoryMany(env, peeked, productNames(slugs.map((s) => getItem(snapshot, s)).filter(Boolean)));
     const body = renderCart({ snap: snapshot, freshness, simQuery, items: itemsParam, prices, hydrate: { page: "cart", price: missing, reviews: [] } });
     return finishHtml(url, body, 200, simError);
   }
@@ -464,7 +486,8 @@ async function buildFragments(request, env, ctx, url) {
   if (rawPath === "/cart") {
     const itemsParam = target.searchParams.get("items") || "";
     const slugs = cartSlugsFromParam(itemsParam);
-    const { prices } = await peek(cartNames(snapshot, slugs));
+    const { prices: peeked } = await peek(cartNames(snapshot, slugs));
+    const prices = await attachPriceHistoryMany(env, peeked, productNames(slugs.map((s) => getItem(snapshot, s)).filter(Boolean)));
     return renderFragments({ snap: snapshot, kind: "cart", params: { items: itemsParam }, prices, now });
   }
   if (rawPath === "/explore") {
@@ -718,7 +741,8 @@ export default {
           url_resolution: { timeout_ms: 4000, og_title: true, seller_slug_never_used: true },
           cart_ocr: cartOcrStatus(env),
           images: { fallback_map: "src/images-fallback.json", fallback_count: IMAGES_FALLBACK_COUNT, source: "Serper /shopping (KV price:v7) + /images 검증 보강" },
-          home_layout: { version: "v5.2-fixed-bento", locked: true, cards: ["duel", "reco", "rank", "rising", "mylist"], edit_localStorage_key: "factbadge.home.layout.v1", seo_fold: true },
+          home_layout: { version: "v5.3-home-clean", locked: true, cards: ["duel", "reco", "rank", "rising", "mylist"], edit_localStorage_key: "factbadge.home.layout.v1", seo_fold: true, seo_in_footer: true, banner_dismiss_key: "factbadge.dismissed-week.v1" },
+          price_alert: { storage: "localStorage", key: "factbadge.targets.v1", notify_key: "factbadge.targets.notified.v1", login_required: false, permission_click_only: true, surfaces: ["/check/{slug}", "/cart", "/"], lowest_badge: "priceHistoryStats" },
           scoring: { reco_and_list_shared_with_check: "checkFactScore", provisional_labelled: true, explore_grid_peers: "page items" },
           time: new Date().toISOString(),
         }, 200, { "Cache-Control": "public, max-age=0, s-maxage=60" });
@@ -843,7 +867,7 @@ export default {
 
       return await renderPage(request, env, ctx, url, rawPath);
     } catch (err) {
-      return html(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>잠시 오류가 났어요 | 팩트쇼핑</title><link rel="stylesheet" href="/styles.css?v=52"></head><body><main class="wrap page-wrap"><header class="page-head"><p class="eyebrow">500</p><h1>잠시 문제가 생겼어요.</h1><p class="lede">페이지를 다시 불러와 주세요.</p><p><a class="btn btn-ok" href="/">팩트쇼핑 홈</a></p></header></main></body></html>`, 500);
+      return html(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>잠시 오류가 났어요 | 팩트쇼핑</title><link rel="stylesheet" href="/styles.css?v=53"></head><body><main class="wrap page-wrap"><header class="page-head"><p class="eyebrow">500</p><h1>잠시 문제가 생겼어요.</h1><p class="lede">페이지를 다시 불러와 주세요.</p><p><a class="btn btn-ok" href="/">팩트쇼핑 홈</a></p></header></main></body></html>`, 500);
     }
   },
 };

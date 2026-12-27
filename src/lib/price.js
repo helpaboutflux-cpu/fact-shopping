@@ -116,8 +116,8 @@ export function fallbackPrice(name, env, extra = {}) {
   const links = priceLinks(q);
   let note;
   if (configured) note = "Serper.dev Google Shopping 결과에서 정확히 일치하는 상품을 찾지 못했어요.";
-  else if (legacyNaverEnv(env)) note = `SERPER_API_KEY가 설정되지 않아 가격 비교 링크로 표시해요. ${LEGACY_NAVER_NOTE}`;
-  else note = "가격 API(SERPER_API_KEY)가 설정되지 않아 가격 비교 링크로 표시해요.";
+  else if (legacyNaverEnv(env)) note = `가격 정보를 확인 중이에요. ${LEGACY_NAVER_NOTE}`;
+  else note = "가격 정보를 확인 중이에요. 지금은 가격 비교 링크로 보여 드려요.";
   return {
     ok: true, configured, query: q, matched: false,
     amount: null, amountText: null, mall: null, title: null, link: null, image: null,
@@ -548,6 +548,59 @@ export async function withPriceHistory(env, price, rawName, opts = {}) {
   if (live && prev.some((h) => h.date === date && h.price === Math.round(Number(base.amount)))) return { ...base, history: prev };
   const history = await recordPriceHistory(env, name, base, opts);
   return { ...base, history };
+}
+
+// ---------- v5.3: N일/N주 최저가 자동 배지 (실제 관측 이력만 사용 · 거짓 숫자 금지) ----------
+// state: "none"(이력 없음) · "observing"(1일차 — “오늘 관측 시작”) · "history"(2일 이상 — 실제 관측 기간 기준)
+// primary: “최근 N일(N주) 중 최저가” / “이전 대비 ▼ X원 하락” / “이전 대비 ▲ X원 상승” / “이전과 같은 가격”
+// secondary: 하락폭 보조줄 또는 최저가 대비 차이. 실제 기록된 일일 최저가 스냅샷만 비교합니다.
+export function priceHistoryStats(rawHistory, currentAmount = null, opts = {}) {
+  const list = normalizePriceHistory(Array.isArray(rawHistory) ? rawHistory : []);
+  const amountNum = Number(currentAmount);
+  const hasCur = Number.isFinite(amountNum) && amountNum > 0;
+  const base = { state: "none", days: 0, spanDays: 0, weeks: 0, current: hasCur ? Math.round(amountNum) : null, lowest: null, highest: null, prev: null, diff: null, isLowest: false, primary: "", secondary: "", label: "" };
+  if (!list.length) return base;
+  const last = list[list.length - 1];
+  const first = list[0];
+  const cur = hasCur ? Math.round(amountNum) : last.price;
+  const prices = list.map((h) => h.price);
+  if (!prices.includes(cur)) prices.push(cur);
+  const lowest = Math.min(...prices);
+  const highest = Math.max(...prices);
+  const d0 = Date.parse(`${first.date}T00:00:00Z`);
+  const d1 = Date.parse(`${last.date}T00:00:00Z`);
+  const spanDays = Math.max(list.length, Math.round((d1 - d0) / 86400000) + 1);
+  const weeks = Math.max(1, Math.round(spanDays / 7));
+  const days = list.length;
+  if (days < 2) {
+    const primary = "오늘 관측 시작";
+    return { ...base, state: "observing", days, spanDays, weeks, current: cur, lowest, highest, isLowest: true, primary, secondary: "내일부터 이전 기록과 비교해요", label: primary };
+  }
+  // 비교 기준: 오늘(현재) 값이 마지막 기록과 다르면 마지막 기록이 직전값, 같으면 그 전날 기록이 직전값.
+  let prev;
+  if (cur !== last.price) prev = last.price;
+  else prev = list[list.length - 2].price;
+  const diff = cur - prev;
+  const isLowest = cur <= lowest;
+  const period = spanDays >= 7 ? `최근 ${spanDays}일(${weeks}주)` : `최근 ${spanDays}일`;
+  const won = (n) => formatWon(Math.abs(n)) || `${Math.abs(n)}원`;
+  const diffTxt = diff < 0 ? `이전 대비 ▼ ${won(diff)} 하락` : diff > 0 ? `이전 대비 ▲ ${won(diff)} 상승` : "이전과 같은 가격";
+  const aboveLow = cur - lowest;
+  let primary, secondary;
+  if (isLowest) {
+    primary = `${period} 중 최저가`;
+    secondary = diff < 0 ? diffTxt : (diff === 0 ? "이전과 같은 가격" : "");
+  } else if (diff < 0) {
+    primary = diffTxt;
+    secondary = `${period} 최저가보다 ${won(aboveLow)} 높아요`;
+  } else if (diff > 0) {
+    primary = diffTxt;
+    secondary = `${period} 최저가보다 ${won(aboveLow)} 높아요`;
+  } else {
+    primary = `${period} 변동 없음`;
+    secondary = `${period} 최저가보다 ${won(aboveLow)} 높아요`;
+  }
+  return { ...base, state: "history", days, spanDays, weeks, current: cur, lowest, highest, prev, diff, isLowest, primary, secondary, label: primary, diffTxt };
 }
 
 /** v4.5: a cached entry written under an older guard is re-checked on read — if its title is an

@@ -8,6 +8,42 @@ export function norm(s) {
   return String(s || "").normalize("NFKC").toLowerCase().replace(/[^0-9a-z\uac00-\ud7a3]+/g, "");
 }
 
+// v5.3: 한영 별칭 정규화 — ‘갤럭시 워치 9’처럼 한국어로 쓴 질의가 ‘Samsung Galaxy Watch9’ 제품명과
+// 같은 표준형으로 비교되도록 브랜드·모델 단어를 영문 제품명 쪽으로 맞춘다.
+// (제조사 접두어 생략은 아래 matchSnapshot 의 브랜드 접두어 허용 로직과 함께 동작한다.)
+export const ALIAS_MAP = [
+  ["갤럭시워치", "galaxywatch"], ["갤럭시버즈", "galaxybuds"], ["갤럭시탭", "galaxytab"], ["애플워치", "applewatch"], ["갤럭시북", "galaxybook"],
+  ["에어팟", "airpods"], ["아이폰", "iphone"], ["아이패드", "ipad"], ["맥북", "macbook"], ["애플펜슬", "applepencil"],
+  ["갤럭시", "galaxy"], ["삼성전자", "samsung"], ["삼성", "samsung"], ["애플", "apple"], ["프로맥스", "promax"],
+  ["소니", "sony"], ["캐논", "canon"], ["니콘", "nikon"], ["다이슨", "dyson"], ["보스", "bose"], ["샤오미", "xiaomi"], ["레드미", "redmi"], ["포코", "poco"],
+  ["구글", "google"], ["픽셀", "pixel"], ["나이키", "nike"], ["아디다스", "adidas"], ["로지텍", "logitech"], ["앤커", "anker"], ["필립스", "philips"], ["레노버", "lenovo"], ["에이수스", "asus"], ["엘지", "lg"],
+  ["이케아", "ikea"], ["레고", "lego"], ["하기스", "huggies"], ["스타벅스", "starbucks"], ["지샥", "gshock"], ["뉴발란스", "newbalance"], ["언더아머", "underarmour"], ["컨버스", "converse"],
+];
+// 짧은 모델 단어는 낱말 경계에서만 바꾼다 — ‘에어프라이어’ 속 ‘에어’, ‘프로젝터’ 속 ‘프로’를 건드리지 않도록.
+export const ALIAS_WORDS = [
+  ["워치", "watch"], ["버즈", "buds"], ["탭", "tab"], ["울트라", "ultra"], ["프로", "pro"], ["맥스", "max"], ["플러스", "plus"], ["미니", "mini"],
+  ["에어", "air"], ["라이트", "lite"], ["폴드", "fold"], ["플립", "flip"], ["노트", "note"], ["에디션", "edition"],
+];
+
+/** 한영 별칭을 영문 제품명 표기로 바꾼 비교용 문자열(공백 유지). */
+export function aliasFold(s) {
+  let t = String(s || "").normalize("NFKC").toLowerCase();
+  for (const [ko, en] of ALIAS_MAP) {
+    if (t.indexOf(ko) === -1) continue;
+    t = t.split(ko).join(" " + en + " ");
+  }
+  for (const [ko, en] of ALIAS_WORDS) {
+    if (t.indexOf(ko) === -1) continue;
+    t = t.replace(new RegExp("(?<![\\uac00-\\ud7a3])" + ko + "(?![\\uac00-\\ud7a3])", "g"), " " + en + " ");
+  }
+  return t;
+}
+
+/** 한영 별칭까지 반영한 정규화 (norm(aliasFold(s))). */
+export function aliasNorm(s) {
+  return norm(aliasFold(s));
+}
+
 export function tokens(s) {
   return String(s || "").normalize("NFKC").toLowerCase()
     .split(/[\s,/+|·()[\]{}<>"'~!?:;.,\-_=&#%]+/)
@@ -311,20 +347,23 @@ function matchPre(ix, it) {
   const primaryNames = [it.name, it.entityName, it.query].filter(Boolean);
   const aliasNames = Array.isArray(it.aliases) ? it.aliases : [];
   const allNames = [...primaryNames, ...aliasNames];
-  const allJoined = allNames.join(" ");
+  // v5.3: 모든 이름을 한영 별칭 표준형(fold)으로도 보관 — ‘갤럭시 워치 9’ ↔ ‘Samsung Galaxy Watch9’
+  const allFolded = allNames.map((nm) => aliasFold(nm));
+  const allJoined = [...allNames, ...allFolded].join(" ");
   const tokenSets = [];
-  for (const nm of allNames) {
+  for (const nm of allFolded) {
     const ntSet = new Set(tokens(nm).map(norm).filter(Boolean));
     if (ntSet.size) tokenSets.push(ntSet);
   }
   p = {
-    it, primaryNames, aliasNames, allNames, allJoined,
-    primaryNorms: primaryNames.map((nm) => norm(nm)),
-    aliasNorms: aliasNames.map((nm) => norm(nm)),
-    allNorms: allNames.map((nm) => norm(nm)).filter(Boolean),
+    it, primaryNames, aliasNames, allNames, allFolded, allJoined,
+    primaryNorms: primaryNames.map((nm) => aliasNorm(nm)),
+    aliasNorms: aliasNames.map((nm) => aliasNorm(nm)),
+    allNorms: allFolded.map((nm) => norm(nm)).filter(Boolean),
     brands: brandKeys(allJoined),
     tokenSets,
-    hay: norm([it.name, it.query, ...(it.aliases || []), it.category && it.category.name].join(" ")),
+    hay: norm(allNames.join(" ")),
+    foldHay: norm(allFolded.join(" ")),
     lowerSlug: String(it.slug || "").toLowerCase(),
   };
   ix.pre.set(it.slug, p);
@@ -340,11 +379,12 @@ export function matchSnapshot(snap, rawQuery) {
   const cached = ix.matchCache.get(memoKey);
   if (cached !== undefined) return cached.v;
   const q = cleanQuery(rawQuery);
-  const nq = norm(q);
+  const qFold = aliasFold(q);
+  const nq = norm(qFold);
   if (!q || !nq) { if (ix.matchCache.size < 200) ix.matchCache.set(memoKey, { v: null }); return null; }
   // exact slug fast path
   const exactSlug = (snap.items || {})[q.toLowerCase()];
-  const qt = tokens(q).map((raw) => ({ raw, n: norm(raw) })).filter((t) => t.n);
+  const qt = tokens(qFold).map((raw) => ({ raw, n: norm(raw) })).filter((t) => t.n);
   const lower = q.toLowerCase();
   const qBrands = brandKeys(q);
   const qNormSet = new Set(qt.map((x) => x.n));
@@ -372,9 +412,13 @@ export function matchSnapshot(snap, rawQuery) {
         if (!(nn.includes(nq) || nq.includes(nn))) continue;
         const ratio = short / long;
         if (ratio < 0.6) continue;
-        const ok = nq.includes(nn) ? harmlessExtraTokens(q, nn, "query") : harmlessExtraTokens(p.allNames[i], nq, "name");
+        const ok = nq.includes(nn) ? harmlessExtraTokens(qFold, nn, "query") : harmlessExtraTokens(p.allFolded[i], nq, "name");
         if (!ok) continue;
-        cBest = Math.max(cBest, 0.8 + Math.min(0.08, (ratio - 0.6) * 0.25));
+        // 제조사 접두어만 빠진 경우(예: ‘갤럭시 워치 9’ vs ‘Samsung Galaxy Watch9’)는 더 짧은 비율도 허용한다.
+        const prefixOnly = !nq.includes(nn) && harmlessExtraTokens(p.allFolded[i], nq, "name");
+        const ratioBase = prefixOnly ? 0.4 : 0.6;
+        if (ratio < ratioBase) continue;
+        cBest = Math.max(cBest, 0.8 + Math.min(0.08, (ratio - ratioBase) * 0.25));
       }
       if (cBest) { score = cBest; how = "contain"; }
     }

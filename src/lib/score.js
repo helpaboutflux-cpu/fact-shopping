@@ -119,25 +119,72 @@ export function pricePart(price, categoryAmounts = [], opts = {}) {
     amount: null, median: null, sampleSize: 0, relativePct: null, detail: "", text: `미연결 / ${max}`,
   };
   if (opts.brand) return { ...base, detail: "브랜드 항목 · 단일 최저가 미조회" };
-  if (!price || !price.configured) return { ...base, detail: "가격 미연결 (SERPER_API_KEY)" };
+  if (!price || !price.configured) return { ...base, detail: "가격 정보 확인 중" };
   if (!price.matched || !(Number(price.amount) > 0)) return { ...base, detail: "가격 일치 상품 없음" };
   const amount = Number(price.amount);
   const sample = [...new Set((categoryAmounts || []).map(Number).filter((n) => Number.isFinite(n) && n > 0))];
   const med = median(sample);
+  // v5.3: 같은 제품의 다른 판매처 가격(offers/alternates). 판매처가 2곳 이상이면 ‘판매처 중앙값 대비 최저가 할인율’을
+  // 핵심 기준으로 반영한다 — 보급형·플래그십이 섞인 카테고리의 단일 중앙값 때문에 플래그십이 0점으로 떨어지지 않게.
+  const rawOffers = Array.isArray(price.offers) && price.offers.length ? price.offers
+    : (Array.isArray(price.alternates) && price.alternates.length ? [{ price: amount, mall: price.mall || "best" }, ...price.alternates] : []);
+  const sellerMap = new Map();
+  rawOffers.forEach((o) => {
+    const m = String((o && o.mall) || "").trim() || "?";
+    const v = Number(o && o.price);
+    if (Number.isFinite(v) && v > 0 && !sellerMap.has(m)) sellerMap.set(m, v);
+  });
+  if (!sellerMap.size) sellerMap.set("__best", amount);
+  const sellerAmounts = [...sellerMap.values()];
+  if (!sellerAmounts.includes(amount)) sellerAmounts.push(amount);
+  const sellerMedian = sellerAmounts.length >= 2 ? median(sellerAmounts) : null;
+  const sellerDetail = (relS) => {
+    const pctS = Math.round(relS * 100);
+    const vsS = pctS > 0 ? `다른 판매처 중앙값 ${fmt(sellerMedian)}원 대비 ${pctS}% 저렴` : pctS < 0 ? `다른 판매처 중앙값 ${fmt(sellerMedian)}원보다 ${Math.abs(pctS)}% 비쌈` : `다른 판매처 중앙값 ${fmt(sellerMedian)}원과 같음`;
+    return { pctS, vsS };
+  };
   if (!med || sample.length < 3) {
+    if (sellerMedian) {
+      const relS = clamp((sellerMedian - amount) / sellerMedian, -1, 1);
+      const score = round1(clamp(10 + relS * 50, 0, max));
+      const { pctS, vsS } = sellerDetail(relS);
+      return {
+        ...base, score, measured: true, amount, median: Math.round(sellerMedian), sellerMedian: Math.round(sellerMedian), sellerCount: sellerAmounts.length,
+        sampleSize: sellerAmounts.length, relativePct: pctS, usedSeller: true,
+        detail: `${fmt(amount)}원 · ${vsS} (판매처 ${sellerAmounts.length}곳 · 카테고리 가격 표본 부족)`,
+        text: `${score}/${max}`,
+      };
+    }
     return {
       ...base, amount, median: med ? Math.round(med) : null, sampleSize: sample.length,
       detail: `같은 카테고리 가격 표본 부족 (${sample.length}개 · 최소 3개) · ${fmt(amount)}원`,
     };
   }
   const rel = (med - amount) / med; // + = cheaper than median
-  const score = round1(clamp(10 + rel * 50, 0, max));
+  const sCat = clamp(10 + rel * 50, 0, max);
   const pct = Math.round(rel * 100);
-  const vs = pct > 0 ? `중앙값보다 ${pct}% 저렴` : pct < 0 ? `중앙값보다 ${Math.abs(pct)}% 비쌈` : "중앙값과 동일";
+  const vsCat = pct > 0 ? `카테고리 중앙값 ${fmt(med)}원보다 ${pct}% 저렴` : pct < 0 ? `카테고리 중앙값 ${fmt(med)}원보다 ${Math.abs(pct)}% 비쌈` : `카테고리 중앙값 ${fmt(med)}원과 같음`;
+  let score = round1(sCat);
+  let relativePct = pct;
+  let detail = `${fmt(amount)}원 · ${vsCat} (표본 ${sample.length}개)`;
+  let usedSeller = false;
+  if (sellerMedian) {
+    const relS = clamp((sellerMedian - amount) / sellerMedian, -1, 1);
+    const sSell = clamp(10 + relS * 50, 0, max);
+    const hi = Math.max(...sample), lo = Math.min(...sample);
+    const spread = med > 0 ? (hi - lo) / med : 0; // 카테고리 안 가격 편차(보급형·플래그십 혼재 등)
+    let w = spread >= 0.5 ? 0.8 : 0.45; // 편차가 큰 카테고리 → 판매처 비교 비중 ↑
+    if (amount > med) w = Math.max(w, 0.75); // 카테고리 중앙값보다 비싼 플래그십도 판매처 내 할인으로 구제
+    score = round1(clamp(w * sSell + (1 - w) * sCat, 0, max));
+    const { pctS, vsS } = sellerDetail(relS);
+    detail = `${fmt(amount)}원 · ${vsS} (판매처 ${sellerAmounts.length}곳) · ${vsCat} (카테고리 표본 ${sample.length}개)`;
+    relativePct = pctS;
+    usedSeller = true;
+  }
   return {
-    ...base, score, measured: true, amount, median: Math.round(med), sampleSize: sample.length,
-    relativePct: pct, detail: `${fmt(amount)}원 · 카테고리 중앙값 ${fmt(med)}원 대비 ${vs} (표본 ${sample.length}개)`,
-    text: `${score}/${max}`,
+    ...base, score, measured: true, amount, median: Math.round(med), sellerMedian: sellerMedian ? Math.round(sellerMedian) : null,
+    sellerCount: sellerAmounts.length, usedSeller, sampleSize: sample.length,
+    relativePct, detail, text: `${score}/${max}`,
   };
 }
 
@@ -166,7 +213,7 @@ export function ratingPart(price, opts = {}, ratingSummary = null) {
   const rating = shopRating !== null ? shopRating : (sum ? Number(sum.rating) : null);
   if (rating === null) {
     if (!price || !price.configured) {
-      return { ...base, detail: rvTxt ? `평점 미연결 (SERPER_API_KEY) · ${rvTxt}` : "평점 미연결 (SERPER_API_KEY)" };
+      return { ...base, detail: rvTxt ? `실구매 평점 미확인 · ${rvTxt}` : "실구매 평점 미확인" };
     }
     return {
       ...base,
@@ -221,7 +268,7 @@ export function computeFactScore({ item = null, price = null, categoryAmounts = 
   const score = measuredMax > 0 ? round1(clamp((raw / measuredMax) * FACT_SCORE_TOTAL, 0, FACT_SCORE_TOTAL)) : null;
   const partsTxt = measured.map((p) => `${p.label} ${p.score}/${p.max}`).join(" + ");
   // v4.3: rating 미측정은 `별점 없음`으로 표기(키 미연결일 때만 기존 `평점 미연결` 유지).
-  const ratingKeyMissing = !!(parts.rating && /SERPER_API_KEY/.test(String(parts.rating.detail || "")));
+  const ratingKeyMissing = !!(parts.rating && /실구매 평점 미확인/.test(String(parts.rating.detail || "")));
   const missConnectLabels = missing.filter((k) => !(k === "rating" && !ratingKeyMissing))
     .map((k) => ({ price: "가격", rating: "평점", stability: "순위 안정성", ai: "AI 합의" }[k] || k));
   const missWords = [];
