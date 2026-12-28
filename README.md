@@ -1,49 +1,169 @@
 # 팩트쇼핑 (FACT shopping) — 정말로 괜찮은 제품일까요?
 
-**AI 6곳 합의 순위 · 인용 출처 1줄 · 최저가 비교로 고르는 광고 없는 제품 검증 서비스.** (2026-12-28 **v5.5** — **사용 순간·재방문 루프 + 실측 반전 팩트 + 주간 AI 합의 변동 추적 + 항목별 GenRank 원문 링크 + 페이지별 메타/사이트맵 + 느린 응답 2.5초 안내**: ① 첫 화면 부제·메타·`/verify`·`/cart`·`/about`에 구체적 사용 순간 *"쿠팡·네이버 결제 직전이나 유튜브·블로그 리뷰를 본 직후, 3초 만에 광고 거품을 걸러 내는 소비자"* 명시 ② `/cart`·`/check/{slug}`에 **지난주 대비 주간 AI 합의 변동 추적**(`src/prevweek.json` ↔ `src/snapshot.json` 실시간 비교: 애플 에어팟 프로 3 `6/6 → 4/6`, 공통 880개 중 AI 합의 변동 342개) + 목표가 도달 알림 안내 ③ `src/lib/findings.js` **실측 반전 팩트 5종**을 `/explore` 상단 슬림 띠 · `/ranking` 상단 한 줄 · `/about#findings` 상세 · 홈 푸터 SSR에 노출(하드코딩 0, 모든 수치 실시간 계산 + 항목별 `genrank.com` 원문 링크) ④ 모든 카드·랭킹 행·제품 상세 옆에 **해당 항목/질문/카테고리 `genrank.com` 원문 링크** 직접 연결 ⑤ `/`·`/explore`·`/ranking`·`/verify`·`/cart`·`/about`·`/check/{slug}` 페이지별 고유 `title`·`description`·`canonical`·`og:*`·JSON-LD + `/sitemap.xml` 995개 `/check/{slug}` URL + 개별 OG 카드 110개 ⑥ 모든 클라이언트 비동기 호출(`/api/resolve`·`/api/cart-ocr`·`/api/price`·`/api/reviews`·`/api/reco-card`·`/api/fragments`)에 **2.5초 초과 시 인라인 안내** *"응답이 조금 지연되고 있어요 — 잠시만 기다려 주세요"* + `[다시 시도]`·`[취소]`(AbortController 중단)) / 2026-12-27 **v5.4** — **유튜브·네이버 블로그 링크 3초 검증(`POST /api/resolve`)**: oEmbed·`og:title` 제목 정리 → 제품 981개 한영 별칭 매칭, 후보 1개면 `/check/{slug}` 바로 이동(출처 배지)·여러 개면 선택 목록·없으면 정직한 `순위에 없음` · 허용 호스트·IP·리다이렉트 SSRF 방어) / 2026-12-27 **v5.3** — 홈·검증·순위·상세 정밀 다듬기 + 전 페이지 공통 마스터 카드 B/C(`--mc-*`) + N일 최저가 자동 배지·목표가 알림 + 한영 별칭 검색 + 공통 3컬럼 푸터 / 2026-12-27 **v5.2** — 장바구니 캡처 4단계 OCR(`POST /api/cart-ocr`) + 확정 손그림 홈·검증·순위·상세 + 개별 제품 사진 585/598 / 2026-12-27 **v5.1** — **제품 상세에 통합된 AI 편향·거품 진단(`#radar-check`)** + **저장·장바구니 통합 '내 목록'**: ① `/check/{slug}` 최저가 박스 바로 아래에 `이 제품의 편향·거품 진단` 블록 — 인용 출처 편중(블로그·커뮤니티 ≥50%·100% 강조) · AI 엔진 불일치(국내 AI만/글로벌 AI만/편차) · 고순위 vs 저합의(1~3위인데 언급 ≤2) · 4주 순위 급변동(±10계단+)을 실측 근거·인용 도메인·엔진명·GenRank.com 원문 링크와 함께 표시. 신호 0개 제품은 `특이 편향 신호 없음`, 0/6 등은 `데이터가 적어 단정 어려움`으로 정직 안내. ② 카드(`/explore` · `/` · `/ranking`)에 신호가 걸린 제품만 절제된 태그 1개, `/cart` 각 항목에 레이더 경고 1줄 통합 ③ `/radar` 항목은 `/check/{slug}#radar-check`로 직행 + 상단 통합 안내 ④ **저장(북마크)+장바구니 단일 '내 목록'**(`factbadge.cart.v1`, 최대 20개): 기존 `factbadge.v1.bookmarks` 자동 무손실 병합(중복 제거) · `/saved` → 301 `/cart` · 헤더 단일 진입점(내 목록 아이콘 1 + 배지 1, 5탭) · 카드/상세의 찜+담기 버튼을 단일 `담기/담김` 토글로 통합 · 홈 재방문 섹션 1개로 통합 · 예시 목록 6개(Sony ZV-E10 II 레이더 경고 포함)) / 2026-12-27 **v5.0** — **AI 거품·편향 탐지기 `/radar`** + **장바구니 팩트 진단기 `/cart`** + GenRank 1차 심사(35.6/80) 기술 감점 전수 수정: ① 모든 페이지·카드 첫 HTML에 실제 `genrank.com` 원문 링크 + `출처: GenRank.com · 2026-52 주` 표기 ② `/` 첫 HTML visible text **447자 → 8,000자+** (대표 검증 결과 카드·반전 리포트·인기 검증 제품·카테고리별 AI 1위 표·팩트 점수 기준·FAQ) + 페이지별 고유 title/description/og:image/canonical ③ 홈 첫 화면에 완성된 대표 검증 결과(`애플 에어팟 프로 3` — AI 6/6·팩트 점수·최저가·별점) + 다음 행동 3버튼(최저가 판매처 열기·대체 1위 비교하기·관심 상품 저장·가격 변동 추적) + 내 저장 목록/장바구니 재방문 영역 ④ `/radar`: 스냅샷 실측에서 인용 출처 편중·국내 vs 글로벌 AI 불일치·고순위 저합의·4주 급변동 4종 자동 계산(홈에 오늘의 반전 리포트 3건) ⑤ `/cart`: localStorage 최대 10개 장바구니 → 유지/교체 검토/직접 확인 필요 판정 + 같은 카테고리 1순위 1클릭 교체 + 실측 최저가 둘 다 있을 때만 절약액 합산 + `?items=` 공유 ⑥ 전 페이지 `+ 장바구니 담기`·헤더 개수 배지·느린 응답 1.5초 안내(`AI 6곳·최저가 확인 중… 조금 걸리고 있어요`) · 단위 197/197) / 2026-12-27 **v4.8** — **가격 변동 이력 자동 누적(KV)**: 무료 KV `PRICE_CACHE`에 `pricehist:v1:<상품명>` 키로 하루 1회(KST) 최저가 스냅샷 `{ date, price, store }`을 최대 60일 누적(같은 날 중복 저장 방지·TTL 60일, 크론·유료 DB·추가 Serper 호출 0) → `/api/price` 응답에 `price.history` 배열 · `/check/{slug}` 가격 변동 추이 그래프가 기록 2개 이상이면 실제 곡선+**최근 변동 ▼/▲ 금액(％)·최저~최고 범위·관측 기록** 요약 행(`.pdp-price-facts`)을, 1개면 기존 정직 기준선을 그림 + 코드 점검 버그 수정 3건(`/explore` 검색어에 색인 글자가 없을 때 전체 983개를 결과로 속이던 문제 → 0건 빈 상태 · `/check` 빈 검색어 `<title>` `‘’ — 순위에 없음` → `검색어가 비어 있어요` · 상품 사진 로딩 실패 시 깨진 이미지 → `data-fb-mono` 모노그램 플레이스홀더로 교체) · 단위 187/187 · 라이브 QA 54/54 · TTFB 43–59ms) / 2026-12-27 **v4.7** — 곳곳에 **부드러운 모션 애니메이션**: 공용 모션 토큰 `--ease-flow: cubic-bezier(0.22,1,0.36,1)` · `--dur-fast 240ms / --dur-med 420ms / --dur-draw 650ms` · `--stagger 55ms`, `html.fb-anim` 점진적 스크롤 리빌(상단 즉시·55ms 스태거, 2.6s 페일세이프, JS 꺼짐/`prefers-reduced-motion`이면 최종 상태 그대로) · 원형 팩트 점수 게이지 650ms 스윕+히어로 점수 카운트업 · 순위 변화/안정성 SVG 라인 드로우(화면 좌표 실측 길이)+영역 페이드+점 스태거 · 점수 분석 인라인 아코디언 `grid-template-rows` 펼침/접힘+셰브런 회전 · 오늘의 비교 공개 스프링 · 찜 하트 팝 스프링(탭할 때만) · 카드/원형 아이콘/CTA 택타일 프레스·호버 리프트(이미지 1.03) · 모바일 `/check/이케아` 대체 1위 슬롯 전체 폭 정리) / 2026-12-27 **v4.6** — `/check` 제품 상세 페이지(PDP) **에디토리얼 쇼핑몰 리디자인**(`body.page-check-v46` 스코프: 홈›둘러보기›카테고리›제품명 브레드크럼 · 좌측 스티키 1:1 상품 사진 프레임+찜 하트·공유 · 우측 카테고리/브랜드 아이브로+상태 배지(확정/잠정/브랜드/AI 미언급)+SVG 원형 게이지 팩트 점수 카드+최저가·실구매 구매 박스 · 점수 분석 6카드 3열/모바일 2열+인라인 확장 · AI 6곳 합의 표·판매처 최저가 비교·실사용 후기/영상·인용 출처·팩트 점수 상세 · 하단 같은 카테고리 추천 제품 v4.5 쇼핑카드) + **가격 변동 추이·순위 변화 SVG 라인/영역 그래프**(막대그래프 제거, 실제 관측 1건뿐이면 정직한 기준선+‘관측 시작 · 추후 누적 시 추이 표시’, 실제 4주 순위 이력은 부드러운 곡선+그라데이션 영역) / 2026-12-26 **v4.5** — `/explore` 둘러보기 **실제 쇼핑몰 6열 상품 그리드**(1440px+ 6열 · DeX 4열 · 좁은 태블릿 3열 · 모바일 2열, 정사각 흰 배경 상품 사진 · 인덱스 · 찜 하트 · 카테고리/팩트 점수 1줄 · 상품명 2줄 · 최저가 굵게+판매처 · 별점/리뷰·AI 언급 메타) + **상품 이미지 누락 개선**(Serper Shopping 한영 별칭·세대 표기 매칭, 1회 단순화 2차 쿼리, 사진 전용 동일상품 매칭, Cache API+KV 병렬 peek, `/explore` 1–2페이지 실제 상품 KV 워밍, 실 상품 우선 정렬) + **'이번 주 추천' 카드 상하 2단 레이아웃**(큰 상품 사진 쇼케이스 + 컴팩트 원형 게이지) / 2026-12-26 **v4.4** — `/explore` 둘러보기 에디토리얼 셀렉트숍 매거진 리디자인(웜 페이퍼 `#FAF9F6` · 잉크 `#111318` · SVG 점수 게이지 애니메이션 · 에디토리얼 인덱스 `01–24` · 텍스트 탭 필터 · 사진 확대/카드 부상 모션 · 다크 옵시디언 `#0F1115`, 손그림 4단 흐름·데이터·`/api/fragments` 하이드레이션 그대로) / 2026-12-26 **v4.3** — `실구매 평가(15점)`에 Serper `/search` 유기 결과 **리치 스니펫 별점 연동**(`ratingSummary`: 제품명이 정확히 일치하는 쿠팡·다나와·스마트스토어·공식몰 상품 페이지의 `rating`·`ratingCount`·스니펫 표기만, 목록·블로그·액세서리·중고·다른 모델 차단) + `미연결` → **`별점 없음 · 실사용 후기 N건 · 영상 M건 확인`** 문구 개선 / 2026-12-26 **v4.2** — 전체 속도·렌더링 최적화(SSR은 캐시 hit 가격만 주입 + 클라이언트 비동기 하이드레이션 · 엣지 HTML 캐시 · snapshot 1회 인덱싱 · 정적 자산 immutable 캐시) + 순수 브랜드명 항목 분리(`isBrandEntry` 385개: 메인 순위·추천·비교·둘러보기 인기 순위에서 제외, 브랜드 `/check`는 브랜드 배지·공식몰 링크만, `/api/price` 브랜드명 즉시 반환) / 2026-12-26 **v4.1** — 홈 `오늘의 비교` 카드 썸네일 넘침 수정·위젯/둘러보기 카드 폴리싱 + 둘러보기 배너 배경 이미지 3장(`/banners/*.jpg`) + `/check` 잠정 코멘트 실제 측정 기준 분기 + OG 메타 `팩트쇼핑` 통일 / 2026-12-26 **v4.0** — 사용자 손그림 3장 그대로: 홈 · 검증 결과(`/check/{slug}`) · 둘러보기(`/explore`) 전면 리디자인 + 라이트/다크 테마 + `SERPER_API_KEY` 실연동)
+**AI 6곳 합의 순위 · 인용 출처 1줄 · 최저가 비교로 고르는 광고 없는 제품 검증 서비스.** GenRank.com API v2가 매주 측정한 한국어 색인 AI 6곳(Claude Haiku 5.5 · Gemini 3.5 Flash-Lite · GPT-6 Luna · Google AI Overviews · Naver AI Tab · Naver AI Briefing)의 답변에서 합의 순위·인용 출처·대체 1위를 뽑고, 결과 맨 위에 **3초 결론 + 다음 행동 3단계 + 가격 슬롯**을 배치한 **웹 서비스 + 크롬 확장(MV3)** 세트입니다.
 
-GenRank.com API v2가 매주 측정한 한국어 색인 AI 6곳(Claude Haiku 5.5 · Gemini 3.5 Flash-Lite · GPT-6 Luna · Google AI Overviews · Naver AI Tab · Naver AI Briefing)의 답변에서 합의 순위·인용 출처·대체 1위를 뽑고, 결과 맨 위에 **3초 결론 + 바로 할 일 3버튼 + 가격 슬롯**을 배치한 **웹 서비스 + 크롬 확장(MV3)** 세트입니다.
-
-- **라이브 웹**: https://factbadge.helpaboutflux.workers.dev (Worker 이름·URL 유지)
-- **5탭 + 통합 내 목록**: `팩트쇼핑` `/` · `제품 검증` `/verify` · `둘러보기` `/explore` · `순위` `/ranking` · `AI 레이더` `/radar` (AI 거품·편향 탐지기) + 헤더 단일 진입점 **내 목록** `/cart` (저장·장바구니 통합 팩트 진단기, 아이콘 1개 + 숫자 배지 1개 · 구 `/saved` → 301)
-- **크롬 확장 내려받기**: https://factbadge.helpaboutflux.workers.dev/downloads/factbadge-extension-v1.0.0.zip (`29,272 bytes`, v1.0.0 — 기존 zip 그대로 유지)
-- **데이터 기준**: GenRank API v2 · 방법론 v7.3 · `2026-53 주 · 2026-12-27 에디션` · **출처: GenRank.com · 2026-53 주**
-- **수집 규모**: **쇼핑 카테고리 102개 · 제품 981개**(구 15개 + 신규 966개) · 인용 1,417건 · 항목 995개(구 `/check` SEO용 플랫폼·장소 14개 포함)
-- **스택**: Cloudflare Worker(SSR + 정적 자산 + Cache API) + 바닐라 JS · 빌드 도구 없음 · 비용 0원
+- **라이브 웹**: https://factbadge.helpaboutflux.workers.dev (Cloudflare Worker `factbadge` · **v5.6.0** · Version ID `77652b9b-4be5-496f-b9be-63066ecb7ecb`)
 - **GitHub 저장소**: https://github.com/helpaboutflux-cpu/fact-shopping (공개 · MIT 라이선스)
+- **크롬 확장 내려받기**: https://factbadge.helpaboutflux.workers.dev/downloads/factbadge-extension-v1.0.0.zip (`29,272 bytes`, v1.0.0 — 기존 zip 그대로 유지)
+- **5탭 + 통합 내 목록**: `팩트쇼핑` `/` · `제품 검증` `/verify` · `둘러보기` `/explore` · `순위` `/ranking` · `AI 레이더` `/radar` + 헤더 단일 진입점 **내 목록** `/cart` (저장·장바구니 통합 팩트 진단기, 구 `/saved` → 301)
+- **데이터 기준**: GenRank API v2 · 방법론 v7.3 · `2026-53 주 · 2026-12-27 에디션` · **출처: GenRank.com · 2026-53 주** · 쇼핑 카테고리 102개 · 제품 981개 · 인용 1,417건 · 항목 995개
+- **스택**: Cloudflare Worker(SSR + 정적 자산 + Cache API + 무료 KV) + 바닐라 JS · 빌드 도구 없음 · 비용 0원
+
+> **2026-12-28 v5.6.0 — 마지막 심사 제출본**: ① 실제 화면 스크린샷 6장(데스크톱·모바일·다크모드)을 저장소 `docs/screenshots/`와 이 문서 최상단에 첨부 ② `로컬 실행 · 테스트 · 배포`와 `사용하는 GenRank.com API v2 경로` 표를 문서 최상단에 정리 ③ `/check/{slug}`·`/verify` 결과 아래 **다음 행동 3단계 인라인 바(`data-next-actions`)** — 최저가 바로 가기 → 대체 1위와 바로 비교(`/check/{alt}`) → 내 목록에 담고 목표가 알림 걸기(`#ck-target` · `/cart#cart-week-trace`) ④ `/explore` 상단 원문 링크 아이콘·주간 변동 추적 문단 정렬 수정. 자세한 내용은 아래 **v5.6에서 바뀐 것**.
+
+## 실제 화면 (데스크톱 · 모바일 · 다크모드)
+
+라이브 배포본(`https://factbadge.helpaboutflux.workers.dev`, v5.6.0)을 Playwright(Chromium)로 실제 촬영한 화면 6장입니다 — `scripts/shot_v56_docs.py`로 캡처했고, 모든 컷에서 **콘솔 오류 0 · 페이지 오류 0 · 가로 오버플로 0 · 깨진 이미지 0**을 확인했습니다(`qa-shots/v56-docs-qa.json` **12/12**).
+
+| # | 화면 | 파일 | 크기 | 무엇을 보여 주나 |
+|---|---|---|---|---|
+| 1 | 데스크톱 홈 | [`docs/screenshots/home-desktop.png`](docs/screenshots/home-desktop.png) | 1440×900 | 사용자 확정 홈 벤토 — 히어로 검색·사용 순간 부제·`맞춰보세요 VS`·`추천`·`순위`·`인기 급상승`·`내 목록` |
+| 2 | 모바일 홈 | [`docs/screenshots/home-mobile.png`](docs/screenshots/home-mobile.png) | 390×844 | 같은 홈의 모바일 1열 벤토 — 검색 알약·모드 스위치(검증/탐색/장바구니)·카드 |
+| 3 | 데스크톱 홈 (다크모드) | [`docs/screenshots/home-dark.png`](docs/screenshots/home-dark.png) | 1440×900 | 옵시디언 다크 테마(`factbadge.theme=dark`)에서 같은 벤토·대비 유지 |
+| 4 | 제품 검증 `/verify` | [`docs/screenshots/verify-desktop.png`](docs/screenshots/verify-desktop.png) | 1440×1000 | 이번 주 1위 3개 + 바로 아래 **다음 행동 3단계 바**(최저가 1,350원 · 올리브영 → 대체 1위 불닭볶음면 → 내 목록·목표가 알림) |
+| 5 | 제품 상세 `/check/airpods-pro-3` | [`docs/screenshots/check-airpods-desktop.png`](docs/screenshots/check-airpods-desktop.png) | 1440×1662 | 팩트 점수 71.4·최저가 259,190원·목표가 알림·**2026-52 주 → 2026-53 주 변동 추적(AI 합의 6/6 → 4/6)**·편향 진단·**다음 행동 3단계 바** |
+| 6 | 모바일 둘러보기 `/explore` | [`docs/screenshots/explore-mobile.png`](docs/screenshots/explore-mobile.png) | 390×1688 | **실측 반전 팩트 띠**(인용 편중 19.4% · 국내 vs 글로벌 29:137 · 주간 변동 342개)와 인기 순위 카드 그리드 — 390×844 뷰포트 2컷을 세로로 결합 |
+
+### 1. 데스크톱 홈 (1440×900)
+![팩트쇼핑 데스크톱 홈 — 히어로 검색과 고정 벤토 5카드](docs/screenshots/home-desktop.png)
+
+### 2. 모바일 홈 (390×844)
+![팩트쇼핑 모바일 홈 — 검색 알약과 1열 벤토](docs/screenshots/home-mobile.png)
+
+### 3. 데스크톱 홈 — 다크모드 (1440×900)
+![팩트쇼핑 다크모드 홈 — 옵시디언 테마](docs/screenshots/home-dark.png)
+
+### 4. 제품 검증 `/verify` (1440×1000) — 이번 주 1위와 다음 행동 3단계 바
+![팩트쇼핑 제품 검증 — 이번 주 1위 3개와 다음 행동 3단계](docs/screenshots/verify-desktop.png)
+
+### 5. 제품 상세 `/check/airpods-pro-3` (1440×1662) — 2026-52→53 주 변동 추적 + 다음 행동 동선
+![애플 에어팟 프로 3 상세 — 주간 변동 추적과 다음 행동 3단계](docs/screenshots/check-airpods-desktop.png)
+
+### 6. 모바일 둘러보기 `/explore` (390×1688 = 390×844 뷰포트 2컷) — 실측 반전 팩트 띠 + 카드 그리드
+![팩트쇼핑 모바일 둘러보기 — 실측 반전 팩트 띠와 인기 순위 카드 그리드](docs/screenshots/explore-mobile.png)
+
+## 빠른 시작
+
+| 하고 싶은 것 | 한 줄 |
+|---|---|
+| 라이브 확인 | https://factbadge.helpaboutflux.workers.dev · `/api/health` → `version: "5.6.0"` |
+| 단위·회귀 테스트 (네트워크 0) | `node scripts/test_unit.mjs` → `UNIT 271/271 passed` |
+| 로컬 실행 | `cp .dev.vars.example .dev.vars` → `./node_modules/.bin/wrangler dev` → http://127.0.0.1:8787 |
+| 배포 | `./node_modules/.bin/wrangler deploy` (환경변수 `CLOUDFLARE_API_TOKEN` 필요) |
+| README 화면 재촬영 + 라이브 QA | `python3 scripts/shot_v56_docs.py` → `docs/screenshots/*.png` · `qa-shots/v56-docs-qa.json` |
+
+## 로컬 실행 · 테스트 · 배포
+
+**요구 사항**: Node.js 22 이상 · Cloudflare 계정(무료 플랜) · (선택) Serper.dev 무료 키. 빌드 도구 없음 — `wrangler` 하나만 쓰는 Cloudflare Worker(`wrangler.toml` → `main = "src/worker.js"`, 정적 자산 `public/`).
+
+| 단계 | 명령 | 설명 |
+|---|---|---|
+| 의존성 설치 | `npm install` | `wrangler` 4.x devDependency 설치 |
+| 단위·회귀 테스트 | `node scripts/test_unit.mjs` (= `npm test`) | 네트워크 0 (fetch·caches·KV 모킹) · **UNIT 271/271** |
+| 로컬 실행 | `cp .dev.vars.example .dev.vars` → `./node_modules/.bin/wrangler dev` (= `npm run dev`) | http://127.0.0.1:8787 · 키가 비어 있어도 스냅샷·정직 폴백으로 동작 |
+| 번들 확인(배포 없이) | `./node_modules/.bin/wrangler deploy --dry-run --outdir dist` | `dist/worker.js` 생성 · `node scripts/serve_local.mjs 8793`로 Miniflare 미리보기 |
+| 배포 | `./node_modules/.bin/wrangler deploy` (= `npm run deploy`) | Worker `factbadge` → https://factbadge.helpaboutflux.workers.dev · 배포 시 `CLOUDFLARE_API_TOKEN` 환경변수만 사용 |
+| 시크릿 등록 | `printf '%s' "<값>" \| ./node_modules/.bin/wrangler secret put GENRANK_API_KEY` (같은 방법으로 `SERPER_API_KEY`) | 값은 저장소·코드·브라우저에 0건 · 코드 수정 없이 교체 |
+| 라이브 E2E (Playwright) | `python3 scripts/e2e.py` (전체) · `E2E_PART=ssr python3 scripts/e2e.py` · `E2E_PART=browser python3 scripts/e2e.py` | 데스크톱 1440×900 · 모바일 390×844 · 결과 `qa-shots/e2e-results.json` |
+| README 화면 6장 재촬영 + QA | `python3 scripts/shot_v56_docs.py` | `docs/screenshots/*.png` · `qa-shots/v56-docs-qa.json`(콘솔 0 · 오버플로 0 · 깨진 이미지 0 · 다음 행동 3단계) |
+| 스냅샷 카탈로그 재수집(선택) | `python3 scripts/collect_catalog.py --plan` → `python3 scripts/collect_catalog.py --fetch` → `python3 scripts/collect_catalog.py --build` → `python3 scripts/merge_snapshot.py` | GenRank API v2 실측 → `src/snapshot.json` (수집에 `GENRANK_API_KEY` 필요) |
+| 지난주 비교 기준 생성 | `node scripts/build_prevweek.mjs` | 직전 주 스냅샷 → `src/prevweek.json` (주간 변동 추적) |
+| OG 카드·아이콘·확장 zip | `python3 scripts/make_og.py` · `python3 scripts/make_icons.py` · `python3 scripts/build_zip.py` | `public/og/*.png` · `public/favicon.svg` · `extension/` → zip |
+
+**환경변수 · 시크릿 · 바인딩 이름** (값은 비공개 — 전체 표는 아래 [환경변수 · 시크릿 · 바인딩](#환경변수--시크릿--바인딩) 절):
+
+| 이름 | 종류 | 쓰는 곳 |
+|---|---|---|
+| `GENRANK_API_KEY` | Worker 시크릿 (`wrangler secret put`) · 로컬 `.dev.vars` | GenRank.com API v2 실시간 판독·신선도 확인(`Authorization: Bearer $GENRANK_API_KEY`) |
+| `SERPER_API_KEY` | Worker 시크릿 · 로컬 `.dev.vars` | Serper.dev Google Shopping 최저가(`/api/price`)·리뷰(`/api/reviews`) — 없으면 `가격 비교 ↗` 폴백 |
+| `OCRSPACE_API_KEY` · `OPENROUTER_API_KEY` | Worker 시크릿(선택) | 장바구니 캡처 OCR 2·3차 폴백 — 없으면 Cloudflare Workers AI → 브라우저 Tesseract.js |
+| `PRICE_CACHE` | KV 네임스페이스 바인딩 (`wrangler.toml`) | 가격·리뷰 72h 캐시 보조 + 일일 최저가 이력 `pricehist:v1:*` (무료 KV) |
+| `AI` | Workers AI 바인딩 (`wrangler.toml [ai]`) | 장바구니 OCR 1차 비전 |
+| `ASSETS` · `SITE_BASE` | Assets 바인딩 · `[vars]` | `public/` 정적 자산 · 사이트 기준 URL |
+| `CLOUDFLARE_API_TOKEN` | **배포 명령 실행 시 환경변수만** (저장소·코드 0건) | `wrangler deploy` 인증 — 앱 런타임에는 쓰지 않음 |
+
+## 사용하는 GenRank.com API v2 경로
+
+**Base URL** `https://www.genrank.com/api/v2` · **인증** `Authorization: Bearer $GENRANK_API_KEY` · `Accept: application/json` · `User-Agent: FactBadge/1.0 (https://factbadge.helpaboutflux.workers.dev)` · 공식 문서 https://www.genrank.com/api/v2/docs.md · **모든 요청은 `GET`** (쓰기·POST 없음).
+
+| 용도 | 메서드 · 경로 (실제 쿼리까지) | 파라미터 | 쓰는 코드 |
+|---|---|---|---|
+| 완료 주차·신선도 확인 (런타임) | `GET /runs?language=ko&weeks=2` | `language=ko` · `weeks=2` | `src/lib/genrank.js` `fetchFreshness` · `checkFreshness` · `checkFreshnessFast` — 상단 새 주차/폴백 안내 |
+| 이름 → 항목 찾기 (런타임) | `GET /entities/search?q={query}&language=ko&limit=6` | `q`(UTF-8 인코딩) · `language=ko` · `limit=6` | `src/lib/genrank.js` `liveRevalidate` — `/api/badge` · `/check?q=` 실시간 판독 (엄격 `pickEntity`) |
+| 항목 요약 (런타임) | `GET /entities/{id}/overview?language=ko` | `id` = 검색으로 고른 엔티티 id · `language=ko` | `src/lib/genrank.js` `liveRevalidate` — 카테고리 순위·대표 질문·함께 언급·인용 도메인·4주 추이 |
+| 질문별 AI 6곳 답변·순위·인용 URL (런타임) | `GET /questions/{slug}/results?language=ko` | `slug` = overview의 최상위 활성 질문 · `language=ko` | `src/lib/genrank.js` `liveRevalidate` — 합의(언급 수·평균 순위·1순위)·인용 출처 1줄 |
+| 완료 주차 목록 (스냅샷 빌드) | `GET /runs?language=ko&weeks=3` | `language=ko` · `weeks=3` | `scripts/build_snapshot.py` — 최신 완료 주차 선택 |
+| 쇼핑 카테고리 목록 (스냅샷 빌드) | `GET /categories?language=ko` | `language=ko` | 카탈로그 구축 — `products-*` 하위 쇼핑 카테고리 102개 선별 (`_build/raw/categories-ko.json`) |
+| 카테고리 순위 (스냅샷 빌드) | `GET /categories/{key}/rankings?language=ko&limit=10` | `key` = 카테고리 key · `language=ko` · `limit=10` | `scripts/collect_catalog.py` · `scripts/build_snapshot.py` — 순위·대체 1위·지난주 순위 |
+| 카테고리 질문 목록 (스냅샷 빌드) | `GET /categories/{key}/questions?language=ko` | `key` · `language=ko` | `scripts/collect_catalog.py` — 카테고리 대표 질문 선택 (`_build/raw/qlist-*.json`) |
+| 카테고리 4주 추이 (스냅샷 빌드) | `GET /categories/{key}/history?language=ko&weeks=4&top=10` | `key` · `language=ko` · `weeks=4` · `top=10` | `scripts/collect_catalog.py` — 최근 4주 순위 변화 |
+| 항목 요약 (스냅샷 빌드) | `GET /entities/{id}/overview?language=ko` | `id` = 엔티티 이름/슬러그 | `scripts/build_snapshot.py` — 제품별 카테고리 순위·질문·인용 |
+| 질문별 결과 (스냅샷 빌드) | `GET /questions/{slug}/results?language=ko` | `slug` · `language=ko` | `scripts/build_snapshot.py` · `scripts/collect_catalog.py` — 합의·인용 URL·모델별 순위 |
+| 이름 → 항목 검색 (후보 탐색) | `GET /entities/search?q={term}&language=ko&limit=8` | `q` · `language=ko` · `limit=8` | `scripts/discover_search.py` — 새 카테고리 제품 후보 탐색 |
+
+**런타임 호출 흐름** (`/api/badge` · `/check?q=`): `GET /entities/search` → `pickEntity`(정확·이름·별칭·도메인 강한 매칭만 신뢰, 액세서리·중고 수식어와 교차 브랜드 충돌 거부) → `GET /entities/{id}/overview` → 최상위 활성 질문 `GET /questions/{slug}/results`.
+
+**캐시 · ETag · 폴백 구조** (`src/lib/genrank.js`):
+
+- **5분 신선 캐시** — Cloudflare Cache API `caches.default`, 키 `https://cache.factbadge.internal/badge/v2/ko/{정규화 질의}` · `FRESH_MS = 5 × 60 × 1000` · isolate 메모리 캐시(`_badgeMem`) 동반.
+- **ETag 재검증** — 마지막 정상 응답을 24시간(`STORE_SECONDS = 86400`) 보관하며 `etag.search` · `etag.overview` · `etag.qres`를 각각 `If-None-Match`로 보내 **304면 본문 0**으로 저장 응답 재사용, 200이면 새 ETag로 교체. 업스트림 fetch 옵션 `cf: { cacheTtl: 300, cacheEverything: true }`.
+- **신선도 확인** — `GET /runs?language=ko&weeks=2` 결과를 Cache API 1시간(+ isolate 메모 10분) 캐시, 실패 시 120초만 캐시. SSR은 메모리/캐시 hit일 때만 배너를 그리고 miss면 즉시 렌더 후 `waitUntil`로 백그라운드 갱신(`checkFreshnessFast`).
+- **오류 폴백 (429 · 503 · 401/403 · 네트워크)** — ① 직전 정상 응답(`stale: true`, `fallbackReason: rate_limited | unavailable | auth | network`) → ② 없으면 `src/snapshot.json` 스냅샷(`snapshotFallback`) 순으로 내려가고 상단 노란 배너(`data-fallback-banner`)로 알립니다. `/check?q=` 실시간 조회는 **450ms 레이스**(`lookupBadgeTimed(budgetMs = 450)`) 후 스냅샷으로 폴백. `?sim=error`로 API 호출 없이 같은 폴백 배너를 재현할 수 있습니다.
+- **스냅샷 = 빌드 타임 실측** — `scripts/collect_catalog.py --plan/--fetch/--build` → `scripts/merge_snapshot.py` → `src/snapshot.json`(2026-53 주 · 방법론 7.3 · 제품 981 · 인용 1,417), `node scripts/build_prevweek.mjs` → `src/prevweek.json`(지난주 비교 기준). 스냅샷 응답에는 ETag가 없고, API 응답·스냅샷 모두에 출처(`출처: GenRank.com · 2026-53 주`)와 항목별 원문 링크를 표시합니다.
+- **호출 한도 보호** — 수집 스크립트는 호출 간 2.2초 간격 + 429 `Retry-After` 대기 + `_build/raw/*.json` 원본 캐시로 재호출을 줄입니다. API 키는 Worker 시크릿(`GENRANK_API_KEY`)에만 있고 클라이언트 JS·크롬 확장·HTML·공개 저장소에 0건입니다.
 
 ## 누가, 언제, 왜 여나 (사용 순간)
 
 - **누가**: **쿠팡·네이버 결제 직전이나 유튜브·블로그 리뷰를 본 직후, 3초 만에 광고 거품을 걸러 내는 소비자** — 특히 모델명이 비슷한 전자기기(에어팟 프로 3 등), 향·피부 타입이 갈리는 뷰티, 가격대가 넓은 가전을 살 때.
 - **언제**: 쇼핑몰에서 결제를 누르기 직전(상품·유튜브·블로그 링크를 복사해 `/verify`나 홈 검색창에 붙이거나 크롬 확장 배지를 클릭), 또는 "지금 많이 찾는 것"을 훑을 때(`/explore`).
-- **무엇을 해결하나**: 광고·판매량순 목록과 달리 **AI 6곳이 실제로 같은 결론에 도달했는지(합의 수·평균 순위)와 그 근거 인용 출처 1줄**, **최저가·실사용 후기**를 한 화면에 보여 줍니다. 결과 맨 위 `3초 결론`과 `팩트 점수 /100`으로 "믿고 볼 후보 / 대체 1위와 비교 추천 / AI 언급 적음"을 바로 판단하고, `최저가 보기 · 후기 보기 · 대체 1위와 비교` 3가지 다음 행동으로 이어집니다.
+- **무엇을 해결하나**: 광고·판매량순 목록과 달리 **AI 6곳이 실제로 같은 결론에 도달했는지(합의 수·평균 순위)와 그 근거 인용 출처 1줄**, **최저가·실사용 후기**를 한 화면에 보여 줍니다. 결과 맨 위 `3초 결론`과 `팩트 점수 /100`으로 "믿고 볼 후보 / 대체 1위와 비교 추천 / AI 언급 적음"을 바로 판단하고, 결과 아래 **다음 행동 3단계 바** — ① 최저가 바로 가기 ② 대체 1위와 바로 비교(`/check/{alt}`) ③ 내 목록에 담고 목표가 알림 걸기(`#ck-target` · `/cart#cart-week-trace`) — 로 바로 이어집니다.
 - **왜 다시 오나 (재방문 루프)**: 내 목록(`/cart`)과 제품 상세(`/check/{slug}#week-trace`)에서 **목표가 도달 알림**을 저장하면 가격 도달 시 브라우저에서 알리고, 매주 새 에디션마다 **지난주 대비 주간 AI 합의 변동**(예: 애플 에어팟 프로 3 `6/6 → 4/6`)을 자동 갱신해 보여 줍니다.
 - **없는 것은 지어내지 않습니다**: AI 6곳이 언급하지 않은 제품은 `순위에 없음 — AI 미언급 (신제품·미수집 가능)`으로, 브랜드명 항목은 `[브랜드]`로, 가격 미일치는 `가격 비교 ↗`로 정직하게 표시합니다.
 
-## 빠른 시작 (실행 · 테스트 · 배포)
+---
 
-```bash
-# 요구 사항: Node.js 22+ · Cloudflare 계정(무료 플랜) · (선택) Serper.dev 무료 키
-npm install
+## v5.6에서 바뀐 것 (2026-12-28 — 실제 화면 6장 · 최상단 실행/API 문서 · 결과 → 다음 행동 3단계 바 · 정렬 수정)
 
-# 1) 단위·회귀 테스트 — 네트워크 0 (266/266)
-node scripts/test_unit.mjs
+### ① 디자인과 만듦새 — 라이브 실제 스크린샷 6장을 저장소·README에 첨부
+- 라이브 배포본 v5.6.0을 Playwright(Chromium)로 촬영해 **`docs/screenshots/`에 Git 커밋 포함**으로 저장하고, 이 문서 최상단 `## 실제 화면 (데스크톱 · 모바일 · 다크모드)`에 6장을 모두 삽입했습니다.
 
-# 2) 로컬 실행 — .dev.vars.example을 복사해 빈 값을 채운 뒤 (키 없이도 동작)
-cp .dev.vars.example .dev.vars   # GENRANK_API_KEY= / SERPER_API_KEY=
-./node_modules/.bin/wrangler dev # http://127.0.0.1:8787
+| 파일 | 크기 | 화면 |
+|---|---|---|
+| `docs/screenshots/home-desktop.png` | 1440×900 | `/` 라이트 — 히어로 검색·사용 순간 부제·고정 벤토 5카드 |
+| `docs/screenshots/home-mobile.png` | 390×844 | `/` 모바일 — 검색 알약·모드 스위치·1열 벤토 |
+| `docs/screenshots/home-dark.png` | 1440×900 | `/` 다크모드(`data-theme="dark"`) |
+| `docs/screenshots/verify-desktop.png` | 1440×1000 | `/verify` — 이번 주 1위 3개 + **다음 행동 3단계 바** |
+| `docs/screenshots/check-airpods-desktop.png` | 1440×1662 | `/check/airpods-pro-3` — **2026-52 → 2026-53 주 변동 추적(6/6 → 4/6)** + **다음 행동 3단계 바** |
+| `docs/screenshots/explore-mobile.png` | 390×1688 | `/explore` 모바일 — **실측 반전 팩트 띠** + 인기 순위 카드 그리드 (390×844 뷰포트 2컷 세로 결합) |
 
-# 3) 배포 — Cloudflare Worker `factbadge` (비용 0원)
-./node_modules/.bin/wrangler deploy
-printf '%s' "<SERPER_API_KEY>"  | ./node_modules/.bin/wrangler secret put SERPER_API_KEY
-printf '%s' "<GENRANK_API_KEY>" | ./node_modules/.bin/wrangler secret put GENRANK_API_KEY
+- 캡처 스크립트 `scripts/shot_v56_docs.py`가 같은 실행에서 QA도 수행: **콘솔 오류 0 · 페이지 오류 0 · 가로 오버플로 0 · 깨진 이미지 0** (6개 컷 모두), `/verify`·`/check`의 `[data-next-actions]` 3단계 라벨 노출, `/check/airpods-pro-3` `#week-trace`의 `2026-52 주 → 2026-53 주`·`6/6 → 4/6`, `/explore` `#findings` 3팩트 노출 — `qa-shots/v56-docs-qa.json` **12/12 PASS**.
 
-# 4) 라이브 E2E (Playwright · v4.2에서 31/31)
-python3 scripts/e2e_v42.py
-```
+### ② 안정성 — 실행 방법 & GenRank API v2 요청 경로를 README 최상단에 정리
+- 이 문서 최상단에 **`## 빠른 시작` → `## 로컬 실행 · 테스트 · 배포` → `## 사용하는 GenRank.com API v2 경로`**를 배치했습니다.
+  - 실행 절: 실제 명령(`npm install` · `node scripts/test_unit.mjs` · `wrangler dev` · `wrangler deploy --dry-run --outdir dist` · `wrangler deploy` · `wrangler secret put` · `scripts/e2e.py` · `scripts/shot_v56_docs.py` · `collect_catalog.py` · `build_prevweek.mjs`)과 환경변수 **이름만**(`GENRANK_API_KEY` · `SERPER_API_KEY` · `OCRSPACE_API_KEY` · `OPENROUTER_API_KEY` · `CLOUDFLARE_API_TOKEN` · `PRICE_CACHE` · `AI` · `ASSETS` · `SITE_BASE`) — 값 0건.
+  - API 절: 코드에서 실제로 호출하는 모든 `https://www.genrank.com/api/v2/...` 경로 12개(런타임 4 + 스냅샷 빌드 8)를 메서드·쿼리 파라미터·호출 파일까지 표로 정리하고, 5분 Cache API · `ETag`/`If-None-Match` 304 · 24시간 정상 응답 보관 · 429/503/네트워크 폴백(직전 정상 응답 → 스냅샷) · `?sim=error` · 450ms 레이스 · 스냅샷 빌드 파이프라인을 설명합니다.
+- 문서 아래의 중복 `로컬 실행` 절은 최상단 절로 통합했고, v5.0의 `사용한 GenRank.com API v2 경로` 표는 "v5.0 작성 · 최신 표는 문서 상단"으로 표시했으며, 옛 `## 검증 (2026-12-26, 라이브)` 절은 **`## 검증 기록 — 이전 버전 (이전 기록 · 2026-12-26, v4.2~v4.4 기준)`**으로 이름을 바꿔 최신 `## 검증 (v5.6.0 · 2026-12-28, 라이브)` 절과 구분했습니다. 단위 테스트 수 표기도 `UNIT 271/271`로 통일했습니다.
 
-- 시크릿은 Cloudflare Worker 시크릿으로만 넣습니다(코드·저장소·브라우저에 값 0건). 키가 없어도 가격·리뷰 슬롯이 `가격 비교 ↗` 링크로 정직하게 폴백합니다.
-- 전체 설명은 아래 **로컬 실행 · 테스트 · 배포** 절을 참고하세요.
+### ③ 핵심 기능 — 결과 화면에서 바로 이어지는 다음 행동 3단계 바 (`data-next-actions`)
+`render.js`의 `nextActionsHtml()`이 `/check/{slug}`(제품 상세 히어로 바로 아래·점수 분석 앞)와 `/verify`(이번 주 1위 카드 바로 아래·오늘의 비교 앞)에 **인라인 3단계 바**를 렌더링합니다. 첫 HTML SSR에 그대로 포함되고, 가격 하이드레이션 때 `next-actions` 조각으로 다시 그려져 실측 최저가가 도착하면 1단계 문구·링크가 갱신됩니다.
+
+| 단계 | 라벨 | 연결 | 실측 예시 (`/check/airpods-pro-3`) |
+|---|---|---|---|
+| 1 | **최저가 바로 가기** | 실측 판매처 링크(`price.link`) — 실측 최저가가 없으면 `실측 최저가 없음 — 네이버 쇼핑에서 가격 확인 · 대체 1위는 2번에서 비교`로 검색 안내 | `259,190원 · G마켓 실측 최저가` → G마켓 상품 |
+| 2 | **대체 1위와 바로 비교** | 대체 1위 항목의 `/check/{alt}` 원클릭 (대안은 `genrank.com/ko-kr/e/{slug}`) | 대체 1위 Samsung Galaxy Buds 4 Pro · GenRank 2위 → `/check/samsung-galaxy-buds-4-pro-2` |
+| 3 | **내 목록에 담고 목표가 알림 걸기** | `내 목록에 담기`(단일 `담기/담김` 토글, `data-cart-add`) + **목표가 도달 알림** → `#ck-target`(제품 상세 가격 박스의 목표가 입력, `/verify`에선 `/check/{slug}#ck-target`) + **내 목록 · 주간 변동 추적** → `/cart#cart-week-trace` | `#ck-target` · `/cart#cart-week-trace` |
+
+- 비제품 항목(플랫폼·장소·브랜드)도 같은 바를 쓰며 1단계는 공식 사이트/지도 검색으로 연결됩니다. 데이터 속성: `data-next-actions` · `data-next-context="check|verify"` · `data-next-step="1|2|3"` · `data-next-price` · `data-next-compare` · `data-next-target` · `data-next-cart` · `data-frag="next-actions"`.
+- 스타일: `public/styles.css` v5.6 블록 — 데스크톱 3열(`repeat(3, minmax(0, 1fr))`) → 860px 이하 1열, 다크모드 토큰·`prefers-reduced-motion` 대응.
+
+### ④ 정렬 수정 — `/explore` 원문 링크 아이콘 · 주간 변동 추적 문단
+- `/explore` 상단 eyebrow·카테고리 출처 줄의 `원문 ↗` 아이콘이 `<a>` 안에서 별도 줄로 떨어지던 문제를 `inline-flex` 정렬로 수정했습니다(모바일·데스크톱 모두 1줄 정렬).
+- `/check`의 `#week-trace` 재방문 안내 문장과 `/cart`의 `#cart-week-trace` 안내 문장이 flex 텍스트 노드로 열이 쪼개지던 문제, `wk-links` 아이콘 줄바꿈을 `display: block` + `inline-flex`로 수정했습니다.
+
+### ⑤ 버전 · 검증 (v5.6.0)
+- `SITE.version = 5.6.0` · `ASSET_V = 56` · `HTML_CACHE_TAG = v57` · `package.json 5.6.0` · Worker `factbadge` Version ID `77652b9b-4be5-496f-b9be-63066ecb7ecb`.
+- 단위·회귀 **271/271** (`node scripts/test_unit.mjs`) — v5.6 신규 5개(다음 행동 3단계 바 SSR/폴백/비제품 · `/verify` + 조각 하이드레이션 · CSS 정렬 수정 · README 최상단 구성 · README 숫자·기록 정리) 포함.
+- 라이브 QA **12/12** (`scripts/shot_v56_docs.py` → `qa-shots/v56-docs-qa.json`).
 
 ---
 
@@ -114,7 +234,7 @@ python3 scripts/e2e_v42.py
 
 ### 스냅샷 갱신 · 검증 (2026-12-28)
 - `src/snapshot.json`을 GenRank API v2 **`2026-53 주 · 2026-12-27 에디션`**(방법론 v7.3)으로 갱신 — 쇼핑 카테고리 102개 · 제품 981개 · 인용 1,417건 · 항목 995개. 수집: `scripts/collect_catalog.py --plan/--fetch/--build` + `scripts/build_snapshot.py` + `scripts/merge_snapshot.py`.
-- 단위·회귀 **260/260** (`node scripts/test_unit.mjs` — 2026-53 스냅샷 실측값 기준).
+- 단위·회귀 **271/271** (`node scripts/test_unit.mjs` — 2026-53 스냅샷 실측값 기준 · v5.6.0 기준).
 
 ---
 
@@ -220,7 +340,7 @@ GenRank 1차 심사표(35.6/80)에서 확인된 **기술 감점 항목을 전수
 | 안정성 (6.5/10) | 아래 **`사용한 GenRank.com API v2 경로`** 전용 표 + 느린 응답 1.5초 안내 · 0건 빈 상태 · API 오류/폴백 배너(`data-hydrate-status` · `data-fallback-banner`) |
 | 디자인과 만듦새 (4.8/10) | 1440px·390px 라이브 QA 스크린샷 `qa-shots/v50-*.png` 5장 — 가로 오버플로 0 · 깨진 이미지 0 · 콘솔 오류 0 |
 
-### 사용한 GenRank.com API v2 경로 (실제 코드 기준 — 빠짐없이)
+### 사용한 GenRank.com API v2 경로 (v5.0 작성 · 최신 표는 문서 최상단 `## 사용하는 GenRank.com API v2 경로`)
 
 | 용도 | 엔드포인트 | 쓰는 곳 |
 |---|---|---|
@@ -576,7 +696,7 @@ scripts/
   merge_snapshot.py      구 29개 항목(_build/legacy_snapshot.json) + 신규 카탈로그 → src/snapshot.json
   build_snapshot.py      (v1 시드 29개용, 보존)
   curation.json · make_og.py · make_icons.py · build_zip.py · serve_local.mjs
-  test_unit.mjs          단위·회귀 테스트 260개 (네트워크 0, fetch/caches/KV 모킹)
+  test_unit.mjs          단위·회귀 테스트 271개 (네트워크 0, fetch/caches/KV 모킹)
   e2e.py                 라이브 E2E (HTTP/SSR + Playwright 데스크톱 1440×900 · 모바일 390×844)
 qa-shots/                v3-*.png · v31-*.png · e2e-results.json
 ```
@@ -595,37 +715,10 @@ qa-shots/                v3-*.png · v31-*.png · e2e-results.json
 - **공개 값**: 사이트 URL·에디션 라벨·방법론 버전·판별 규칙·`/api/health`의 `configured: true/false` 불리언·`/api/price`·`/api/reviews`의 정규화된 공개 검색 결과.
 - **비밀 값**: `SERPER_API_KEY`, `GENRANK_API_KEY` 두 개뿐. 코드·README·git 이력·번들·응답에 하드코딩되지 않으며 `wrangler secret put`으로만 주입합니다. (`NAVER_CLIENT_ID`·`NAVER_CLIENT_SECRET`은 2026-07-31 종료된 API의 레거시 이름으로 더 이상 사용하지 않습니다.)
 
-## 로컬 실행 · 테스트 · 배포
 
-```bash
-export PATH=/workspace/node22/bin:$PATH
-cd /workspace/work/factbadge
+## 로컬 실행 · 테스트 · 배포 (명령 요약)
 
-# 1) 단위·회귀 테스트 (네트워크 0)
-node scripts/test_unit.mjs                         # UNIT 260/260
-
-# 2) 로컬 실행 (선택) — .dev.vars.example을 복사해 빈 값을 채운 뒤
-cp .dev.vars.example .dev.vars
-./node_modules/.bin/wrangler dev                   # http://127.0.0.1:8787
-
-# 3) 번들 확인 (배포 없이)
-./node_modules/.bin/wrangler deploy --dry-run --outdir dist
-
-# 4) 배포 — CLOUDFLARE_API_TOKEN 환경변수 필요(금고에서 주입)
-./node_modules/.bin/wrangler deploy
-
-# 5) 시크릿 등록 (SERPER_API_KEY를 받으면 이 한 줄만 — 코드 수정 없음)
-printf '%s' "<SERPER_API_KEY>" | ./node_modules/.bin/wrangler secret put SERPER_API_KEY
-
-# 6) 라이브 E2E (전체 한 번에, 또는 나눠서)
-python3 scripts/e2e.py                             # qa-shots/e2e-results.json (전체)
-E2E_PART=ssr python3 scripts/e2e.py                # SSR/HTTP만
-E2E_PART=browser python3 scripts/e2e.py            # Playwright만
-
-# 7) 카탈로그 재수집(선택)
-python3 scripts/collect_catalog.py --plan && GENRANK_API_KEY=… python3 scripts/collect_catalog.py --fetch
-python3 scripts/collect_catalog.py --build && python3 scripts/merge_snapshot.py
-```
+최상단 [로컬 실행 · 테스트 · 배포](#로컬-실행--테스트--배포) 절에 요구 사항·전체 명령·환경변수 이름을 표로 정리했습니다. 핵심만 다시 적으면 `npm install` → `node scripts/test_unit.mjs` (**UNIT 271/271**, 네트워크 0 · fetch/caches/KV 모킹) → `./node_modules/.bin/wrangler dev`(로컬) → `./node_modules/.bin/wrangler deploy`(배포, `CLOUDFLARE_API_TOKEN` 환경변수만) → `python3 scripts/e2e.py` · `python3 scripts/shot_v56_docs.py`(라이브 QA)입니다.
 
 ## GenRank 데이터 출처 · API 활용 방식
 
@@ -635,7 +728,19 @@ python3 scripts/collect_catalog.py --build && python3 scripts/merge_snapshot.py
 - **합의 지표**: 언급 수(6곳 중 N곳) · 평균 순위 · 1순위 수 · GenRank 카테고리 순위·점수. 정렬은 언급 수 → 평균 순위 → 카테고리 순위 → 점수.
 - **캐시**: 판독 5분, 가격·리뷰 72시간(Cache API + KV), 신선도 확인 1시간, HTML `s-maxage=300`. API 오류·미설정 응답은 장기 캐시하지 않습니다.
 
-## 검증 (2026-12-26, 라이브)
+## 검증 (v5.6.0 · 2026-12-28, 라이브)
+
+- **단위·회귀 271/271** (`node scripts/test_unit.mjs`, 네트워크 0) — v5.6 신규 5개(다음 행동 3단계 바 SSR·폴백·비제품 · `/verify` + `next-actions` 조각 하이드레이션 · CSS 정렬 수정 · README 최상단 구성 · README 숫자·기록 정리) 포함.
+- **라이브 화면 QA 12/12** (`python3 scripts/shot_v56_docs.py` → `qa-shots/v56-docs-qa.json`) — 6개 컷 모두 콘솔 오류 0 · 페이지 오류 0 · 가로 오버플로 0 · 깨진 이미지 0 · `/verify`·`/check/airpods-pro-3`의 `[data-next-actions]` 3단계 라벨 노출 · `#week-trace` `2026-52 주 → 2026-53 주`·`6/6 → 4/6` · `#findings` 3팩트 노출.
+- **라이브 HTTP 표적 확인** — `/api/health` → `{"ok":true,"version":"5.6.0","edition":"2026-53 주 · 2026-12-27 에디션"}` · `/check/airpods-pro-3` 200(TTFB ≈ 0.08s) 첫 HTML에 `data-next-actions`·`styles.css?v=56`·`app.js?v=56` · `/verify` 첫 HTML에 `data-next-actions`.
+- **배포** — Cloudflare Worker `factbadge` **v5.6.0** · `ASSET_V = 56` · `HTML_CACHE_TAG = v57` · Version ID `77652b9b-4be5-496f-b9be-63066ecb7ecb` · https://factbadge.helpaboutflux.workers.dev
+- **스크린샷(저장소 + README 최상단 삽입)** — `docs/screenshots/home-desktop.png`(1440×900) · `home-mobile.png`(390×844) · `home-dark.png`(1440×900) · `verify-desktop.png`(1440×1000) · `check-airpods-desktop.png`(1440×1662) · `explore-mobile.png`(390×1688, 390×844 뷰포트 2컷 세로 결합).
+- **한계(정직)** — Google Shopping 응답은 가격 매칭을 엄격히 걸러도 일부 카테고리(브랜드명만 있는 제품·단일 모델명 변형)에서 오매칭/미일치가 남아 `가격 비교 ↗`로 폴백합니다. 평점이 없는 상품은 실구매 평가가 `별점 없음`으로 잠정 환산됩니다. 사진 미검출 제품과 장바구니 OCR 1차(Cloudflare Workers AI 라이선스 동의 전)는 브라우저 Tesseract.js 폴백으로 동작합니다.
+
+## 검증 기록 — 이전 버전 (이전 기록 · 2026-12-26, v4.2~v4.4 기준)
+
+> **이전 기록입니다.** 아래 수치(단위 135~155개, 라이브 E2E 271개, Worker v4.4.0)는 2026-12-26 v4.2~v4.4 시점의 기록이며, 최신 v5.6.0 수치는 바로 위 **검증 (v5.6.0 · 2026-12-28, 라이브)** 절과 각 버전의 `에서 바뀐 것` 절을 참고하세요.
+
 
 - **단위·회귀 135 / 135** — Serper `/shopping` 모킹, KRW 가격 파싱, 액세서리(케이스·다이어리·폼팁·필터·키트·한쪽구매)/중고 몰/렌탈 차단, **전 토큰 매칭(브랜드 별칭 애플↔apple)**, 72h Cache API·KV(v7 키), `/search`·`/videos` 모킹·`/images` 미호출, 교차 브랜드 가드, `순위에 없음` 라벨 `AI 미언급 (신제품·미수집 가능)`, v4 홈(3카드·예측→공개 마스킹·정직한 추천 라벨·4주 추세 근거·가격 슬롯 live/compare), v4 검증 상세(hero·판정 코멘트·최저가 바·6카드+6패널·3 비교 카드), v4 둘러보기(캐러셀 3장·추천 카드·아이콘 8·인기 순위 4·그룹 필터 group:electronics 전자기기), `/saved`, 팩트 점수.
 - **라이브 E2E**: **271 / 271 통과** (`qa-shots/e2e-results.json`, `qa-shots/e2e-run.log`) — HTTP/SSR 138 + Playwright 데스크톱 1440×900 · 모바일 390×844 133. 라이트/다크 모드 토글·지속, `검증 | 검색` 스위치 → `/explore?q=`, 히어로 카테고리 칩 자동/클릭 전환, 오늘의 비교 숨김→클릭 공개→승자→당일 유지, 추천 카드 `지금 많이 찾는`↔`최근 찾아본` 동적 전환, 점수 분석 6카드 클릭 → 인라인 패널 열기/닫기(모달 0), 최저가 `(i)` 안내, 북마크 아이콘 → `/saved` 목록/삭제, 둘러보기 캐러셀(자동·일시정지·이전/다음·도트·스와이프), 카테고리 아이콘 그룹 필터, 인기 순위 드롭다운, 검색 pill, 교차 브랜드 6케이스·정상 검색 3종, 순위에 없음(실측 최저가 2,198,800원·평점 4.8·리뷰 157건·후기 6건), 데스크톱/모바일 가로 오버플로 0, 콘솔 오류 0.

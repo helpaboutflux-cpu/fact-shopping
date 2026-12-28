@@ -296,13 +296,13 @@ function priceBadgeHtml(stats, { cls = "" } = {}) {
 }
 
 /** 목표가 알림 인라인 입력 — localStorage(factbadge.targets.v1)에 저장 · 로그인 불필요 · 클릭 시에만 알림 권한 요청. */
-function targetBoxHtml({ slug, name = "", price = null, cls = "" } = {}) {
+function targetBoxHtml({ slug, name = "", price = null, cls = "", id = "" } = {}) {
   if (!slug) return "";
   const amount = Number(price);
   const live = Number.isFinite(amount) && amount > 0;
   const suggest = live ? Math.max(1000, Math.floor((amount * 0.95) / 1000) * 1000) : 240000;
   const ph = `${String(suggest).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}원 이하`;
-  return `<div class="tg-box${cls ? " " + cls : ""}" data-target-box data-target-slug="${esc(slug)}" data-target-name="${esc(name)}" data-target-price="${live ? esc(String(Math.round(amount))) : ""}">
+  return `<div class="tg-box${cls ? " " + cls : ""}"${id ? ` id="${esc(id)}"` : ""} data-target-box data-target-slug="${esc(slug)}" data-target-name="${esc(name)}" data-target-price="${live ? esc(String(Math.round(amount))) : ""}">
       <div class="tg-head"><label class="tg-lbl" for="tg-${esc(slug)}">${icon("bell", "", 15)}목표가 알림</label><span class="tg-hint">이 브라우저에만 저장 · 로그인 불필요</span></div>
       <div class="tg-row">
         <input class="tg-input" id="tg-${esc(slug)}" type="text" inputmode="numeric" autocomplete="off" placeholder="예: ${esc(ph)}" data-target-input aria-label="${esc(name || slug)} 목표가">
@@ -957,6 +957,97 @@ function altHref(snap, a) {
   const it = findAltItem(snap, a);
   if (it) return { href: checkPath(it.slug), internal: true, item: it };
   return { href: grEntityUrl(a.slug), internal: false, item: null };
+}
+
+// ================= v5.6: 결과 → 다음 행동 3단계 인라인 바 (data-next-actions) =================
+/**
+ * /check/{slug} · /verify 결과 영역에서 바로 이어지는 3단계 다음 행동:
+ *   ① 최저가 바로 가기(실측 판매처 링크, 없으면 가격 검색 안내)
+ *   ② 대체 1위와 바로 비교(/check/{alt} 원클릭)
+ *   ③ 내 목록에 담고 목표가 알림 걸기(/cart#cart-week-trace + 목표가 도달 알림)
+ * 첫 HTML SSR에 그대로 포함되며, 가격 하이드레이션(조각 교체) 때도 같은 빌더로 다시 그립니다.
+ */
+function nextActionsHtml({ snap, p, item = null, prices = {}, context = "check" }) {
+  const it = item || p || {};
+  const name = it.name || p.name || "";
+  const slug = it.slug || p.slug || "";
+  const kind = it.kind || p.kind || "product";
+  const catName = it.categoryLabel || (it.category && it.category.name) || "";
+  const brand = !!(p.isBrand || it.isBrand || isBrandName(name));
+  const price = priceEntry(prices, name);
+  const links = (price && price.links) || priceLinks(name);
+  const live = !!(price.configured && price.matched && price.amount);
+  const hasTarget = kind === "product" && !brand && !!slug;
+
+  // ① 최저가 바로 가기 — 실측 판매처 링크가 있으면 그곳으로, 없으면 검색(가격 비교) 안내로 정직하게
+  let priceHref = links.naver;
+  let priceTitle = "최저가 바로 가기";
+  let priceSub = "";
+  let priceExt = true;
+  if (kind === "place") {
+    priceHref = mapSearchUrl(name);
+    priceTitle = "위치 · 후기 확인";
+    priceSub = "네이버 지도에서 위치와 최근 후기를 확인하세요";
+  } else if (kind === "platform" || brand) {
+    const web = it.website ? String(it.website).replace(/^https?:\/\//, "") : "";
+    priceHref = web ? `https://${web}` : brandLinks(name).naver;
+    priceTitle = "공식몰 · 대표 제품 확인";
+    priceSub = kind === "platform" ? "공식 사이트와 최근 후기를 확인하세요" : "브랜드 항목 — 네이버 쇼핑에서 대표 제품 최저가 확인";
+  } else if (live) {
+    priceHref = price.link || links.naver;
+    priceSub = `${formatWon(price.amount) || price.amountText || ""} · ${price.mall || "Google Shopping"} 실측 최저가`;
+  } else {
+    priceSub = "실측 최저가 없음 — 네이버 쇼핑에서 가격 확인 · 대체 1위는 2번에서 비교";
+  }
+
+  // ② 대체 1위와 바로 비교 — 같은 카테고리 1순위 제품의 /check/{alt}로 원클릭 연결
+  const alt = (it.alternatives || p.alternatives || [])[0] || null;
+  let compareHref = "/ranking";
+  let compareSub = "AI 6곳 합의 순위에서 대체 후보를 비교하세요";
+  let compareInternal = true;
+  if (alt) {
+    const a = altHref(snap, alt);
+    compareHref = a.href;
+    compareInternal = a.internal;
+    compareSub = `대체 1위 ${alt.name}${alt.rank ? ` · GenRank ${alt.rank}위` : ""} 검증 결과로 바로 이동`;
+  } else if (it.category && it.category.key) {
+    compareHref = `/ranking?cat=${encodeURIComponent(it.category.key)}`;
+    compareSub = "같은 카테고리 AI 6곳 합의 순위에서 대체 1위를 비교하세요";
+  }
+
+  // ③ 내 목록에 담고 목표가 알림 걸기 — /check 제품은 가격 박스의 목표가 입력(#ck-target)으로
+  const targetHref = hasTarget ? (context === "check" ? "#ck-target" : `${checkPath(slug)}#ck-target`) : "/cart#cart-week-trace";
+  const cartBtn = slug ? cartAddBtn({ slug, name, categoryLabel: catName }, { cls: "na-cart", label: "내 목록에 담기" }) : "";
+  return `<section class="next-actions" data-next-actions data-next-context="${esc(context)}" data-next-slug="${esc(slug)}" data-next-has-target="${hasTarget ? "1" : "0"}" data-frag="next-actions" aria-label="다음 행동 3단계">
+    <div class="na-head">
+      <p class="na-kicker">다음 행동 3단계</p>
+      <h2 class="na-title"><strong>${esc(name)}</strong> 결과를 봤다면, 여기서 바로 이어가세요.</h2>
+    </div>
+    <ol class="na-steps">
+      <li class="na-step na-step-price" data-next-step="1" data-next-action="price">
+        <span class="na-num" aria-hidden="true">1</span>
+        <a class="na-link" href="${esc(priceHref)}"${priceExt ? ' target="_blank" rel="noopener"' : ""} data-next-price>
+          <span class="na-copy"><strong class="na-t">${esc(priceTitle)}</strong><span class="na-sub">${esc(priceSub)}</span></span>
+          <span class="na-go" aria-hidden="true">${icon(priceExt ? "arrowUpRight" : "arrowRight", "", 16)}</span>
+        </a>
+      </li>
+      <li class="na-step na-step-compare" data-next-step="2" data-next-action="compare">
+        <span class="na-num" aria-hidden="true">2</span>
+        <a class="na-link" href="${esc(compareHref)}"${compareInternal ? "" : ' target="_blank" rel="noopener"'} data-next-compare>
+          <span class="na-copy"><strong class="na-t">대체 1위와 바로 비교</strong><span class="na-sub">${esc(compareSub)}</span></span>
+          <span class="na-go" aria-hidden="true">${icon(compareInternal ? "arrowRight" : "arrowUpRight", "", 16)}</span>
+        </a>
+      </li>
+      <li class="na-step na-step-save" data-next-step="3" data-next-action="save">
+        <span class="na-num" aria-hidden="true">3</span>
+        <div class="na-copy">
+          <strong class="na-t">내 목록에 담고 목표가 알림 걸기</strong>
+          <span class="na-sub">담아 두면 목표가에 닿을 때 브라우저 알림으로 알려 드리고, 지난주 대비 주간 AI 합의 변동도 다시 보여 드려요.</span>
+          <span class="na-acts">${cartBtn}${hasTarget ? `<a class="na-chip" href="${esc(targetHref)}" data-next-target>${icon("bell", "", 13)}목표가 도달 알림</a>` : ""}<a class="na-chip" href="/cart#cart-week-trace" data-next-cart>${icon("clock", "", 13)}내 목록 · 주간 변동 추적${icon("arrowRight", "", 12)}</a></span>
+        </div>
+      </li>
+    </ol>
+  </section>`;
 }
 
 function todoFor(p, prices) {
@@ -1857,6 +1948,7 @@ export function renderVerify({ snap, freshness, simQuery = "", prices = {}, now 
         ${vfTopCard(snap, prices, top3)}
         ${vfPromoCard(snap)}
       </div>
+      ${top3[0] ? nextActionsHtml({ snap, p: top3[0], item: top3[0], prices, context: "verify" }) : ""}
     </div>`;
   const modeCart = `<div class="vf-pane vf-pane-cart" data-vf-pane="cart" hidden>
       <header class="vf-head">
@@ -2568,7 +2660,7 @@ function ckPriceBar(p, prices = {}, reviews = null) {
       ${live ? `<p class="pdp-buy-seller"><strong>${esc(price.mall || "Google Shopping")}</strong>${alts ? `<span> · 다른 판매처 ${alts}곳</span>` : ""}</p>` : ""}
     </div>
     <p class="ck-price-src">${live ? `${esc(price.mall || "Google Shopping")} · ` : ""}<a href="${esc(links.naver)}" target="_blank" rel="noopener">네이버 쇼핑</a> · <a href="${esc(links.danawa)}" target="_blank" rel="noopener">다나와</a>에서 비교</p>
-    ${targetBoxHtml({ slug: p.slug || "", name: p.name, price: live ? price.amount : null, cls: "ck-target" })}
+    ${targetBoxHtml({ slug: p.slug || "", name: p.name, price: live ? price.amount : null, cls: "ck-target", id: "ck-target" })}
     <p class="ck-info-pop" id="ck-info-pop" data-ck-info-pop hidden>${esc(infoTxt)}</p>
   </section>`;
 }
@@ -3236,6 +3328,7 @@ function productDetailV4({ snap, p, factScore, prices, reviews, source = null })
         ${pdpRadarCheckHtml(p, snap)}
       </div>
     </div>
+    ${nextActionsHtml({ snap, p, prices, context: "check" })}
     ${ckAnalyzeFragment({ p, fs: factScore, prices, reviews, snap })}
     <div class="pdp-detail">
       <details class="ck-detail pdp-score-details" id="score-detail" data-fb-reveal>
@@ -3289,6 +3382,7 @@ export function renderCheck({ snap, payload: p, freshness, simQuery = "", canoni
       ${canBookmark ? `<div hidden data-recent-product data-slug="${esc(p.slug)}" data-name="${esc(p.name)}" data-cat="${esc(p.category.key || "")}" data-cat-name="${esc(p.category.name || "")}"></div>` : ""}
     </header>
     ${conclusionCard(p, prices, factScore)}
+    ${nextActionsHtml({ snap, p, prices, context: "check" })}
     <h2 class="result-h2">AI 6곳 합의 순위</h2>
     ${verdictCard(p)}` : unlistedSubject(snap, p, prices, reviews);
     if (!p.matched) {
@@ -4077,7 +4171,9 @@ export function renderFragments({ snap, kind, params = {}, payload: p = null, pr
     const top5 = realRankItems(snap, "all").items.slice(0, 5);
     fragments["verify-duel"] = `<div class="duel-wrap" data-frag="verify-duel">${duelHtml(duel, prices, snap)}</div>`;
     fragments["verify-popular"] = `<ol class="rank-list" data-frag="verify-popular">${top5.map((it, i) => rankRow(it, prices, i + 1, [], snap)).join("")}</ol>`;
-    fragments["vf-top"] = vfTopCard(snap, prices, vfTopProducts(snap, prices));
+    const vfTop3 = vfTopProducts(snap, prices);
+    fragments["vf-top"] = vfTopCard(snap, prices, vfTop3);
+    if (vfTop3[0]) fragments["next-actions"] = nextActionsHtml({ snap, p: vfTop3[0], item: vfTop3[0], prices, context: "verify" });
   } else if (kind === "explore") {
     const { cat = "all", sort = "popular", page = 1, q = "" } = params;
     const ex = exploreItems(snap, cat, sort, page, q);
@@ -4097,6 +4193,7 @@ export function renderFragments({ snap, kind, params = {}, payload: p = null, pr
     fragments["ck-hero"] = ckHeroHtml(fs, p);
     fragments["ck-media"] = pdpMedia(p, priceEntry(prices, p.name), p.category || {}, fs && fs.score !== null && fs.score !== undefined ? String(fs.score) : "");
     fragments["ck-price"] = ckPriceBar(p, prices, reviews);
+    fragments["next-actions"] = nextActionsHtml({ snap, p, prices, context: "check" });
     fragments["ck-analyze"] = ckAnalyzeFragment({ p, fs, prices, reviews, snap });
     fragments["ck-sellers"] = pdpSellersSection(p, prices);
     fragments["ck-price-trend"] = pdpPriceTrendSection(p, prices);
@@ -4109,6 +4206,7 @@ export function renderFragments({ snap, kind, params = {}, payload: p = null, pr
     if (p.matched) {
       const related = relatedChecks(snap, p, 4);
       fragments.related = `<div class="item-grid item-grid-4" data-frag="related">${related.map((it) => itemCard(it, prices, { snap })).join("")}</div>`;
+      fragments["next-actions"] = nextActionsHtml({ snap, p, prices, context: "check" });
       fragments.alts = `<ol class="alts" data-frag="alts">${altsListHtml(snap, p, prices) || `<li class="alt-empty">대안 후보를 찾지 못했어요.</li>`}</ol>`;
     } else {
       const up = unlistedPayload(p);

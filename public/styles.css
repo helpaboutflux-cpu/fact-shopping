@@ -4152,3 +4152,53 @@ html[data-theme="dark"] .slow-note { background: #2a2110; border-color: #4d3a12;
   .h52-moment, .vf-moment, .ct-moment { font-size: 12.5px; }
   .rk-findings { justify-content: flex-start; }
 }
+
+/* ================= v5.6 — 결과 → 다음 행동 3단계 인라인 바 (data-next-actions) ================= */
+.next-actions { margin: 16px 0 0; padding: 16px 18px 14px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); }
+.na-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 12px; }
+.na-kicker { margin: 0; padding: 3px 9px; border-radius: 999px; background: var(--ok); color: var(--on-ink); font-size: 11px; font-weight: 800; letter-spacing: 0.03em; white-space: nowrap; }
+.na-title { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -0.02em; color: var(--soft, var(--muted)); word-break: keep-all; }
+.na-title strong { color: var(--ink); font-weight: 800; }
+.na-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.na-step { display: flex; align-items: stretch; gap: 10px; min-width: 0; padding: 12px 12px 12px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--band-2, var(--band)); }
+.na-num { flex: 0 0 auto; display: grid; place-items: center; width: 24px; height: 24px; margin-top: 1px; border-radius: 999px; background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.na-link { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; color: inherit; text-decoration: none; }
+.na-copy { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.na-t { font-size: 13.5px; font-weight: 800; letter-spacing: -0.015em; line-height: 1.4; color: var(--ink); }
+.na-sub { font-size: 11.5px; font-weight: 600; line-height: 1.5; color: var(--muted); word-break: keep-all; overflow-wrap: anywhere; }
+.na-go { flex: 0 0 auto; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--ok); transition: border-color 0.15s ease, background-color 0.15s ease; }
+.na-link:hover .na-t { color: var(--ok); }
+.na-link:hover .na-go { border-color: var(--ok); background: var(--ok-soft); }
+.na-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 5px; }
+.na-acts .na-cart { height: 28px; padding: 0 10px; font-size: 11px; }
+.na-acts .na-cart.is-on::before { content: "✓ "; }
+.na-chip { display: inline-flex; align-items: center; gap: 3px; min-height: 28px; padding: 0 9px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--card); font-size: 11px; font-weight: 800; letter-spacing: -0.01em; color: var(--ink); text-decoration: none; white-space: nowrap; }
+.na-chip:hover { border-color: var(--ok); color: var(--ok); }
+.na-chip svg { flex-shrink: 0; }
+html[data-theme="dark"] .na-step { background: var(--band); border-color: var(--line-2); }
+html[data-theme="dark"] .na-chip { background: var(--card); }
+@media (max-width: 860px) {
+  .na-steps { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .next-actions { padding: 13px 12px 12px; border-radius: 16px; }
+  .na-title { font-size: 13.5px; }
+  .na-step { padding: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .na-go, .na-chip { transition: none; }
+}
+
+/* v5.6 fix: /explore eyebrow·원문 링크 안의 라인 아이콘이 별도 줄로 떨어지던 문제 (inline-flex 정렬) */
+body.page-explore-v4 .ex-eyebrow a,
+body.page-explore-v4 .ex-src-once a,
+body.page-explore-v4 .cat-head-copy .eyebrow a { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+body.page-explore-v4 .ex-eyebrow > span { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+body.page-explore-v4 .ex-eyebrow { line-height: 1.6; }
+
+/* v5.6 fix: v5.5 주간 변동 추적 문단·링크 — flex 텍스트 노드가 열로 쪼개지고 아이콘이 별도 줄로 떨어지던 문제 */
+.wk-revisit, .ct-week-note { display: block; }
+.wk-revisit > svg, .ct-week-note > svg { display: inline-block; vertical-align: -2px; margin-right: 4px; }
+.wk-links { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-left: 6px; }
+.wk-links a { display: inline-flex; align-items: center; gap: 2px; margin-left: 0; white-space: nowrap; }
+.wk-trace-link { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }

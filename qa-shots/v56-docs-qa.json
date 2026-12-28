@@ -1,0 +1,111 @@
+{
+ "ok": true,
+ "passed": 12,
+ "total": 12,
+ "files": {
+  "home-desktop.png": {
+   "bytes": 180073,
+   "size": [
+    1440,
+    900
+   ]
+  },
+  "home-mobile.png": {
+   "bytes": 82042,
+   "size": [
+    390,
+    844
+   ]
+  },
+  "home-dark.png": {
+   "bytes": 181584,
+   "size": [
+    1440,
+    900
+   ]
+  },
+  "verify-desktop.png": {
+   "bytes": 219128,
+   "size": [
+    1440,
+    1000
+   ]
+  },
+  "check-airpods-desktop.png": {
+   "bytes": 297997,
+   "size": [
+    1440,
+    1662
+   ]
+  },
+  "explore-mobile.png": {
+   "bytes": 294814,
+   "size": [
+    390,
+    1688
+   ]
+  }
+ },
+ "results": [
+  {
+   "name": "live /api/health version 5.6.0",
+   "ok": true,
+   "detail": "5.6.0"
+  },
+  {
+   "name": "home-desktop 1440×900: 콘솔 0 · 오버플로 0 · 깨진 이미지 0",
+   "ok": true,
+   "detail": "{'err': [], 'ov': 0, 'bi': []}"
+  },
+  {
+   "name": "home-mobile 390×844: 콘솔 0 · 오버플로 0 · 깨진 이미지 0",
+   "ok": true,
+   "detail": "{'err': [], 'ov': 0, 'bi': []}"
+  },
+  {
+   "name": "home-dark 1440×900: 다크 테마 적용 · 콘솔 0 · 오버플로 0 · 깨진 이미지 0",
+   "ok": true,
+   "detail": "{'theme': 'dark', 'bg': 'rgb(10, 16, 14)', 'err': [], 'ov': 0, 'bi': []}"
+  },
+  {
+   "name": "verify-desktop: 다음 행동 3단계 바 노출(SSR) · 3단계 라벨",
+   "ok": true,
+   "detail": "{'visible': True, 'top': 754, 'bottom': 974, 'steps': 3, 'labels': ['최저가 바로 가기', '대체 1위와 바로 비교', '내 목록에 담고 목표가 알림 걸기'], 'links': ['https://www.google.com/search?ibp=oshop&q=%EB%86%8D%EC%8B%AC+%EC%8B%A0%EB%9D%BC%EB%A9%B4&prds=localAnnotatedOfferId:1,catalogid:12240121713238724329,gpcid:8477845370977530268,pvo:2,pvt:hg&gl=kr&udm=28&pvorigin=2', '/check/%EB%B6%88%EB%8B%AD%EB%B3%B6%EC%9D%8C%EB%A9%B4',"
+  },
+  {
+   "name": "verify-desktop: 콘솔 0 · 오버플로 0 · 깨진 이미지 0",
+   "ok": true,
+   "detail": "{'err': [], 'ov': 0, 'bi': []}"
+  },
+  {
+   "name": "check-airpods: #week-trace 2026-52 주 → 2026-53 주 · 변동(6/6 → 4/6) SSR",
+   "ok": true,
+   "detail": "주간 변동 추적 · 2026-52 주 → 2026-53 주\n\n지난주 대비 변동\nAI 합의\n6/6 → 4/6\n(2곳 감소)\n카테고리 순위\n1위 그대로\n\n 다음 주 일요일 새 에디션에서 이 추적이 자동 갱신돼요. 위 가"
+  },
+  {
+   "name": "check-airpods: 다음 행동 3단계 바 — 최저가 · 대체 1위(/check/…) · 목표가(#ck-target)·/cart#cart-week-trace",
+   "ok": true,
+   "detail": "['https://search.shopping.naver.com/search/all?query=%EC%95%A0%ED%94%8C%20%EC%97%90%EC%96%B4%ED%8C%9F%20%ED%94%84%EB%A1%9C%203', '/check/samsung-galaxy-buds-4-pro-2', '#ck-target', '/cart#cart-week-trace']"
+  },
+  {
+   "name": "check-airpods: 콘솔 0 · 오버플로 0 · 깨진 이미지 0",
+   "ok": true,
+   "detail": "{'err': [], 'ov': 0, 'bi': []}"
+  },
+  {
+   "name": "explore-mobile: 실측 반전 팩트 띠 #findings 3팩트 SSR · 카드 그리드 존재",
+   "ok": true,
+   "detail": "{'findings': {'top': 405, 'h': 508}, 'rank': {'top': 2426, 'h': 621}, 'grid': {'top': 3316, 'h': 3781}, 'facts': 3, 'cards': 4}"
+  },
+  {
+   "name": "explore-mobile: 콘솔 0 · 오버플로 0 · 깨진 이미지 0",
+   "ok": true,
+   "detail": "{'err': [], 'ov': 0, 'bi': []}"
+  },
+  {
+   "name": "docs/screenshots 6장 생성",
+   "ok": true,
+   "detail": "{'home-desktop.png': {'bytes': 180073, 'size': [1440, 900]}, 'home-mobile.png': {'bytes': 82042, 'size': [390, 844]}, 'home-dark.png': {'bytes': 181584, 'size': [1440, 900]}, 'verify-desktop.png': {'bytes': 219128, 'size': [1440, 1000]}, 'check-airpods-desktop.png': {'bytes': 297997, 'size': [1440, 1662]}, 'explore-mobile.png': {'bytes': 294814, 'size': [390, 1688]}}"
+  }
+ ]
+}

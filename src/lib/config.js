@@ -8,7 +8,7 @@ export const SITE = {
   grBase: "https://www.genrank.com/ko-kr",
   grApiDocs: "https://www.genrank.com/api/v2/docs.md",
   grApiPage: "https://www.genrank.com/data/api",
-  version: "5.5.0",
+  version: "5.6.0",
   apiVersion: "2.0.0",
   tagline: "AI 6곳 합의 순위와 인용 출처, 가격 비교까지 — 광고 없는 제품 검증",
   description:
@@ -18,7 +18,7 @@ export const SITE = {
   zipName: "factbadge-extension-v1.0.0.zip",
 };
 
-export const ASSET_V = "55";
+export const ASSET_V = "56";
 
 // v5.5: 구체적인 사용 순간 · 재방문 이유 — 모든 화면 메타·부제·소개에서 같은 문장을 씁니다.
 export const USER_MOMENT = "쿠팡·네이버 결제 직전이나 유튜브·블로그 리뷰를 본 직후, 3초 만에 광고 거품을 걸러 내는 소비자";
